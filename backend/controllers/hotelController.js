@@ -16,13 +16,31 @@ import { logAudit } from "../middleware/auditLogger.js";
 const logger = createLogger('HotelController');
 
 const optionalObjectIdFields = ['propertyManager'];
-
+const ALLOWED_HOTEL_UPDATE_FIELDS = [
+  'name',
+  'description',
+  'location',
+  'category',
+  'starRating',
+  'priceRange',
+  'images',
+  'amenities',
+  'policies',
+  'contact',
+  'propertyManager',
+  'bankTransferAccount',
+  'restaurantBilling',
+];
 
 const sanitizeHotelUpdateFields = (fields) => {
-  const sanitized = { ...fields };
+  const source = fields && typeof fields === 'object' ? fields : {};
+  const sanitized = {};
 
-  delete sanitized.mapEmbedUrl;
-  delete sanitized.currency;
+  for (const key of ALLOWED_HOTEL_UPDATE_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) {
+      sanitized[key] = source[key];
+    }
+  }
 
   optionalObjectIdFields.forEach((field) => {
     if (sanitized[field] === '') {
@@ -376,14 +394,16 @@ export const getMyHotels = asyncHandler(async (req, res) => {
 // @access  Private (Hotel Owner)
 export const updateHotel = asyncHandler(async (req, res) => {
   const userRole = req.user?.role?.name || req.user?.companyRole;
-  const isPrivileged = userRole === 'admin' || userRole === 'superadmin';
+  const isSuperadmin = userRole === 'superadmin';
+  const isCompanyAdmin = userRole === 'admin' && req.user?.company;
 
-  const hotel = isPrivileged
-    ? await Hotel.findById(req.params.id)
-    : await Hotel.findOne({
-        _id: req.params.id,
-        owner: req.user._id
-      });
+  const hotelFilter = isSuperadmin
+    ? { _id: req.params.id }
+    : isCompanyAdmin
+      ? { _id: req.params.id, $or: [{ owner: req.user._id }, { company: req.user.company }] }
+      : { _id: req.params.id, owner: req.user._id };
+
+  const hotel = await Hotel.findOne(hotelFilter);
 
   if (!hotel) {
     return res.status(404).json({
@@ -414,7 +434,10 @@ export const updateHotel = asyncHandler(async (req, res) => {
   }
 
   if (updatedFields.propertyManager) {
-    const manager = await User.findById(updatedFields.propertyManager);
+    const managerFilter = isSuperadmin
+      ? { _id: updatedFields.propertyManager }
+      : { _id: updatedFields.propertyManager, company: hotel.company };
+    const manager = await User.findOne(managerFilter);
     if (!manager) {
       return res.status(400).json({
         success: false,
@@ -425,7 +448,7 @@ export const updateHotel = asyncHandler(async (req, res) => {
 
   // If major fields changed, reset to pending
   const majorFields = ['name', 'description', 'location', 'category'];
-  const hasMajorChanges = majorFields.some(field => req.body[field]);
+  const hasMajorChanges = majorFields.some(field => updatedFields[field] !== undefined);
 
   if (hasMajorChanges && hotel.status === 'approved') {
     updatedFields.status = 'pending';
@@ -451,14 +474,16 @@ export const updateHotel = asyncHandler(async (req, res) => {
 // @access  Private (Hotel Owner)
 export const deleteHotel = asyncHandler(async (req, res) => {
   const userRole = req.user?.role?.name || req.user?.companyRole;
-  const isPrivileged = userRole === 'admin' || userRole === 'superadmin';
+  const isSuperadmin = userRole === 'superadmin';
+  const isCompanyAdmin = userRole === 'admin' && req.user?.company;
 
-  const hotel = isPrivileged
-    ? await Hotel.findById(req.params.id)
-    : await Hotel.findOne({
-        _id: req.params.id,
-        owner: req.user._id
-      });
+  const hotelFilter = isSuperadmin
+    ? { _id: req.params.id }
+    : isCompanyAdmin
+      ? { _id: req.params.id, $or: [{ owner: req.user._id }, { company: req.user.company }] }
+      : { _id: req.params.id, owner: req.user._id };
+
+  const hotel = await Hotel.findOne(hotelFilter);
 
   if (!hotel) {
     return res.status(404).json({

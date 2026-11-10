@@ -359,8 +359,15 @@ export const verifyPaymentStatus = async (req, res) => {
   try {
     const { bookingId } = req.params;
 
+    if (typeof bookingId !== 'string' || !mongoose.isValidObjectId(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid booking ID',
+      });
+    }
+
     const booking = await Booking.findById(bookingId)
-      .select('status paymentStatus paymentMethod paidAmount confirmationCode bookingId')
+      .select('status paymentStatus paymentMethod paidAmount bookingId')
       .lean();
 
     if (!booking) {
@@ -375,7 +382,6 @@ export const verifyPaymentStatus = async (req, res) => {
       data: {
         bookingId: booking._id,
         bookingRef: booking.bookingId,
-        confirmationCode: booking.confirmationCode,
         status: booking.status,
         paymentStatus: booking.paymentStatus,
         paymentMethod: booking.paymentMethod,

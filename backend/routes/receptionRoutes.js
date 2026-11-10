@@ -53,6 +53,8 @@ import {
   // Billing
   getInvoices,
   getBillingSummary,
+  getBillingMethods,
+  getBillingTransactions,
   // Staff
   getStaffList,
   notifyManagerAboutStaff,
@@ -417,6 +419,19 @@ router.get(
   "/billing/summary",
   authorize("manager", "admin", "owner", "hoteladmin"),
   getBillingSummary
+);
+
+router.get(
+  "/billing/methods",
+  authorize("manager", "admin", "owner", "hoteladmin"),
+  getBillingMethods
+);
+
+router.get(
+  "/billing/transactions",
+  authorize("manager", "admin", "owner", "hoteladmin"),
+  queryValidation.pagination,
+  getBillingTransactions
 );
 
 // ═════════════════════════════════════════════════════════════════════════════

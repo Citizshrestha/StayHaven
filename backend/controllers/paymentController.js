@@ -9,10 +9,24 @@ import { ActivityLog } from "../models/activityLog.schema.js";
 import { emitToHotel } from "../config/socket.js";
 import { sendEmail } from "../config/nodemailer.js";
 import { finalizeStripeBookingPayment } from "./webhookController.js";
-import { createStripePaymentIntent } from "../services/paymentGatewayService.js";
+import { createStripePaymentIntent, verifyStripePayment } from "../services/paymentGatewayService.js";
 import { CardPaymentAttempt } from "../models/cardPaymentAttempt.schema.js";
 import { finalizeCardPayment } from "../services/cardPaymentService.js";
 import { getReceptionScope, scopeFilter, inScope } from "./receptionScope.js";
+
+const escapeHtml = (value) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+const parsePositiveAmount = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0 || num > 100000000) return null;
+  return Math.round(num * 100) / 100;
+};
 
 // Only used for webhook signature verification (stripe.webhooks.constructEvent),
 // which needs a Stripe client but never creates or reads real payment data
@@ -60,21 +74,23 @@ const logActivity = async (data) => {
 export const createPaymentIntent = async (req, res) => {
   try {
     const { amount, currency = "npr", bookingId, metadata = {} } = req.body;
+    const numericAmount = parsePositiveAmount(amount);
 
-    if (!amount || amount <= 0) {
+    if (!numericAmount) {
       return res.status(400).json({ success: false, message: "Valid amount is required" });
     }
 
-    // CRITICAL: Validate hotel access before processing payment
-    let booking = null;
-    if (bookingId) {
-      booking = await Booking.findById(bookingId).populate("guest");
-      if (!booking) {
-        return res.status(404).json({ success: false, message: "Booking not found" });
-      }
-      // Validate user has access to this booking's hotel
-      await assertHotelAccess(req, booking.hotel);
+    if (!bookingId || typeof bookingId !== "string" || !mongoose.isValidObjectId(bookingId)) {
+      return res.status(400).json({ success: false, message: "Valid bookingId is required" });
     }
+
+    // CRITICAL: Validate hotel access before processing payment
+    const booking = await Booking.findById(bookingId).populate("guest");
+    if (!booking) {
+      return res.status(404).json({ success: false, message: "Booking not found" });
+    }
+    // Validate user has access to this booking's hotel
+    await assertHotelAccess(req, booking.hotel);
 
     // Routed through the same hardened adapter used for guest checkout, so a
     // reception-side charge gets the same decimal-exact amount parsing,
@@ -117,9 +133,10 @@ export const confirmPayment = async (req, res) => {
   try {
     const { userId, userName } = getCtx(req);
     const { bookingId, amount, paymentIntentId, method = "credit-card", receiptEmail } = req.body;
+    const numericAmount = parsePositiveAmount(amount);
 
-    if (!bookingId || !amount) {
-      return res.status(400).json({ success: false, message: "bookingId and amount are required" });
+    if (!bookingId || typeof bookingId !== "string" || !mongoose.isValidObjectId(bookingId) || !numericAmount) {
+      return res.status(400).json({ success: false, message: "Valid bookingId and positive amount are required" });
     }
 
     // CRITICAL: Validate hotel access BEFORE starting transaction
@@ -128,6 +145,16 @@ export const confirmPayment = async (req, res) => {
       return res.status(404).json({ success: false, message: "Booking not found" });
     }
     await assertHotelAccess(req, bookingCheck.hotel);
+
+    if (paymentIntentId) {
+      const verified = await verifyStripePayment(paymentIntentId, { amount: numericAmount });
+      if (!verified.settled) {
+        return res.status(400).json({
+          success: false,
+          message: `Stripe payment intent is not settled (status: ${verified.status})`,
+        });
+      }
+    }
 
     let paymentResult;
 
@@ -142,7 +169,7 @@ export const confirmPayment = async (req, res) => {
         booking: booking._id,
         guest: booking.guest?._id,
         type: "capture",
-        amount,
+        amount: numericAmount,
         method,
         reference: paymentIntentId || `MANUAL-${Date.now()}`,
         status: "captured",
@@ -272,9 +299,10 @@ export const processRefund = async (req, res) => {
   try {
     const { hotel, company, userId, userName } = getCtx(req);
     const { transactionId, amount, reason, requiresApproval = false } = req.body;
+    const numericAmount = parsePositiveAmount(amount);
 
-    if (!transactionId || !amount) {
-      return res.status(400).json({ success: false, message: "transactionId and amount are required" });
+    if (!transactionId || typeof transactionId !== "string" || !mongoose.isValidObjectId(transactionId) || !numericAmount) {
+      return res.status(400).json({ success: false, message: "Valid transactionId and positive amount are required" });
     }
 
     // CRITICAL: Validate hotel access BEFORE processing refund
@@ -310,12 +338,12 @@ export const processRefund = async (req, res) => {
       const totalRefunded = existingRefunds[0]?.total || 0;
       const maxRefund = originalTxn.amount - totalRefunded;
 
-      if (amount > maxRefund) {
+      if (numericAmount > maxRefund) {
         throw new Error(`Refund amount exceeds available amount. Max refund: ${maxRefund}`);
       }
 
       // For large refunds, require approval
-      const needsManagerApproval = requiresApproval || amount > 1000;
+      const needsManagerApproval = requiresApproval || numericAmount > 1000;
       const refundStatus = needsManagerApproval ? "refund-requested" : "refunded";
 
       // Create refund transaction
@@ -325,7 +353,7 @@ export const processRefund = async (req, res) => {
         booking: originalTxn.booking,
         guest: originalTxn.guest,
         type: "refund",
-        amount,
+        amount: numericAmount,
         method: originalTxn.method,
         reference: `REFUND-${originalTxn.transactionId}`,
         status: refundStatus,
@@ -633,6 +661,12 @@ function handleChargeRefunded() {
  */
 async function sendPaymentReceipt({ to, booking, txn, invoice }) {
   try {
+    const safeGuestName = escapeHtml(booking.guest?.fullName || booking.guestInfo?.name || "Guest");
+    const safeTxnId = escapeHtml(txn.transactionId);
+    const safeBookingId = escapeHtml(booking.bookingId);
+    const safeMethod = escapeHtml(txn.method);
+    const safeInvoiceId = invoice ? escapeHtml(invoice.invoiceId) : "";
+
     const html = `
       <!DOCTYPE html>
       <html>
@@ -655,38 +689,38 @@ async function sendPaymentReceipt({ to, booking, txn, invoice }) {
             <h1>Payment Receipt</h1>
           </div>
           <div class="content">
-            <p>Dear ${booking.guest?.fullName || booking.guestInfo?.name || "Guest"},</p>
+            <p>Dear ${safeGuestName},</p>
             <p>Thank you for your payment. Here are your transaction details:</p>
 
             <div class="detail">
               <span class="label">Transaction ID:</span>
-              <span class="value">${txn.transactionId}</span>
+              <span class="value">${safeTxnId}</span>
             </div>
             <div class="detail">
               <span class="label">Booking Reference:</span>
-              <span class="value">${booking.bookingId}</span>
+              <span class="value">${safeBookingId}</span>
             </div>
             <div class="detail">
               <span class="label">Amount Paid:</span>
-              <span class="amount">$${txn.amount.toFixed(2)}</span>
+              <span class="amount">$${Number(txn.amount || 0).toFixed(2)}</span>
             </div>
             <div class="detail">
               <span class="label">Payment Method:</span>
-              <span class="value">${txn.method}</span>
+              <span class="value">${safeMethod}</span>
             </div>
             <div class="detail">
               <span class="label">Date:</span>
-              <span class="value">${new Date(txn.createdAt).toLocaleString()}</span>
+              <span class="value">${escapeHtml(new Date(txn.createdAt).toLocaleString())}</span>
             </div>
 
             ${invoice ? `
             <div class="detail">
               <span class="label">Invoice ID:</span>
-              <span class="value">${invoice.invoiceId}</span>
+              <span class="value">${safeInvoiceId}</span>
             </div>
             <div class="detail">
               <span class="label">Remaining Balance:</span>
-              <span class="value">$${invoice.balance.toFixed(2)}</span>
+              <span class="value">$${Number(invoice.balance || 0).toFixed(2)}</span>
             </div>
             ` : ""}
           </div>

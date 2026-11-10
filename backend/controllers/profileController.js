@@ -123,15 +123,22 @@ export const updateProfilePicture = async (req, res) => {
       return res.status(400).json({ message: 'Profile picture URL is required' });
     }
 
-    // Validate URL format (basic validation)
-    const urlPattern = /^(https?:\/\/)?([\da-z\.-]+)\.([a-z\.]{2,6})([\/\w \.-]*)*\/?$/;
-    if (!urlPattern.test(profilePicture)) {
+    if (typeof profilePicture !== 'string' || profilePicture.trim().length > 2048) {
+      return res.status(400).json({ message: 'Invalid URL format' });
+    }
+    const trimmedPicture = profilePicture.trim();
+    try {
+      const parsedUrl = new URL(trimmedPicture);
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+        return res.status(400).json({ message: 'Invalid URL format' });
+      }
+    } catch {
       return res.status(400).json({ message: 'Invalid URL format' });
     }
 
     const user = await User.findByIdAndUpdate(
       userId,
-      { profilePicture },
+      { profilePicture: trimmedPicture },
       { new: true, runValidators: true }
     ).select(PUBLIC_PROFILE_FIELDS)
      .populate('role', 'name');

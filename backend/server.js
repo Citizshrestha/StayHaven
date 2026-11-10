@@ -20,6 +20,7 @@ import staffRoutes from "./routes/staffRoutes.js";
 import tableRoutes from "./routes/tableRoutes.js";
 import diningRoutes from "./routes/diningRoutes.js";
 import roomRoutes from "./routes/roomRoutes.js";
+import stockRoutes from "./routes/stockRoutes.js";
 import guestRoutes from "./routes/guestRoutes.js";
 import guestDashboardRoutes from "./routes/guestDashboardRoutes.js";
 import bookingRoutes from "./routes/bookingRoutes.js";
@@ -176,7 +177,7 @@ app.use(
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token", "Idempotency-Key"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token", "Idempotency-Key", "X-Idempotency-Key"],
     exposedHeaders: ["Set-Cookie"],
     maxAge: 86400, // 24 hours
     preflightContinue: false,
@@ -360,6 +361,7 @@ app.use("/api/v1/staff/dining", diningRoutes); // Restaurant tabs, payments, rec
 app.use("/api/v1/staff", staffRoutes);
 app.use("/api/v1/tables", tableRoutes);      // HotelTable management (authenticated)
 app.use("/api/v1/rooms", roomRoutes);        // Room QR management (authenticated)
+app.use("/api/v1/stock", stockRoutes);        // Stock / inventory (authenticated)
 app.use("/api/v1/bookings", bookingRoutes);  // Booking management (authenticated)
 app.use("/api/v1/public/bookings", publicBookingRoutes); // Public booking with payment (no auth)
 app.use("/api/v1/seed", seedRoutes);         // Seed test data (admin only)

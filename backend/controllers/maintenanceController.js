@@ -44,7 +44,6 @@ const logActivity = async (data) => {
  * Create a new maintenance schedule
  */
 export const createMaintenanceSchedule = async (req, res) => {
-  const session = await mongoose.startSession();
   try {
     const { hotel, company, userId, userName } = getCtx(req);
     const {
@@ -133,8 +132,6 @@ export const createMaintenanceSchedule = async (req, res) => {
     res.status(201).json({ success: true, message: "Maintenance scheduled", data: schedule });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
-  } finally {
-    session.endSession();
   }
 };
 
@@ -295,6 +292,26 @@ export const getMaintenanceScheduleById = async (req, res) => {
   }
 };
 
+const ALLOWED_MAINTENANCE_UPDATE_FIELDS = [
+  "title",
+  "description",
+  "category",
+  "scheduleType",
+  "scheduledDate",
+  "scheduledTime",
+  "duration",
+  "recurring",
+  "recurrencePattern",
+  "assignedTo",
+  "assignedToName",
+  "assignedDepartment",
+  "priority",
+  "checklist",
+  "estimatedCost",
+  "externalVendor",
+  "notes",
+];
+
 /**
  * Update maintenance schedule
  */
@@ -302,7 +319,7 @@ export const updateMaintenanceSchedule = async (req, res) => {
   try {
     const { id } = req.params;
     const { hotel, userId, userName } = getCtx(req);
-    const updates = req.body;
+    const rawUpdates = req.body && typeof req.body === "object" ? req.body : {};
 
     // CRITICAL: Validate hotel access BEFORE updating
     const existingSchedule = await MaintenanceSchedule.findById(id).select('hotel');
@@ -311,16 +328,17 @@ export const updateMaintenanceSchedule = async (req, res) => {
     }
     await assertHotelAccess(req, existingSchedule.hotel);
 
-    // Prevent updating certain fields
-    delete updates._id;
-    delete updates.hotel;
-    delete updates.company;
-    delete updates.createdBy;
+    const updates = {};
+    for (const key of ALLOWED_MAINTENANCE_UPDATE_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(rawUpdates, key)) {
+        updates[key] = rawUpdates[key];
+      }
+    }
 
     const schedule = await MaintenanceSchedule.findByIdAndUpdate(
       id,
       { ...updates, updatedAt: new Date() },
-      { new: true }
+      { new: true, runValidators: true }
     ).populate("room", "roomNumber");
 
     await logActivity({
