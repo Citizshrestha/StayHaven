@@ -98,7 +98,7 @@ router.use(sanitizeAll());
 // PUBLIC ROUTES (No authentication required)
 // Rate-limited auth endpoints to prevent brute force attacks
 router.post("/login", authLimiter, staffLogin);
-router.post("/refresh-token", refreshAccessToken);
+router.post("/refresh-token", authLimiter, refreshAccessToken);
 router.get("/verify-invite/:token", verifyInviteToken);
 router.post("/complete-onboard", authLimiter, completeOnBoarding);
 router.post("/forgot-password", passwordResetLimiter, forgotPassword);

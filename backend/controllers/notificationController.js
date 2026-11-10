@@ -1,8 +1,17 @@
+import mongoose from "mongoose";
 import { Notification } from "../models/notification.schema.js";
 import { Role } from "../models/role.schema.js";
 import { User } from "../models/user.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { getIO } from "../config/socket.js";
+import { assignedHotelIds, roleOf } from "../services/waiterScope.js";
+
+const isSafeActionUrl = (url) => {
+    if (url === undefined || url === null || url === "") return true;
+    if (typeof url !== "string" || url.length > 512) return false;
+    // Allow internal relative paths starting with a single slash
+    return /^\/(?!\/)/.test(url);
+};
 
 /**
  * Get notifications for the current user
@@ -87,13 +96,56 @@ export const getUnreadCount = asyncHandler(async (req, res) => {
  */
 export const createNotification = asyncHandler(async (req, res) => {
     const { userId, type, title, message, priority, actionUrl, payload } =
-        req.body;
+        req.body || {};
 
     if (!userId || !type || !title || !message) {
         return res.status(400).json({
             success: false,
             message: "userId, type, title, and message are required",
         });
+    }
+
+    if (typeof userId !== "string" || !mongoose.isValidObjectId(userId)) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid recipient userId",
+        });
+    }
+
+    if (typeof title !== "string" || title.length > 200 || typeof message !== "string" || message.length > 2000) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid title or message length",
+        });
+    }
+
+    if (!isSafeActionUrl(actionUrl)) {
+        return res.status(400).json({
+            success: false,
+            message: "actionUrl must be a relative path",
+        });
+    }
+
+    // Tenant isolation: verify recipient belongs to the caller's company or assigned properties
+    const callerRole = roleOf(req);
+    if (callerRole !== "superadmin") {
+        const targetUser = await User.findById(userId).select("company assignedProperties").lean();
+        if (!targetUser) {
+            return res.status(404).json({ success: false, message: "Recipient user not found" });
+        }
+        const callerCompany = String(req.user?.company?._id || req.user?.company || "");
+        const targetCompany = String(targetUser.company || "");
+        const callerHotels = new Set(assignedHotelIds(req));
+        const targetHotels = (targetUser.assignedProperties || []).map(String);
+        const sharesHotel = targetHotels.some((h) => callerHotels.has(h));
+        const sharesCompany = Boolean(callerCompany && targetCompany && callerCompany === targetCompany);
+
+        if (!sharesCompany && !sharesHotel && String(req.user._id) !== String(userId)) {
+            return res.status(403).json({
+                success: false,
+                message: "Not authorized to send notifications to this user",
+            });
+        }
     }
 
     const notification = await Notification.create({

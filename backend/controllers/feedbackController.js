@@ -1,8 +1,11 @@
+import mongoose from 'mongoose';
 import Feedback from '../models/feedback.schema.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { createLogger } from '../utils/logger.js';
+import { parsePaging } from '../utils/searchQuery.js';
 
 const logger = createLogger('FeedbackController');
+const ALLOWED_FEEDBACK_STATUSES = ['pending', 'reviewed', 'resolved'];
 
 /**
  * Submit Feedback
@@ -13,7 +16,7 @@ const logger = createLogger('FeedbackController');
  * @access Public
  */
 export const submitFeedback = asyncHandler(async (req, res) => {
-  const { fullName, phoneNo, email, address, feedback } = req.body;
+  const { fullName, phoneNo, email, address, feedback } = req.body || {};
 
   // Validate required fields
   if (!fullName || !phoneNo || !feedback) {
@@ -23,23 +26,36 @@ export const submitFeedback = asyncHandler(async (req, res) => {
     });
   }
 
+  if (
+    typeof fullName !== 'string' || fullName.trim().length > 100 ||
+    typeof phoneNo !== 'string' || phoneNo.trim().length > 30 ||
+    typeof feedback !== 'string' || feedback.trim().length > 2000 ||
+    (email !== undefined && email !== null && (typeof email !== 'string' || email.trim().length > 254)) ||
+    (address !== undefined && address !== null && (typeof address !== 'string' || address.trim().length > 300))
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid feedback field format or length',
+    });
+  }
+
   // Get IP address for tracking
-  const ipAddress = req.ip || req.connection.remoteAddress;
+  const ipAddress = req.ip || req.connection?.remoteAddress;
 
   // Create feedback entry
   const newFeedback = await Feedback.create({
-    fullName,
-    phoneNo,
-    email,
-    address,
-    feedback,
+    fullName: fullName.trim(),
+    phoneNo: phoneNo.trim(),
+    email: typeof email === 'string' && email.trim() ? email.trim() : undefined,
+    address: typeof address === 'string' && address.trim() ? address.trim() : undefined,
+    feedback: feedback.trim(),
     ipAddress,
   });
 
   logger.info('Feedback submitted', {
     feedbackId: newFeedback._id,
-    fullName,
-    phoneNo,
+    fullName: newFeedback.fullName,
+    phoneNo: newFeedback.phoneNo,
   });
 
   return res.status(201).json({
@@ -61,28 +77,29 @@ export const submitFeedback = asyncHandler(async (req, res) => {
  * @access Private (Admin/Owner)
  */
 export const getAllFeedback = asyncHandler(async (req, res) => {
-  const { status, page = 1, limit = 20 } = req.query;
+  const { status } = req.query;
+  const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 20, maxLimit: 100 });
 
   const filter = {};
-  if (status) {
+  if (typeof status === 'string' && ALLOWED_FEEDBACK_STATUSES.includes(status)) {
     filter.status = status;
   }
 
-  const skip = (page - 1) * limit;
-
-  const feedbacks = await Feedback.find(filter)
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(parseInt(limit));
-
-  const total = await Feedback.countDocuments(filter);
+  const [feedbacks, total] = await Promise.all([
+    Feedback.find(filter)
+      .select('-ipAddress')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    Feedback.countDocuments(filter),
+  ]);
 
   return res.status(200).json({
     success: true,
     data: feedbacks,
     pagination: {
-      page: parseInt(page),
-      limit: parseInt(limit),
+      page,
+      limit,
       total,
       pages: Math.ceil(total / limit),
     },
@@ -99,9 +116,16 @@ export const getAllFeedback = asyncHandler(async (req, res) => {
  */
 export const updateFeedbackStatus = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const { status } = req.body;
+  const { status } = req.body || {};
 
-  if (!['pending', 'reviewed', 'resolved'].includes(status)) {
+  if (!mongoose.isValidObjectId(id)) {
+    return res.status(404).json({
+      success: false,
+      message: 'Feedback not found',
+    });
+  }
+
+  if (!ALLOWED_FEEDBACK_STATUSES.includes(status)) {
     return res.status(400).json({
       success: false,
       message: 'Invalid status. Must be pending, reviewed, or resolved',
@@ -112,7 +136,7 @@ export const updateFeedbackStatus = asyncHandler(async (req, res) => {
     id,
     { status },
     { new: true, runValidators: true }
-  );
+  ).select('-ipAddress');
 
   if (!feedback) {
     return res.status(404).json({

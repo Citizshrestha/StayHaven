@@ -1375,6 +1375,60 @@ export const getBillingSummary = async (req, res) => {
   }
 };
 
+export const getBillingMethods = async (req, res) => {
+  try {
+    const { filter } = getCtx(req);
+    const rows = await Invoice.aggregate([
+      { $match: filter },
+      { $group: { _id: "$paymentMethod", count: { $sum: 1 }, revenue: { $sum: { $ifNull: ["$charges.total", 0] } }, paidRevenue: { $sum: { $ifNull: ["$paid", 0] } } } },
+      { $sort: { revenue: -1 } },
+    ]);
+    const data = rows.map((r) => ({ method: r._id || "Unknown", count: r.count, revenue: r.revenue, paidRevenue: r.paidRevenue }));
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const getBillingTransactions = async (req, res) => {
+  try {
+    const { filter } = getCtx(req);
+    const page = clampInt(req.query.page, 1, 1, 100000);
+    const limit = clampInt(req.query.limit, 20, 1, 100);
+    const skip = (page - 1) * limit;
+    const [transactions, total] = await Promise.all([
+      PaymentTransaction.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      PaymentTransaction.countDocuments(filter),
+    ]);
+    // Fallback: if no PaymentTransaction rows yet, derive synthetic transactions from invoices so the tab is not blank
+    let data = transactions;
+    let fallback = false;
+    if (total === 0) {
+      const invoices = await Invoice.find(filter).sort({ issuedAt: -1 }).limit(limit).lean();
+      data = invoices.map((inv) => ({
+        _id: inv._id,
+        transactionId: inv.invoiceId,
+        type: "capture",
+        amount: inv.charges?.total || inv.paid || 0,
+        method: inv.paymentMethod,
+        status: inv.status === "paid" ? "captured" : inv.status === "pending" ? "pending" : inv.status,
+        reference: inv.bookingRef,
+        createdAt: inv.issuedAt || inv.createdAt,
+        invoiceId: inv.invoiceId,
+      }));
+      fallback = true;
+    }
+    res.json({
+      success: true,
+      data,
+      fallback,
+      pagination: { page, limit, total: fallback ? data.length : total, pages: Math.ceil((fallback ? data.length : total) / limit) },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 /* ═══════════════════════════════════════
    STAFF
    ═══════════════════════════════════════ */

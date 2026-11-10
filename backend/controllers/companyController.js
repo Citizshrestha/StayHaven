@@ -1,14 +1,51 @@
+import mongoose from 'mongoose';
 import { Company } from '../models/company.schema.js';
 import { User } from '../models/user.schema.js';
+
+const ALLOWED_COMPANY_FIELDS = [
+    'name',
+    'legalName',
+    'type',
+    'description',
+    'logo',
+    'coverImage',
+    'brandColors',
+    'contact',
+    'address',
+    'taxId',
+    'businessLicense',
+    'billingInfo',
+    'settings',
+    'notes',
+    'tags',
+];
+
+const pickCompanyFields = (body) => {
+    const source = body && typeof body === 'object' ? body : {};
+    const picked = {};
+    for (const key of ALLOWED_COMPANY_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(source, key)) {
+            picked[key] = source[key];
+        }
+    }
+    return picked;
+};
 
 // Create a new company
 export const createCompany = async (req, res) => {
     try {
         const userId = req.user._id;
+        const userRole = (req.user?.role?.name || req.user?.companyRole || '').toLowerCase();
+        if (!['owner', 'admin'].includes(userRole)) {
+            return res.status(403).json({
+                success: false,
+                message: 'Only hotel owners can register a company'
+            });
+        }
 
         // Check if user already has a company
         const existingCompany = await Company.findOne({ owner: userId });
-        if (existingCompany) {
+        if (existingCompany || req.user.company) {
             return res.status(400).json({
                 success: false,
                 message: 'You already have a company registered'
@@ -16,7 +53,7 @@ export const createCompany = async (req, res) => {
         }
 
         const companyData = {
-            ...req.body,
+            ...pickCompanyFields(req.body),
             owner: userId,
         };
 
@@ -34,9 +71,9 @@ export const createCompany = async (req, res) => {
             data: company
         });
     } catch (error) {
-        res.status(500).json({
+        res.status(400).json({
             success: false,
-            message: error.message
+            message: error.message || 'Failed to create company'
         });
     }
 };
@@ -44,6 +81,12 @@ export const createCompany = async (req, res) => {
 // Get company details
 export const getCompany = async (req, res) => {
     try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(404).json({
+                success: false,
+                message: 'Company not found or access denied'
+            });
+        }
         // Query-scoped by owner for security (users can only view their own company)
         const company = await Company.findOne({
             _id: req.params.id,
@@ -66,7 +109,7 @@ export const getCompany = async (req, res) => {
     } catch (error) {
         res.status(500).json({
             success: false,
-            message: error.message
+            message: 'Failed to fetch company details'
         });
     }
 };
@@ -91,7 +134,7 @@ export const getMyCompany = async (req, res) => {
     } catch (error) {
         res.status(500).json({
             success: false,
-            message: error.message
+            message: 'Failed to fetch company details'
         });
     }
 };
@@ -99,6 +142,12 @@ export const getMyCompany = async (req, res) => {
 // Update company
 export const updateCompany = async (req, res) => {
     try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(404).json({
+                success: false,
+                message: 'Company not found or access denied'
+            });
+        }
         // Query-scoped by owner for security (users can only update their own company)
         const company = await Company.findOne({
             _id: req.params.id,
@@ -112,9 +161,10 @@ export const updateCompany = async (req, res) => {
             });
         }
 
+        const safeUpdates = pickCompanyFields(req.body);
         const updatedCompany = await Company.findByIdAndUpdate(
             req.params.id,
-            req.body,
+            { $set: safeUpdates },
             { new: true, runValidators: true }
         );
 
@@ -124,9 +174,9 @@ export const updateCompany = async (req, res) => {
             data: updatedCompany
         });
     } catch (error) {
-        res.status(500).json({
+        res.status(400).json({
             success: false,
-            message: error.message
+            message: error.message || 'Failed to update company'
         });
     }
 };
@@ -134,6 +184,12 @@ export const updateCompany = async (req, res) => {
 // Get company properties
 export const getCompanyProperties = async (req, res) => {
     try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(404).json({
+                success: false,
+                message: 'Company not found or access denied'
+            });
+        }
         // Verify user owns this company before listing properties
         const company = await Company.findOne({
             _id: req.params.id,
@@ -159,7 +215,7 @@ export const getCompanyProperties = async (req, res) => {
     } catch (error) {
         res.status(500).json({
             success: false,
-            message: error.message
+            message: 'Failed to fetch company properties'
         });
     }
 };
@@ -167,6 +223,12 @@ export const getCompanyProperties = async (req, res) => {
 // Get company users
 export const getCompanyUsers = async (req, res) => {
     try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(404).json({
+                success: false,
+                message: 'Company not found or access denied'
+            });
+        }
         // Verify user owns this company before listing users
         const company = await Company.findOne({
             _id: req.params.id,
@@ -181,7 +243,7 @@ export const getCompanyUsers = async (req, res) => {
         }
 
         const users = await User.find({ company: req.params.id })
-            .select('-password -resetOtp -resetOtpExpireAt');
+            .select('-password -refreshToken -previousRefreshTokenHash -resetOtp -resetOtpExpireAt -inviteToken -googleId');
 
         res.json({
             success: true,
@@ -191,7 +253,7 @@ export const getCompanyUsers = async (req, res) => {
     } catch (error) {
         res.status(500).json({
             success: false,
-            message: error.message
+            message: 'Failed to fetch company users'
         });
     }
 };

@@ -12,8 +12,6 @@ import { Room } from "../models/room.schema.js";
  * Prevents race conditions during booking creation
  */
 export const checkRoomAvailability = async (req, res, next) => {
-  const session = await mongoose.startSession();
-
   try {
     const { room, checkIn, checkOut, bookingId } = req.body;
 
@@ -39,7 +37,7 @@ export const checkRoomAvailability = async (req, res, next) => {
     }
 
     const overlappingBookings = await Booking.find(overlappingQuery)
-      .select("_id status guestInfo checkIn checkOut")
+      .select("_id status checkIn checkOut")
       .lean();
 
     if (overlappingBookings.length > 0) {
@@ -55,7 +53,6 @@ export const checkRoomAvailability = async (req, res, next) => {
           conflict: {
             type: "OCCUPIED",
             existingBooking: checkedInBooking._id,
-            guestName: checkedInBooking.guestInfo?.name || "Unknown",
             checkOut: checkedInBooking.checkOut,
           },
           suggestion: "Please select a different room or date range.",

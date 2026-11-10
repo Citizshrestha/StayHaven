@@ -1,8 +1,10 @@
+import mongoose from "mongoose";
 import { Message } from "../models/message.schema.js";
 import { User } from "../models/user.schema.js";
 import { createNotificationInternal } from "./notificationController.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { getIO } from "../config/socket.js";
+import { resolveHotelId } from "../services/waiterScope.js";
 
 const getChannelTargetRoles = (channel) => {
     switch (channel) {
@@ -99,18 +101,8 @@ export const sendMessage = asyncHandler(async (req, res) => {
         });
     }
 
-    // Get sender's hotel from assigned properties
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
-
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
+    // Verify caller has access to the requested or assigned hotel
+    const hotelId = await resolveHotelId(req, req.body.hotelId);
 
     const message = await Message.create({
         hotel: hotelId,
@@ -231,17 +223,8 @@ export const sendMessage = asyncHandler(async (req, res) => {
 export const getMessages = asyncHandler(async (req, res) => {
     const { channel, recipientId, limit = 50, before } = req.query;
 
-    const hotelId =
-        req.query.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
-
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
+    const hotelId = await resolveHotelId(req, req.query.hotelId);
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
 
     const query = { hotel: hotelId };
 
@@ -265,7 +248,7 @@ export const getMessages = asyncHandler(async (req, res) => {
         .populate("sender", "fullname companyRole profilePicture")
         .populate("recipient", "fullname companyRole profilePicture")
         .sort({ createdAt: -1 })
-        .limit(parseInt(limit));
+        .limit(safeLimit);
 
     // Return in chronological order
     messages.reverse();
@@ -284,10 +267,7 @@ export const getMessages = asyncHandler(async (req, res) => {
 export const markMessagesRead = asyncHandler(async (req, res) => {
     const { messageIds, channel } = req.body;
 
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
+    const hotelId = await resolveHotelId(req, req.body.hotelId);
 
     let query = { hotel: hotelId, isRead: false };
 
@@ -335,17 +315,7 @@ export const markMessagesRead = asyncHandler(async (req, res) => {
 export const initiateCall = asyncHandler(async (req, res) => {
     const { recipientId, channel, roomNumber } = req.body;
 
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
-
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
+    const hotelId = await resolveHotelId(req, req.body.hotelId);
 
     // Create call message
     const callMessage = await Message.create({
@@ -460,17 +430,7 @@ export const updateCallStatus = asyncHandler(async (req, res) => {
  * GET /api/staff/messages/contacts
  */
 export const getContacts = asyncHandler(async (req, res) => {
-    const hotelId =
-        req.query.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
-
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
+    const hotelId = await resolveHotelId(req, req.query.hotelId);
 
     // Find all active staff in the same hotel
     const contacts = await User.find({
@@ -512,17 +472,7 @@ export const getContacts = asyncHandler(async (req, res) => {
  */
 export const deleteConversation = asyncHandler(async (req, res) => {
     const { partnerId } = req.params;
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
-
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
+    const hotelId = await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
 
     // Mark all messages in this conversation as archived for this user
     const result = await Message.updateMany(
@@ -552,17 +502,7 @@ export const deleteConversation = asyncHandler(async (req, res) => {
  */
 export const archiveConversation = asyncHandler(async (req, res) => {
     const { partnerId } = req.params;
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
-
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
+    const hotelId = await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
 
     const result = await Message.updateMany(
         {
@@ -591,17 +531,7 @@ export const archiveConversation = asyncHandler(async (req, res) => {
  */
 export const muteConversation = asyncHandler(async (req, res) => {
     const { partnerId } = req.params;
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
-
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
+    const hotelId = await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
 
     const result = await Message.updateMany(
         {
@@ -630,17 +560,7 @@ export const muteConversation = asyncHandler(async (req, res) => {
  */
 export const unmuteConversation = asyncHandler(async (req, res) => {
     const { partnerId } = req.params;
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
-
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
+    const hotelId = await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
 
     const result = await Message.updateMany(
         {
@@ -669,17 +589,7 @@ export const unmuteConversation = asyncHandler(async (req, res) => {
  */
 export const markConversationUnread = asyncHandler(async (req, res) => {
     const { partnerId } = req.params;
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
-
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
+    const hotelId = await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
 
     // Mark the most recent message from partner as unread
     const result = await Message.updateMany(
@@ -707,19 +617,8 @@ export const markConversationUnread = asyncHandler(async (req, res) => {
  * GET /api/staff/messages/conversations
  */
 export const getConversations = asyncHandler(async (req, res) => {
-    const hotelId =
-        req.query.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
+    const hotelId = await resolveHotelId(req, req.query.hotelId);
 
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
-
-    const mongoose = (await import("mongoose")).default;
     const userId = new mongoose.Types.ObjectId(req.user._id);
     const hotelObjId = new mongoose.Types.ObjectId(hotelId);
 
@@ -988,10 +887,7 @@ export const editMessage = asyncHandler(async (req, res) => {
         });
     }
 
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
+    const hotelId = await resolveHotelId(req, req.body?.hotelId);
 
     // Query-scoped by hotel for security (prevent cross-hotel message editing)
     const message = await Message.findOne({
@@ -1075,10 +971,7 @@ export const editMessage = asyncHandler(async (req, res) => {
 export const deleteMessage = asyncHandler(async (req, res) => {
     const { messageId } = req.params;
 
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
+    const hotelId = await resolveHotelId(req, req.body?.hotelId);
 
     // Query-scoped by hotel for security (prevent cross-hotel message deletion)
     const message = await Message.findOne({
@@ -1153,17 +1046,7 @@ export const blockUser = asyncHandler(async (req, res) => {
     const { userId } = req.params;
     const { reason } = req.body;
 
-    const hotelId =
-        req.body.hotelId ||
-        (req.user.assignedProperties && req.user.assignedProperties[0]?._id) ||
-        req.user.assignedProperties?.[0];
-
-    if (!hotelId) {
-        return res.status(400).json({
-            success: false,
-            message: "No hotel context found",
-        });
-    }
+    const hotelId = await resolveHotelId(req, req.body?.hotelId);
 
     // Cannot block yourself
     if (userId === req.user._id.toString()) {

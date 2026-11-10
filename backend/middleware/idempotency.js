@@ -12,16 +12,28 @@
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const SWEEP_INTERVAL_MS = 60 * 1000;  // sweep every minute
+const MAX_ENTRIES = 5000;
+const MAX_KEY_LENGTH = 128;
 
 class IdempotencyStore {
-  constructor(ttl = DEFAULT_TTL_MS) {
+  constructor(ttl = DEFAULT_TTL_MS, maxEntries = MAX_ENTRIES) {
     this.ttl = ttl;
+    this.maxEntries = maxEntries;
     /** @type {Map<string, { status: string, response: object|null, statusCode: number, expiresAt: number }>} */
     this.cache = new Map();
 
     // Periodic sweep of expired entries
     this._sweepTimer = setInterval(() => this._sweep(), SWEEP_INTERVAL_MS);
     if (this._sweepTimer.unref) this._sweepTimer.unref(); // don't hold process open
+  }
+
+  _ensureCapacity() {
+    if (this.cache.size < this.maxEntries) return;
+    this._sweep();
+    if (this.cache.size >= this.maxEntries) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) this.cache.delete(oldestKey);
+    }
   }
 
   has(key) {
@@ -40,6 +52,7 @@ class IdempotencyStore {
 
   /** Mark key as "processing" — locks it so concurrent duplicates are rejected */
   lock(key) {
+    this._ensureCapacity();
     this.cache.set(key, {
       status: "processing",
       response: null,
@@ -50,6 +63,7 @@ class IdempotencyStore {
 
   /** Store the completed response for replay */
   complete(key, statusCode, responseBody) {
+    this._ensureCapacity();
     this.cache.set(key, {
       status: "completed",
       response: responseBody,
@@ -73,21 +87,33 @@ const store = new IdempotencyStore();
  * Apply to POST / PATCH / PUT routes that are mutation-critical.
  */
 export const idempotencyGuard = (req, res, next) => {
-  const key = req.headers["x-idempotency-key"];
+  const rawKey = req.headers["x-idempotency-key"] || req.headers["idempotency-key"];
 
   // No key provided → pass through (idempotency is opt-in)
-  if (!key) return next();
+  if (!rawKey) return next();
+
+  if (typeof rawKey !== "string" || rawKey.length > MAX_KEY_LENGTH) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid Idempotency-Key header",
+    });
+  }
+
+  // Scope key by authenticated user (or IP if unauthenticated), HTTP method, and route path
+  // to prevent cross-user / cross-tenant response replay and PII leakage.
+  const actorScope = req.user?._id ? String(req.user._id) : `ip:${req.ip || "anon"}`;
+  const scopedKey = `${actorScope}:${req.method}:${req.originalUrl}:${rawKey}`;
 
   // Key already exists
-  if (store.has(key)) {
-    const entry = store.get(key);
+  if (store.has(scopedKey)) {
+    const entry = store.get(scopedKey);
 
     if (entry.status === "processing") {
       // Another request with this key is still in flight
       return res.status(409).json({
         success: false,
         message: "This operation is already being processed. Please wait.",
-        idempotencyKey: key,
+        idempotencyKey: rawKey,
       });
     }
 
@@ -98,12 +124,12 @@ export const idempotencyGuard = (req, res, next) => {
   }
 
   // First time seeing this key — lock it
-  store.lock(key);
+  store.lock(scopedKey);
 
   // Monkey-patch res.json to capture the response
   const originalJson = res.json.bind(res);
   res.json = (body) => {
-    store.complete(key, res.statusCode, body);
+    store.complete(scopedKey, res.statusCode, body);
     return originalJson(body);
   };
 

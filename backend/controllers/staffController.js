@@ -352,6 +352,22 @@ export const registerStaff = asyncHandler(async (req, res) => {
     });
   }
 
+  if (typeof email !== "string" || typeof username !== "string" || typeof fullname !== "string" || typeof password !== "string") {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid input types",
+    });
+  }
+
+  const passwordErrors = validatePasswordStrength(password);
+  if (passwordErrors.length > 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Password does not meet strength requirements",
+      errors: passwordErrors,
+    });
+  }
+
   // Check if registering user has permission (must be manager, admin, or owner)
   const allowedToRegister = ["manager", "hoteladmin", "admin", "owner"];
   if (!allowedToRegister.includes(req.user.role.name)) {
@@ -1275,38 +1291,24 @@ export const changePassword = asyncHandler(async (req, res) => {
 export const forgotPassword = asyncHandler(async (req, res) => {
   const { email } = req.body;
 
-  if (!email) {
+  if (typeof email !== "string" || !email.trim()) {
     return res.status(400).json({
       success: false,
       message: "Email is required!",
     });
   }
 
-  const user = await User.findOne({ email: email.toLowerCase() })
+  const user = await User.findOne({ email: email.toLowerCase().trim() })
     .populate("role")
     .populate("assignedProperties", "name");
 
-  if (!user) {
-    return res.status(404).json({
-      success: false,
-      message: "User with this email not found!",
-    });
-  }
+  const userRole = String(user?.role?.name || user?.companyRole || "").toLowerCase();
 
-  const staffRoles = [
-    "chief",
-    "manager",
-    "waiter",
-    "receptionist",
-    "admin",
-    "owner",
-  ];
-  const userRole = (user.role?.name || user.companyRole).toLowerCase();
-
-  if (!userRole || !staffRoles.includes(userRole)) {
-    return res.status(404).json({
-      success: false,
-      message: "User with this email and role not found!",
+  // Always return a generic 200 response to prevent staff email/role enumeration
+  if (!user || !userRole || !STAFF_ROLES.includes(userRole)) {
+    return res.status(200).json({
+      success: true,
+      message: "If this email exists, a reset link has been sent",
     });
   }
 
@@ -1329,8 +1331,12 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 
   const resetLink = `${frontendUrl}/staff/reset-password/${resetToken}`;
 
-  // Get property name for email branding
-  const propertyName = user.assignedProperties?.[0]?.name || "StayHaven";
+  // Get property name for email branding (escape HTML before interpolating)
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const rawPropertyName = user.assignedProperties?.[0]?.name || "StayHaven";
+  const propertyName = esc(rawPropertyName);
+  const safeFullname = esc(user.fullname || user.username || "Staff Member");
+  const safeResetLink = esc(resetLink);
 
   const emailHtml = `
     <!DOCTYPE html>
@@ -1356,7 +1362,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
               <!-- Content -->
               <tr>
                 <td style="padding: 40px 30px;">
-                  <p style="margin: 0 0 20px; font-size: 16px; color: #374151;">Hi <strong style="color: #1f2937;">${user.fullname}</strong>,</p>
+                  <p style="margin: 0 0 20px; font-size: 16px; color: #374151;">Hi <strong style="color: #1f2937;">${safeFullname}</strong>,</p>
                   
                   <p style="margin: 0 0 25px; font-size: 16px; color: #374151; line-height: 1.6;">
                     We received a request to reset your password for your staff account at 
@@ -1369,7 +1375,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
                   <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                     <tr>
                       <td align="center">
-                        <a href="${resetLink}" style="display: inline-block; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #ffffff; text-decoration: none; padding: 16px 40px; border-radius: 8px; font-size: 16px; font-weight: 600; box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);">Reset Password</a>
+                        <a href="${safeResetLink}" style="display: inline-block; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #ffffff; text-decoration: none; padding: 16px 40px; border-radius: 8px; font-size: 16px; font-weight: 600; box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);">Reset Password</a>
                       </td>
                     </tr>
                   </table>
@@ -1386,7 +1392,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
                   </table>
                   
                   <p style="margin: 30px 0 0; font-size: 14px; color: #6b7280;">If you're having trouble clicking the button, copy and paste this URL into your browser:</p>
-                  <p style="margin: 10px 0 0; font-size: 12px; color: #9ca3af; word-break: break-all;">${resetLink}</p>
+                  <p style="margin: 10px 0 0; font-size: 12px; color: #9ca3af; word-break: break-all;">${safeResetLink}</p>
                 </td>
               </tr>
               
@@ -1411,8 +1417,9 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   req.audit?.passwordResetRequested(user.email);
 
   try {
+    const cleanHeaderName = String(rawPropertyName).replace(/["\r\n]/g, "").slice(0, 80) || "StayHaven";
     await transporter.sendMail({
-      from: `"${propertyName}" <${process.env.SENDER_EMAIL}>`,
+      from: `"${cleanHeaderName}" <${process.env.SENDER_EMAIL}>`,
       to: user.email,
       subject: "Password Reset Request",
       html: emailHtml,
@@ -1548,12 +1555,23 @@ export const updateProfilePicture = asyncHandler(async (req, res) => {
 
 // Update staff profile info (name, contact, username)
 export const updateStaffProfile = asyncHandler(async (req, res) => {
-  const { fullname, contact, username } = req.body;
+  const { fullname, contact, username } = req.body || {};
 
-  if (!fullname && !contact && !username) {
+  if (!fullname && contact === undefined && !username) {
     return res.status(400).json({
       success: false,
       message: "At least one field (fullname, contact, username) is required",
+    });
+  }
+
+  if (
+    (fullname !== undefined && (typeof fullname !== "string" || fullname.trim().length > 100)) ||
+    (contact !== undefined && (typeof contact !== "string" || contact.trim().length > 40)) ||
+    (username !== undefined && (typeof username !== "string" || username.trim().length < 3 || username.trim().length > 50))
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid profile field format",
     });
   }
 

@@ -107,10 +107,17 @@ export const loginUser = asyncHandler(async (req, res) => {
 export const googleLogin = asyncHandler(async (req, res) => {
   const { credential } = req.body;
 
-  if (!credential) {
+  if (!credential || typeof credential !== "string") {
     return res.status(400).json({
       success: false,
       message: "Google credential is required",
+    });
+  }
+
+  if (!process.env.GOOGLE_CLIENT_ID) {
+    return res.status(503).json({
+      success: false,
+      message: "Google authentication is not configured",
     });
   }
 
@@ -147,6 +154,13 @@ export const googleLogin = asyncHandler(async (req, res) => {
     }
 
     if (unavailable(user)) return res.status(403).json({ success: false, message: 'Account unavailable.' });
+    if (user.lockUntil && user.lockUntil > Date.now()) {
+      const remainingMinutes = Math.ceil((user.lockUntil - Date.now()) / (60 * 1000));
+      return res.status(423).json({
+        success: false,
+        message: `Account is temporarily locked. Try again in ${remainingMinutes} minute(s).`,
+      });
+    }
 
     // Update profile picture and Google ID if it's missing or different from Google
     if (payload.picture && (!user.profilePicture || user.profilePicture !== payload.picture)) {
@@ -407,11 +421,7 @@ The StayHaven Team 🌟
   } catch (error) {
     console.error("❌ Failed to send OTP email:", error.message);
 
-    // In development SMTP is frequently unconfigured or the app password has
-    // been revoked. The OTP was already logged to the server console above, so
-    // keep the pending record and let signup continue instead of dead-ending
-    // local testing. The OTP is never put in the response body — it has to be
-    // read from the server log, so this does not weaken OTP verification.
+
     if (process.env.NODE_ENV === "development") {
       return res.status(200).json({
         success: true,
@@ -954,10 +964,17 @@ export const changePassword = asyncHandler(async (req, res) => {
 export const googleRegister = asyncHandler(async (req, res) => {
   const { credential } = req.body;
 
-  if (!credential) {
+  if (!credential || typeof credential !== "string") {
     return res.status(400).json({
       success: false,
       message: "Google credential is required",
+    });
+  }
+
+  if (!process.env.GOOGLE_CLIENT_ID) {
+    return res.status(503).json({
+      success: false,
+      message: "Google authentication is not configured",
     });
   }
 
