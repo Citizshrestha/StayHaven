@@ -13,7 +13,6 @@ export const login = async (email, password) => {
       if (response.data.profilePicture) {
         localStorage.setItem("profilePicture", response.data.profilePicture);
       }
-      axiosClient.defaults.headers.Authorization = `Bearer ${response.data.accessToken}`;
     }
     return response.data;
   } catch (error) {
@@ -51,7 +50,6 @@ export const register = async (
       localStorage.setItem("accessToken", response.data.tokens.accessToken);
       localStorage.setItem("userId", response.data.user.id);
       localStorage.setItem("username", response.data.user.username);
-      axiosClient.defaults.headers.Authorization = `Bearer ${response.data.tokens.accessToken}`;
     }
     return response.data;
   } catch (error) {
@@ -76,7 +74,6 @@ export const googleLogin = async (credential) => {
       if (res.data.profilePicture) {
         localStorage.setItem("profilePicture", res.data.profilePicture);
       }
-      axiosClient.defaults.headers.Authorization = `Bearer ${res.data.accessToken}`;
     }
     return res.data;
   } catch (error) {
@@ -101,7 +98,6 @@ export const googleRegister = async (credential) => {
       if (res.data.profilePicture) {
         localStorage.setItem("profilePicture", res.data.profilePicture);
       }
-      axiosClient.defaults.headers.Authorization = `Bearer ${res.data.accessToken}`;
     }
     return res.data;
   } catch (error) {

@@ -93,15 +93,10 @@ const ReceptionDashboard = () => {
   useEffect(() => {
     if (!subscribe || !isConnected) return;
 
-    console.log('📡 [ReceptionDashboard] Setting up order notifications');
-
     // Listen for new orders
     const unsubscribeNewOrder = subscribe('new-order', (data) => {
-      console.log('📦 [ReceptionDashboard] New order notification:', data);
-      
       // Skip notification if current user created this order (self-notification)
       if (data.creatorId && currentUserId && data.creatorId === currentUserId) {
-        console.log('🔇 [ReceptionDashboard] Skipping self-notification for order:', data.order?.orderNumber);
         return;
       }
       
@@ -137,11 +132,8 @@ const ReceptionDashboard = () => {
 
     // Listen for order status updates
     const unsubscribeStatusUpdate = subscribe('order-status-updated', (data) => {
-      console.log('📊 [ReceptionDashboard] Order status updated:', data);
-      
       // Skip notification if current user updated this order (self-notification)
       if (data.updaterId && currentUserId && data.updaterId === currentUserId) {
-        console.log('🔇 [ReceptionDashboard] Skipping self-notification for status update:', data.orderNumber);
         return;
       }
       

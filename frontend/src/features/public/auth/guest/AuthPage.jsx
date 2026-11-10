@@ -127,10 +127,16 @@ const AuthPage = () => {
             toast.info('Resuming your booking...', { autoClose: 2000 });
 
             setTimeout(() => {
-              if (bookingData.returnUrl) {
-                navigate(bookingData.returnUrl, { state: { resumeBooking: bookingData } });
-              } else if (bookingData.hotelId) {
-                navigate(`/hotels/${bookingData.hotelId}`, { state: { resumeBooking: bookingData } });
+              const safeReturnUrl = typeof bookingData.returnUrl === 'string' && /^\/(?!\/)/.test(bookingData.returnUrl)
+                ? bookingData.returnUrl
+                : null;
+              const safeHotelId = typeof bookingData.hotelId === 'string' && /^[a-f\d]{24}$/i.test(bookingData.hotelId)
+                ? bookingData.hotelId
+                : null;
+              if (safeReturnUrl) {
+                navigate(safeReturnUrl, { state: { resumeBooking: bookingData } });
+              } else if (safeHotelId) {
+                navigate(`/hotels/${safeHotelId}`, { state: { resumeBooking: bookingData } });
               } else {
                 navigate('/');
               }
@@ -303,10 +309,16 @@ const AuthPage = () => {
               toast.info('Resuming your booking...', { autoClose: 2000 });
 
               setTimeout(() => {
-                if (bookingData.returnUrl) {
-                  navigate(bookingData.returnUrl, { state: { resumeBooking: bookingData } });
-                } else if (bookingData.hotelId) {
-                  navigate(`/hotels/${bookingData.hotelId}`, { state: { resumeBooking: bookingData } });
+                const safeReturnUrl = typeof bookingData.returnUrl === 'string' && /^\/(?!\/)/.test(bookingData.returnUrl)
+                  ? bookingData.returnUrl
+                  : null;
+                const safeHotelId = typeof bookingData.hotelId === 'string' && /^[a-f\d]{24}$/i.test(bookingData.hotelId)
+                  ? bookingData.hotelId
+                  : null;
+                if (safeReturnUrl) {
+                  navigate(safeReturnUrl, { state: { resumeBooking: bookingData } });
+                } else if (safeHotelId) {
+                  navigate(`/hotels/${safeHotelId}`, { state: { resumeBooking: bookingData } });
                 } else {
                   navigate('/');
                 }

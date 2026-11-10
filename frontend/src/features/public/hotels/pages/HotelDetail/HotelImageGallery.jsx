@@ -55,7 +55,8 @@ const HotelImageGallery = ({ images = [], hotelName = 'Hotel', isFavorite = fals
   };
 
   const labeledImages = useMemo(() => {
-    const validImages = Array.isArray(images) ? images.filter((src) => typeof src === 'string' && src.trim()) : [];
+    const isSafeUrl = (u) => typeof u === 'string' && (/^https?:\/\//i.test(u.trim()) || /^\/(?!\/)/.test(u.trim()));
+    const validImages = Array.isArray(images) ? images.filter(isSafeUrl).map((u) => u.trim()) : [];
     const safeImages = validImages.length ? validImages : ['/images/hotel-1.jpg'];
     return safeImages.map((src, idx) => ({ src, label: `${hotelName} photo ${idx + 1} of ${safeImages.length}` }));
   }, [images, hotelName]);

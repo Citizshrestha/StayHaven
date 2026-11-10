@@ -43,6 +43,7 @@ const HousekeepingView = () => {
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [assignedToFilter, setAssignedToFilter] = useState('all');
   const [showAssignedToDropdown, setShowAssignedToDropdown] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const fetchStaff = async () => {
     try {
@@ -58,6 +59,7 @@ const HousekeepingView = () => {
 
   const fetchRooms = async () => {
     setIsLoading(true);
+    setLoadError('');
     try {
       const res = await receptionApi.getHousekeepingTasks();
       if (res?.success && res.data) {
@@ -81,9 +83,11 @@ const HousekeepingView = () => {
           };
         });
         setRooms(mapped);
+      } else if (res?.success === false) {
+        setLoadError(res?.message || 'Unable to load housekeeping tasks.');
       }
     } catch {
-      /* silently ignore */
+      setLoadError('Unable to load housekeeping tasks. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -472,8 +476,23 @@ const HousekeepingView = () => {
         </div>
       )}
 
+      {/* Error State */}
+      {!isLoading && loadError && (
+        <div className="hk-empty-state flex flex-col items-center justify-center py-20 text-center">
+          <AlertTriangle size={48} className="mb-5 text-amber-500" />
+          <h3 className="text-lg font-semibold mb-2">Could not load housekeeping tasks</h3>
+          <p className="text-sm text-slate-500 max-w-md mb-5">{loadError}</p>
+          <button
+            className="hk-refresh-btn px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium"
+            onClick={refreshData}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
       {/* Empty State */}
-      {!isLoading && filteredRooms.length === 0 && (
+      {!isLoading && !loadError && filteredRooms.length === 0 && (
         <div className="hk-empty-state flex flex-col items-center justify-center py-20 text-center">
           <Bed size={48} className="mb-5 opacity-50 text-slate-400" />
           <h3 className="text-lg font-semibold mb-2">No rooms found</h3>

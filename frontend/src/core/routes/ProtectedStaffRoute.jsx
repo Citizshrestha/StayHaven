@@ -18,7 +18,8 @@ const ProtectedStaffRoute = ({ children, allowedRoles = [] }) => {
   }
 
   // If allowedRoles provided, ensure user's role is included
-  if (allowedRoles.length > 0 && !allowedRoles.includes(staffUser?.role)) {
+  const roleName = typeof staffUser?.role === 'string' ? staffUser.role : staffUser?.role?.name || staffUser?.companyRole || '';
+  if (allowedRoles.length > 0 && !allowedRoles.includes(roleName) && !allowedRoles.includes(roleName?.toLowerCase?.())) {
     // Send the user to their own dashboard (same map the backend login uses);
     // unknown roles go back to sign-in.
     return <Navigate to={staffHomeRoute(staffUser?.role) || loginPath} replace />;

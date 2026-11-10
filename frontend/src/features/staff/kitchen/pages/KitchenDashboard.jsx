@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Flame, Moon, Sun, WifiOff } from "lucide-react";
 import Sidebar from "./Sidebar";
 import KitchenMobileHeader from "./KitchenMobileHeader";
 import KitchenMobileNav from "./KitchenMobileNav";
@@ -13,22 +12,8 @@ import { useNotifications } from "../../../../core/context/useNotifications";
 import { useTheme } from "../../../../core/hooks/useTheme";
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import MessagingPanel from "../../../../shared/components/MessagingPanel";
+import useNotificationSound from "../../../../core/hooks/useNotificationSound";
 import useSettingsAutoRefresh from "../../../../core/hooks/useSettingsAutoRefresh";
-import { syncServerClock } from "./kitchenClock";
-import "../../../../shared/styles/dashboard-tokens.css";
-import "./KitchenDashboard.css";
-
-const useIsPhoneOrTablet = () => {
-  const query = "(max-width: 1023px)";
-  const [match, setMatch] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const on = () => setMatch(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return match;
-};
 
 const KitchenDashboard = () => {
   const navigate = useNavigate();
@@ -36,8 +21,6 @@ const KitchenDashboard = () => {
   const [activeFilter, setActiveFilter] = useState("all");
   const [activeView, setActiveView] = useState("dashboard");
   const [isMessagingOpen, setIsMessagingOpen] = useState(false);
-  const [online, setOnline] = useState(() => navigator.onLine);
-  const compact = useIsPhoneOrTablet();
 
   // Use centralized theme context
   const { isDark: isDarkMode, toggleTheme: toggleDarkMode } = useTheme();
@@ -58,28 +41,29 @@ const KitchenDashboard = () => {
     }
   }, [staffUser, navigate]);
 
-  const { orders, updateOrderStatus, fetchOrders, loading, error } = useOrderContext();
+  const { orders, updateOrderStatus, fetchOrders, loading } = useOrderContext();
 
   // Settings > Display > Auto-refresh: periodic reconciliation fetch on top
   // of the primary socket-driven updates (in case an event is missed).
   useSettingsAutoRefresh("kitchenSettings", fetchOrders);
 
-  const counts = useMemo(() => {
-    const c = { active: 0, fresh: 0, cooking: 0, ready: 0 };
-    for (const o of orders) {
-      if (o.status === "delivered" || o.status === "cancelled") continue;
-      c.active += 1;
-      if (o.status === "new" || o.status === "pending" || o.status === "confirmed") c.fresh += 1;
-      else if (o.status === "preparing") c.cooking += 1;
-      else if (o.status === "ready") c.ready += 1;
-    }
-    return c;
+  // Calculate active order count for header
+  const activeOrderCount = useMemo(() => {
+    return orders.filter((o) => o.status !== "delivered").length;
   }, [orders]);
 
-  // Centralized notification context (sounds and bell entries are handled
-  // there, once per order, so this screen must not play them a second time).
-  const { notifications, unreadCount, markRead, markAllRead } = useNotifications();
-  const { subscribe, isConnected } = useSocket();
+  // Use centralized notification context (Socket + Context API)
+  const {
+    notifications,
+    unreadCount,
+    markRead,
+    markAllRead
+  } = useNotifications();
+
+  // Debug removed (was logging guest names)
+  // Socket.io for order refresh (notifications handled by context)
+  const { subscribe } = useSocket();
+  const { playWithVibration } = useNotificationSound();
 
   // Request browser notification permission once so we can alert kitchen
   // staff of new orders even when this tab isn't focused.
@@ -89,36 +73,19 @@ const KitchenDashboard = () => {
     }
   }, []);
 
-  // First paint: show the skeleton and measure the server clock for timers.
+  // Apply kitchen-dark class for legacy CSS support (in addition to dark-theme from ThemeContext)
   useEffect(() => {
-    fetchOrders();
-    syncServerClock();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (isDarkMode) {
+      document.documentElement.classList.add("kitchen-dark");
+    } else {
+      document.documentElement.classList.remove("kitchen-dark");
+    }
 
-  // Legacy `kitchen-dark` class: dark CSS variables that shared components
-  // (notification panel, settings, messaging) read from the document root.
-  useEffect(() => {
-    document.documentElement.classList.toggle("kitchen-dark", isDarkMode);
-    return () => document.documentElement.classList.remove("kitchen-dark");
+    return () => {
+      document.documentElement.classList.remove("kitchen-dark");
+    };
   }, [isDarkMode]);
 
-  // The shared sound-unlock prompt and toasts live outside this component, so
-  // the phone nav height is published on <html> for them to clear.
-  useEffect(() => {
-    document.documentElement.classList.toggle("kd-has-bottom-nav", compact);
-    return () => document.documentElement.classList.remove("kd-has-bottom-nav");
-  }, [compact]);
-
-  // Tab title carries the number of tickets waiting, visible from other tabs.
-  useEffect(() => {
-    const previous = document.title;
-    document.title = counts.fresh > 0 ? `(${counts.fresh}) Kitchen · StayHaven` : "Kitchen · StayHaven";
-    return () => { document.title = previous; };
-  }, [counts.fresh]);
-
-  // Dashboard-level scroll lock: the page itself never scrolls, the content
-  // pane does. Restored on unmount.
   useEffect(() => {
     const prevBodyOverflow = document.body.style.overflow;
     const prevHtmlOverflow = document.documentElement.style.overflow;
@@ -130,66 +97,35 @@ const KitchenDashboard = () => {
     };
   }, []);
 
-  // Keep the screen awake while the kitchen display is open (optional API).
+  // Subscribe to socket events for order data refresh (coalesced; resync on reconnect/online)
   useEffect(() => {
-    if (!("wakeLock" in navigator)) return undefined;
-    let lock = null;
-    let cancelled = false;
-    const acquire = async () => {
-      try {
-        if (document.visibilityState !== "visible" || lock) return;
-        lock = await navigator.wakeLock.request("screen");
-        lock.addEventListener("release", () => { lock = null; });
-        if (cancelled) lock.release().catch(() => {});
-      } catch {
-        // Denied (battery saver, no gesture yet): the display just sleeps normally.
+    if (!subscribe) return;
+    let timer = null;
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; fetchOrders({ silent: true }); }, 250);
+    };
+    const offA = subscribe('order-status-updated', schedule);
+    const offB = subscribe('new-order', (data) => {
+      schedule();
+      playWithVibration('newOrder');
+      if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
+        const orderNumber = data?.order?.orderNumber;
+        new Notification("New order received", {
+          body: orderNumber ? `Order #${orderNumber} just came in` : "A new order just came in",
+          icon: "/favicon.ico",
+          tag: "kitchen-new-order",
+        });
       }
-    };
-    acquire();
-    document.addEventListener("visibilitychange", acquire);
-    return () => {
-      cancelled = true;
-      document.removeEventListener("visibilitychange", acquire);
-      lock?.release().catch(() => {});
-    };
-  }, []);
-
-  // Coalesce bursts of socket events (a rush sends many) into one fetch.
-  const refreshTimer = useRef(null);
-  const scheduleRefresh = useCallback(() => {
-    clearTimeout(refreshTimer.current);
-    refreshTimer.current = setTimeout(() => fetchOrders({ silent: true }), 250);
-  }, [fetchOrders]);
-  useEffect(() => () => clearTimeout(refreshTimer.current), []);
-
-  // Orders created, moved, cancelled or edited anywhere refresh the board.
-  useEffect(() => {
-    if (!subscribe) return undefined;
-    const unsubs = ["order-status-updated", "new-order", "order-updated", "order-cancelled"].map((ev) => subscribe(ev, scheduleRefresh));
-    return () => unsubs.forEach((u) => u?.());
-  }, [subscribe, scheduleRefresh]);
-
-  // Resync after any gap: socket reconnect, network back, tab visible again.
-  const wasConnected = useRef(isConnected);
-  useEffect(() => {
-    if (isConnected && !wasConnected.current) fetchOrders({ silent: true });
-    wasConnected.current = isConnected;
-  }, [isConnected, fetchOrders]);
-  useEffect(() => {
-    const onOnline = () => { setOnline(true); fetchOrders({ silent: true }); };
-    const onOffline = () => setOnline(false);
-    const onVisible = () => { if (document.visibilityState === "visible") fetchOrders({ silent: true }); };
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [fetchOrders]);
-
-  const disconnected = !online || !isConnected;
+    });
+    const offC = subscribe('order-updated', schedule);
+    const offD = subscribe('order-cancelled', schedule);
+    const onOnline = () => schedule();
+    window.addEventListener('online', onOnline);
+    const onVis = () => { if (document.visibilityState === 'visible') schedule(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { offA(); offB(); offC(); offD(); window.removeEventListener('online', onOnline); document.removeEventListener('visibilitychange', onVis); if (timer) clearTimeout(timer); };
+  }, [subscribe, fetchOrders]);
 
   const handleViewChange = (view) => {
     setActiveView(view);
@@ -205,8 +141,10 @@ const KitchenDashboard = () => {
         const orderElement = document.querySelector(`[data-order-id="${notification.orderId}"]`);
         if (orderElement) {
           orderElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          orderElement.classList.add("kd-ticket--spot");
-          setTimeout(() => orderElement.classList.remove("kd-ticket--spot"), 2000);
+          orderElement.style.boxShadow = '0 0 0 3px #3B82F6';
+          setTimeout(() => {
+            orderElement.style.boxShadow = '';
+          }, 2000);
         }
       }, 100);
     }
@@ -229,7 +167,13 @@ const KitchenDashboard = () => {
         );
       case "settings":
         return (
-          <div className="kd-settings">
+          <div style={{
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "flex-start",
+            padding: "16px",
+            minHeight: "100%",
+          }}>
             <StaffSettings
               onClose={() => setActiveView("dashboard")}
               variant="kitchen"
@@ -245,17 +189,48 @@ const KitchenDashboard = () => {
             onUpdateOrderStatus={updateOrderStatus}
             onRefresh={fetchOrders}
             isRefreshing={loading}
-            error={error}
             isDarkMode={isDarkMode}
           />
         );
     }
   };
 
+  // Dynamic styles based on dark mode
+  const containerStyle = {
+    height: "100vh",
+    backgroundColor: isDarkMode ? "#0F172A" : "#F8F9FB",
+    display: "flex",
+    overflow: "hidden",
+    transition: "background-color 0.3s ease",
+  };
+
+  const sidebarStyle = {
+    width: "280px",
+    backgroundColor: isDarkMode ? "#1E293B" : "var(--bg-primary, white)",
+    borderRight: `1px solid ${isDarkMode ? "#334155" : "var(--border-color, #E5E7EB)"}`,
+    flexShrink: 0,
+    height: "100%",
+    overflowY: "auto",
+  };
+
+  const mainContentStyle = {
+    flex: 1,
+    padding: "32px",
+    overflowY: "auto",
+    minHeight: 0,
+    backgroundColor: isDarkMode ? "#0F172A" : "transparent",
+  };
+
   return (
-    <div className={`kitchen-dashboard dashboardShell kd-shell ${isDarkMode ? 'dark' : ''}`}>
-      {/* Sidebar - hidden below 1024px */}
-      <aside className="kd-sidebar hidden lg:block">
+    <div
+      style={containerStyle}
+      className={`kitchen-dashboard ${isDarkMode ? 'dark' : ''}`}
+    >
+      {/* Sidebar - Hidden on mobile */}
+      <aside
+        style={sidebarStyle}
+        className="hidden lg:block"
+      >
         <Sidebar
           activeView={activeView}
           onViewChange={handleViewChange}
@@ -266,61 +241,30 @@ const KitchenDashboard = () => {
         />
       </aside>
 
-      <main className="kd-main">
-        {/* Phone / portrait tablet header */}
+      {/* Main Content Area */}
+      <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        {/* Mobile Header */}
         <header className="lg:hidden">
           <KitchenMobileHeader
             isDarkMode={isDarkMode}
             onToggleDarkMode={toggleDarkMode}
-            counts={counts}
+            activeOrderCount={activeOrderCount}
             onRefresh={fetchOrders}
             isRefreshing={loading}
-            activeView={activeView}
-            onViewChange={handleViewChange}
-            notificationCount={unreadCount}
-            onMessagingToggle={() => setIsMessagingOpen(prev => !prev)}
           />
         </header>
 
-        {/* Desktop / landscape tablet header */}
-        <header className="kd-topbar hidden lg:flex">
-          <div className="kd-topbar__title">
-            <Flame size={24} aria-hidden="true" />
-            <h1>Kitchen</h1>
-            <span className="kd-topbar__sub">Live orders</span>
-          </div>
-          <dl className="kd-counters" aria-label="Tickets by status">
-            <div><dt>New</dt><dd className="kd-counters__new">{counts.fresh}</dd></div>
-            <div><dt>Cooking</dt><dd className="kd-counters__cooking">{counts.cooking}</dd></div>
-            <div><dt>Ready</dt><dd className="kd-counters__ready">{counts.ready}</dd></div>
-          </dl>
-          <button
-            type="button"
-            className="kd-iconbtn"
-            onClick={toggleDarkMode}
-            aria-pressed={isDarkMode}
-            aria-label="Dark mode"
-            title={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
-          >
-            {isDarkMode ? <Sun size={22} aria-hidden="true" /> : <Moon size={22} aria-hidden="true" />}
-          </button>
-        </header>
-
-        {disconnected && (
-          <div className="kd-banner kd-banner--offline" role="status" aria-live="polite">
-            <WifiOff size={20} aria-hidden="true" />
-            <span>{online ? "Live connection lost. Reconnecting… Tickets may be out of date." : "You are offline. Tickets may be out of date."}</span>
-          </div>
-        )}
-
-
-        <div className="kd-scroll">
+        {/* Main Content */}
+        <div
+          style={mainContentStyle}
+          className="flex-1 overflow-y-auto p-4 lg:p-8"
+        >
           {renderMainContent()}
         </div>
       </main>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden" aria-label="Kitchen navigation">
+      <nav className="lg:hidden">
         <KitchenMobileNav
           activeView={activeView}
           onViewChange={handleViewChange}
@@ -331,11 +275,11 @@ const KitchenDashboard = () => {
         />
       </nav>
 
-      {/* Floating Messenger Panel (the phone nav has its own Messages tab) */}
+      {/* Floating Messenger Panel */}
       <MessagingPanel
         isOpen={isMessagingOpen}
         onToggle={() => setIsMessagingOpen(prev => !prev)}
-        showFab={!compact}
+        showFab={true}
       />
     </div>
   );

@@ -33,7 +33,7 @@ const MobileHeader = ({ hotelName, isConnected, notificationCount = 0, onMenu, o
 
   return (
     <header
-      className="lg:hidden waiter-mobile-header"
+      className="waiter-mobile-header"
       style={{
         position: "sticky",
         top: 0,

@@ -547,26 +547,10 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
       }
 
       if (result.requiresRedirect) {
+        redirectToWalletPayment(result);
         redirecting = true;
         setStatus('redirecting');
         toast.info(`Redirecting to ${selectedMethod === 'khalti' ? 'Khalti' : 'eSewa'}...`);
-        if (result.redirectType === 'url') {
-          setTimeout(() => { window.location.href = result.paymentUrl; }, 800);
-        } else if (result.redirectType === 'form-post') {
-          const form = document.createElement('form');
-          form.method = 'POST';
-          form.action = result.formUrl;
-          form.style.display = 'none';
-          Object.entries(result.formData).forEach(([key, value]) => {
-            const input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = key;
-            input.value = value;
-            form.appendChild(input);
-          });
-          document.body.appendChild(form);
-          setTimeout(() => form.submit(), 400);
-        }
         return;
       }
 
