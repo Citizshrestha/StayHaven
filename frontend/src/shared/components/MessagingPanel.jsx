@@ -358,6 +358,7 @@ const MessagingPanel = ({
     const [activeConvMenu, setActiveConvMenu] = useState(null); // Track which conversation menu is open
     const [mutedConversations, setMutedConversations] = useState(new Set()); // Track muted conversations
     const [channelTypingUsers, setChannelTypingUsers] = useState({}); // { channelId: [{ userId, fullname }] }
+    const [onlineUserIds, setOnlineUserIds] = useState(() => new Set());
 
     const messagesEndRef = useRef(null);
     const inputRef = useRef(null);
@@ -505,8 +506,18 @@ const MessagingPanel = ({
     useEffect(() => {
         if (!subscribe) return;
 
+        const unsubOnline = subscribe('user-online', ({ userId } = {}) => {
+            if (!userId) return;
+            setOnlineUserIds(prev => { const n = new Set(prev); n.add(String(userId)); return n; });
+        });
+        const unsubOffline = subscribe('user-offline', ({ userId } = {}) => {
+            if (!userId) return;
+            setOnlineUserIds(prev => { const n = new Set(prev); n.delete(String(userId)); return n; });
+        });
+        const unsubOnlineList = subscribe('online-users', (users = []) => {
+            setOnlineUserIds(new Set(users.map(u => String(u.userId || u._id)).filter(Boolean)));
+        });
         const unsubNewMsg = subscribe('new-message', (msg) => {
-            // If current chat is open and matches, add message
             if (activeChat) {
                 const isDirectMatch = activeChat.type === 'direct' && (
                     (msg.sender?._id === activeChat.contact?._id) ||
@@ -666,6 +677,9 @@ const MessagingPanel = ({
         });
 
         return () => {
+            unsubOnline();
+            unsubOffline();
+            unsubOnlineList();
             unsubNewMsg();
             unsubReadReceipt();
             unsubTyping();
@@ -1392,10 +1406,25 @@ const MessagingPanel = ({
                                     ? `${channelTypers[0].fullname.split(' ')[0]} is typing...`
                                     : 'typing...'}
                             </span>
-                        ) : (
-                            <span className={`msg-chat-user-status ${isConnected ? '' : 'offline'}`}>
+                        ) : activeChat?.type === 'direct' && onlineUserIds.has(String(activeChat.contact?._id)) ? (
+                            <span className="msg-chat-user-status">
                                 <span className="dot" />
-                                {isConnected ? 'Online' : 'Offline'}
+                                Online
+                            </span>
+                        ) : activeChat?.type === 'direct' ? (
+                            <span className="msg-chat-user-status offline">
+                                <span className="dot" />
+                                Offline
+                            </span>
+                        ) : isConnected ? (
+                            <span className="msg-chat-user-status">
+                                <span className="dot" />
+                                Online
+                            </span>
+                        ) : (
+                            <span className="msg-chat-user-status offline">
+                                <span className="dot" />
+                                Offline
                             </span>
                         )}
                     </div>

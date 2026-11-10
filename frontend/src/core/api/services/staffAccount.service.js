@@ -42,6 +42,7 @@ export const staffLogout = async () => {
     logger.error("Logout error:", error);
   } finally {
     // Clear all staff data
+    sessionStorage.removeItem("staffAccessToken");
     localStorage.removeItem("staffAccessToken");
     sessionStorage.removeItem("staffUser");
     sessionStorage.removeItem("staffUserId");

@@ -57,10 +57,9 @@ const EditOrderModal = ({ order, onClose, onSave }) => {
         e.preventDefault();
 
         // Validate items
-        if (formData.items.some(item => !item.name.trim())) {
-            toast.error("All items must have a name");
-            return;
-        }
+        if (formData.items.length === 0) { toast.error("Add at least one item"); return; }
+        if (formData.items.some(item => !item.name.trim())) { toast.error("All items must have a name"); return; }
+        if (formData.items.some(item => !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 50)) { toast.error("Quantity must be 1-50"); return; }
 
         setIsSaving(true);
         try {

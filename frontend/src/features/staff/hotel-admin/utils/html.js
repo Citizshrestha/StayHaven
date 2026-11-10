@@ -8,10 +8,10 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-/** Only data: image URLs and http(s) URLs may be used as print image sources. */
+/** Only raster data: image URLs and http(s) URLs may be used as print image sources. */
 export function safeImageSrc(value) {
   const s = String(value ?? '');
-  return /^data:image\/(png|jpeg|jpg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(s) || /^https?:\/\//i.test(s)
+  return /^data:image\/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(s) || /^https?:\/\//i.test(s)
     ? escapeHtml(s)
     : '';
 }

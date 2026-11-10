@@ -6,10 +6,10 @@ import { escapeHtml, safeImageSrc } from './html';
  * download attribute works on mobile Chromium/WebKit as well as desktop.
  */
 export async function downloadQrImage(src, filename) {
-  if (!src) { toast.error('No QR image to download'); return; }
+  if (!src || !safeImageSrc(src)) { toast.error('No QR image to download'); return; }
   try {
     let blob;
-    const m = /^data:([^;]+);base64,(.*)$/.exec(src);
+    const m = /^data:(image\/(?:png|jpeg|jpg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(src);
     if (m) {
       const bin = atob(m[2]);
       const bytes = new Uint8Array(bin.length);

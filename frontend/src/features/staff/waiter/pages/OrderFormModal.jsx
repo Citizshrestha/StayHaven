@@ -200,6 +200,15 @@ const OrderFormModal = ({ onClose }) => {
             }
         }
 
+        if (formData.orderType === "roomService" && !formData.roomNumber.trim()) {
+            toast.error("Enter a room number");
+            return;
+        }
+        if (formData.orderType === "dineIn" && !useTablePicker && !formData.tableNumber.trim()) {
+            toast.error("Enter a table number");
+            return;
+        }
+
         const { tableId, tableNumber, roomNumber, customerPhone, ...rest } = formData;
         const orderPayload = {
             ...rest,

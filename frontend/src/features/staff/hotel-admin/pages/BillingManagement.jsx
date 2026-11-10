@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   TrendingUp,
   Clock,
@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   FileText,
+  RefreshCw,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
@@ -18,6 +19,9 @@ import {
   THead,
   SortableTh,
   EmptyState,
+  ErrorState,
+  Skeleton,
+  TableSkeleton,
   Pagination,
   SearchInput,
   Segmented,
@@ -27,53 +31,10 @@ import useDebouncedValue from '../hooks/useDebouncedValue';
 import useTableControls from '../hooks/useTableControls';
 import { exportToCsv } from '../utils/csv';
 import { escapeHtml } from '../utils/html';
-
-/* ============================================================================
- * ⚠️  MOCK DATA — [NEEDS BACKEND]
- * ----------------------------------------------------------------------------
- * The hotel-admin billing view has no read endpoint yet. Invoices,
- * transactions, and payment-method breakdowns below are placeholder data.
- * The guest-facing payment/wallet layer elsewhere in this codebase is real;
- * this specifically is the hotel-admin's own billing read model, which needs
- * a `GET /reception/billing/invoices` + `/transactions` + `/payment-methods`
- * endpoint (getInvoices/getBillingSummary already exist in reception.service
- * and can back the summary + invoice list once the shapes are finalised).
- *
- * Nothing here fabricates a persistence success path — export/print operate
- * only on the data actually shown, and there is no create/edit that pretends
- * to save.
- * ========================================================================== */
-const MOCK_BILLING_STATS = {
-  totalRevenue: 15050000,
-  pendingPayments: 520000,
-  successfulRate: 95,
-};
-
-const MOCK_INVOICES = [
-  { id: 'INV-001', guest: 'Ethan Harper', amount: 45000, status: 'Paid', date: '2024-07-25', method: 'Card' },
-  { id: 'INV-002', guest: 'Olivia Bennett', amount: 210000, status: 'Pending', date: '2024-07-24', method: 'Bank Transfer' },
-  { id: 'INV-003', guest: 'Noah Carter', amount: 15000, status: 'Paid', date: '2024-07-23', method: 'Cash' },
-  { id: 'INV-004', guest: 'Ava Foster', amount: 90000, status: 'Paid', date: '2024-07-22', method: 'Card' },
-  { id: 'INV-005', guest: 'Liam Walker', amount: 7500, status: 'Overdue', date: '2024-07-21', method: 'Cash' },
-  { id: 'INV-006', guest: 'Mason Scott', amount: 150000, status: 'Paid', date: '2024-07-20', method: 'Card' },
-];
-
-const MOCK_TRANSACTIONS = [
-  { id: 'TRX-9876', type: 'Credit', amount: 45000, status: 'Success', date: '2024-07-25', ref: 'INV-001' },
-  { id: 'TRX-5432', type: 'Debit', amount: 5000, status: 'Success', date: '2024-07-24', ref: 'RES-345' },
-  { id: 'TRX-1098', type: 'Credit', amount: 15000, status: 'Success', date: '2024-07-23', ref: 'INV-003' },
-  { id: 'TRX-7654', type: 'Credit', amount: 90000, status: 'Success', date: '2024-07-22', ref: 'INV-004' },
-  { id: 'TRX-3210', type: 'Credit', amount: 100000, status: 'Failed', date: '2024-07-21', ref: 'BOOK-567' },
-];
-
-const MOCK_METHODS = [
-  { method: 'Credit Card (Visa)', count: 120, revenue: 6500000 },
-  { method: 'Cash', count: 50, revenue: 1500000 },
-  { method: 'Bank Transfer', count: 20, revenue: 3000000 },
-  { method: 'Online Payment', count: 35, revenue: 2050000 },
-];
+import { getBillingSummary, getInvoices, getBillingMethods, getBillingTransactions } from '../services/billingApi';
 
 const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN')}`;
+const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('en-IN') : '—');
 
 const TABS = [
   { value: 'invoices', label: 'Invoices' },
@@ -81,71 +42,156 @@ const TABS = [
   { value: 'methods', label: 'Payment Methods' },
 ];
 
-function BillingPreview() {
+const STATUS_META = {
+  paid: { tone: 'success', label: 'Paid' },
+  pending: { tone: 'warning', label: 'Pending' },
+  partial: { tone: 'info', label: 'Partial' },
+  overdue: { tone: 'danger', label: 'Overdue' },
+  refunded: { tone: 'neutral', label: 'Refunded' },
+  captured: { tone: 'success', label: 'Captured' },
+  failed: { tone: 'danger', label: 'Failed' },
+};
+
+function KpiSkeleton() {
+  return (
+    <div className="ha-kpi-grid" style={{ marginBottom: 24, gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))' }}>
+      {Array.from({ length: 3 }).map((_, i) => (
+        <div key={i} className="ha-card ha-card--pad">
+          <Skeleton width={44} height={44} />
+          <Skeleton width="60%" height={24} style={{ marginTop: 12 }} />
+          <Skeleton width="40%" height={14} style={{ marginTop: 8 }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function BillingManagement() {
   const [tab, setTab] = useState('invoices');
-  const [search, setSearch] = useState('');
-  const debouncedSearch = useDebouncedValue(search, 250);
+
+  // Invoices
+  const [invoices, setInvoices] = useState([]);
+  const [invoiceSearch, setInvoiceSearch] = useState('');
+  const debouncedInvoiceSearch = useDebouncedValue(invoiceSearch, 300);
+  const [invoicePage, setInvoicePage] = useState(1);
+  const invoicePageSize = 20;
+  const [invoiceTotal, setInvoiceTotal] = useState(0);
+
+  // Summary (KPI)
+  const [summary, setSummary] = useState(null);
+
+  // Transactions
+  const [transactions, setTransactions] = useState([]);
+
+  // Methods
+  const [methods, setMethods] = useState([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [activeInvoice, setActiveInvoice] = useState(null);
 
-  const filteredInvoices = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
-    if (!q) return MOCK_INVOICES;
-    return MOCK_INVOICES.filter(
-      (i) =>
-        i.id.toLowerCase().includes(q) ||
-        i.guest.toLowerCase().includes(q) ||
-        i.method.toLowerCase().includes(q)
-    );
-  }, [debouncedSearch]);
+  const fetchAll = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [invRes, sumRes, txRes, methRes] = await Promise.all([
+        getInvoices({ page: invoicePage, limit: invoicePageSize, search: debouncedInvoiceSearch || undefined }),
+        getBillingSummary(),
+        getBillingTransactions({ page: 1, limit: 50 }),
+        getBillingMethods(),
+      ]);
+      // getInvoices: { success, data: [], pagination, summary }
+      // Normalize to handle both { data: [] } and direct arrays
+      const invData = invRes?.data ?? invRes ?? [];
+      setInvoices(Array.isArray(invData) ? invData : []);
+      setInvoiceTotal(invRes?.pagination?.total ?? (Array.isArray(invData) ? invData.length : 0));
+      const sumData = sumRes?.data ?? sumRes ?? null;
+      setSummary(sumData);
+      const txData = txRes?.data ?? txRes ?? [];
+      setTransactions(Array.isArray(txData) ? txData : []);
+      const methData = methRes?.data ?? methRes ?? [];
+      setMethods(Array.isArray(methData) ? methData : []);
+    } catch (e) {
+      const msg = e?.response?.data?.message || e?.message || 'Failed to load billing data';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, [invoicePage, debouncedInvoiceSearch]);
 
-  const {
-    paged: pagedInvoices,
-    page,
-    setPage,
-    pageSize,
-    totalItems,
-    sortKey,
-    sortDir,
-    toggleSort,
-  } = useTableControls(filteredInvoices, {
-    pageSize: 8,
-    initialSortKey: 'date',
-    initialSortDir: 'desc',
-    accessors: { amount: (r) => r.amount, date: (r) => r.date },
-  });
+  useEffect(() => {
+    fetchAll();
+  }, [fetchAll]);
+
+  useEffect(() => {
+    setInvoicePage(1);
+  }, [debouncedInvoiceSearch]);
+
+  const invoiceRows = useMemo(() => {
+    // Client-side search is already server-filtered; just pass through
+    return invoices;
+  }, [invoices]);
+
+  const { paged: pagedInvoices, page, setPage, pageSize, totalItems, sortKey, sortDir, toggleSort } = useTableControls(
+    invoiceRows,
+    {
+      pageSize: invoicePageSize,
+      initialSortKey: 'issuedAt',
+      initialSortDir: 'desc',
+      accessors: {
+        amount: (r) => r.charges?.total ?? r.paid ?? 0,
+        guest: (r) => r.guestName || '',
+        date: (r) => r.issuedAt || r.createdAt || '',
+      },
+    }
+  );
 
   const handleExportInvoices = () => {
-    if (filteredInvoices.length === 0) {
+    if (invoices.length === 0) {
       toast.info('No invoices to export.');
       return;
     }
     exportToCsv(
       'invoices.csv',
       ['Invoice ID', 'Guest', 'Amount (Rs.)', 'Status', 'Date', 'Method'],
-      filteredInvoices.map((i) => [i.id, i.guest, i.amount, i.status, i.date, i.method])
+      invoices.map((inv) => [
+        inv.invoiceId || inv._id || '',
+        inv.guestName || '—',
+        inv.charges?.total ?? inv.paid ?? 0,
+        inv.status || '—',
+        fmtDate(inv.issuedAt || inv.createdAt),
+        inv.paymentMethod || '—',
+      ])
     );
-    toast.success(`Exported ${filteredInvoices.length} invoices to CSV.`);
+    toast.success(`Exported ${invoices.length} invoices to CSV.`);
   };
 
-  const handlePrintInvoice = (invoice) => {
+  const handlePrintInvoice = (inv) => {
+    const id = inv.invoiceId || inv._id || '';
+    const guest = inv.guestName || '—';
+    const amount = inv.charges?.total ?? inv.paid ?? 0;
+    const status = inv.status || '—';
+    const date = fmtDate(inv.issuedAt || inv.createdAt);
+    const method = inv.paymentMethod || '—';
     const w = window.open('', '_blank');
     if (!w) {
       toast.error('Popup blocked. Allow popups to print the invoice.');
       return;
     }
     w.document.write(`
-      <html><head><title>Invoice ${escapeHtml(invoice.id)}</title>
+      <html><head><title>Invoice ${escapeHtml(id)}</title>
       <style>body{font-family:Inter,Arial,sans-serif;padding:32px;color:#111827}
       h1{font-size:20px}table{width:100%;border-collapse:collapse;margin-top:16px}
       td,th{padding:8px 12px;border:1px solid #e5e7eb;text-align:left}
       th{background:#f3f4f6}</style></head>
-      <body><h1>Invoice ${escapeHtml(invoice.id)}</h1>
+      <body><h1>Invoice ${escapeHtml(id)}</h1>
       <table><tbody>
-      <tr><th>Guest</th><td>${escapeHtml(invoice.guest)}</td></tr>
-      <tr><th>Amount</th><td>${escapeHtml(rs(invoice.amount))}</td></tr>
-      <tr><th>Status</th><td>${escapeHtml(invoice.status)}</td></tr>
-      <tr><th>Date</th><td>${escapeHtml(invoice.date)}</td></tr>
-      <tr><th>Method</th><td>${escapeHtml(invoice.method)}</td></tr>
+      <tr><th>Guest</th><td>${escapeHtml(guest)}</td></tr>
+      <tr><th>Amount</th><td>${escapeHtml(rs(amount))}</td></tr>
+      <tr><th>Status</th><td>${escapeHtml(status)}</td></tr>
+      <tr><th>Date</th><td>${escapeHtml(date)}</td></tr>
+      <tr><th>Method</th><td>${escapeHtml(method)}</td></tr>
       </tbody></table></body></html>`);
     w.document.close();
     setTimeout(() => {
@@ -159,19 +205,24 @@ function BillingPreview() {
         title="Billing & Payments"
         subtitle="Manage financial transactions and payment records."
         actions={
-          tab === 'invoices' ? (
-            <Button variant="secondary" onClick={handleExportInvoices}>
-              <Download size={16} aria-hidden="true" /> Export CSV
+          <>
+            <Button variant="secondary" onClick={fetchAll} disabled={loading}>
+              <RefreshCw size={16} aria-hidden="true" /> Refresh
             </Button>
-          ) : null
+            {tab === 'invoices' && (
+              <Button variant="secondary" onClick={handleExportInvoices} disabled={loading || invoices.length === 0}>
+                <Download size={16} aria-hidden="true" /> Export CSV
+              </Button>
+            )}
+          </>
         }
         toolbar={
           <>
             <Segmented options={TABS} value={tab} onChange={setTab} ariaLabel="Billing view" />
             {tab === 'invoices' && (
               <SearchInput
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                value={invoiceSearch}
+                onChange={(e) => setInvoiceSearch(e.target.value)}
                 placeholder="Search invoices…"
                 ariaLabel="Search invoices"
               />
@@ -180,163 +231,189 @@ function BillingPreview() {
         }
       />
 
-      {/* [NEEDS BACKEND] banner */}
-      <div
-        className="ha-card"
-        style={{
-          padding: '12px 16px',
-          marginBottom: 20,
-          display: 'flex',
-          gap: 8,
-          alignItems: 'center',
-          color: 'var(--ha-text-subtle)',
-          fontSize: 13,
-        }}
-        role="note"
-      >
-        <FileText size={16} aria-hidden="true" />
-        Preview data — hotel-admin billing needs a dedicated read endpoint before these figures are live.
-      </div>
+      {error && !loading && (
+        <ErrorState title="Could not load billing" description={error} onRetry={fetchAll} />
+      )}
 
-      {/* KPI row */}
-      <div className="ha-kpi-grid" style={{ marginBottom: 24, gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))' }}>
-        <div className="ha-statcard">
-          <div className="ha-statcard__top">
-            <span className="ha-statcard__icon" style={{ background: 'var(--ha-success)' }}>
-              <TrendingUp size={22} />
-            </span>
+      {/* KPI row — live from /billing/summary */}
+      {loading ? (
+        <KpiSkeleton />
+      ) : (
+        <div className="ha-kpi-grid" style={{ marginBottom: 24, gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))' }}>
+          <div className="ha-statcard">
+            <div className="ha-statcard__top">
+              <span className="ha-statcard__icon" style={{ background: 'var(--ha-success)' }}>
+                <TrendingUp size={22} />
+              </span>
+            </div>
+            <div className="ha-money-large" style={{ color: 'var(--ha-text)' }}>{rs(summary?.totalRevenue ?? 0)}</div>
+            <span className="ha-statcard__label">Total Revenue (YTD)</span>
+            {summary?.totalInvoices != null && (
+              <span className="ha-small" style={{ color: 'var(--ha-text-subtle)' }}>{summary.totalInvoices} invoices</span>
+            )}
           </div>
-          <div className="ha-money-large" style={{ color: 'var(--ha-text)' }}>{rs(MOCK_BILLING_STATS.totalRevenue)}</div>
-          <span className="ha-statcard__label">Total Revenue (YTD)</span>
-        </div>
-        <div className="ha-statcard">
-          <div className="ha-statcard__top">
-            <span className="ha-statcard__icon" style={{ background: 'var(--ha-warning)' }}>
-              <Clock size={22} />
-            </span>
+          <div className="ha-statcard">
+            <div className="ha-statcard__top">
+              <span className="ha-statcard__icon" style={{ background: 'var(--ha-warning)' }}>
+                <Clock size={22} />
+              </span>
+            </div>
+            <div className="ha-money-large" style={{ color: 'var(--ha-text)' }}>{rs(summary?.pending ?? 0)}</div>
+            <span className="ha-statcard__label">Pending Payments</span>
           </div>
-          <div className="ha-money-large" style={{ color: 'var(--ha-text)' }}>{rs(MOCK_BILLING_STATS.pendingPayments)}</div>
-          <span className="ha-statcard__label">Pending Payments</span>
-        </div>
-        <div className="ha-statcard">
-          <div className="ha-statcard__top">
-            <span className="ha-statcard__icon" style={{ background: 'var(--ha-info)' }}>
-              <CheckCircle2 size={22} />
-            </span>
+          <div className="ha-statcard">
+            <div className="ha-statcard__top">
+              <span className="ha-statcard__icon" style={{ background: 'var(--ha-info)' }}>
+                <CheckCircle2 size={22} />
+              </span>
+            </div>
+            <div className="ha-money-large" style={{ color: 'var(--ha-text)' }}>{summary?.overdue ? rs(summary.overdue) : rs(summary?.pending ?? 0)}</div>
+            <span className="ha-statcard__label">{summary?.overdue ? 'Overdue' : 'Outstanding Balance'}</span>
           </div>
-          <div className="ha-statcard__value">{MOCK_BILLING_STATS.successfulRate}%</div>
-          <span className="ha-statcard__label">Successful Payment Rate</span>
         </div>
-      </div>
+      )}
 
       {/* Invoices */}
       {tab === 'invoices' && (
         <>
-          <Table minWidth={680}>
-            <THead>
-              <SortableTh sortKey="id" activeKey={sortKey} dir={sortDir} onSort={toggleSort}>Invoice ID</SortableTh>
-              <SortableTh sortKey="guest" activeKey={sortKey} dir={sortDir} onSort={toggleSort}>Guest</SortableTh>
-              <SortableTh sortKey="amount" activeKey={sortKey} dir={sortDir} onSort={toggleSort}>Amount</SortableTh>
-              <th scope="col">Status</th>
-              <SortableTh sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggleSort}>Date</SortableTh>
-              <th scope="col">Method</th>
-              <th scope="col">Actions</th>
-            </THead>
-            <tbody>
-              {pagedInvoices.length === 0 ? (
-                <tr>
-                  <td colSpan={7}>
-                    <EmptyState
-                      title={debouncedSearch ? 'No matching invoices' : 'No invoices yet'}
-                      description={debouncedSearch ? 'Try a different search term.' : 'Invoices will appear here once billing is wired to a backend.'}
-                    />
-                  </td>
-                </tr>
-              ) : (
-                pagedInvoices.map((inv) => (
-                  <tr key={inv.id}>
-                    <td><span className="ha-body-strong" style={{ color: 'var(--ha-primary)' }}>{inv.id}</span></td>
-                    <td>{inv.guest}</td>
-                    <td className="ha-money haNum">{rs(inv.amount)}</td>
-                    <td><Badge status={inv.status} /></td>
-                    <td className="haNum">{inv.date}</td>
-                    <td>{inv.method}</td>
-                    <td>
-                      <div className="ha-table__row-actions">
-                        <IconButton aria-label={`View invoice ${inv.id}`} onClick={() => setActiveInvoice(inv)}>
-                          <Eye size={16} aria-hidden="true" />
-                        </IconButton>
-                        <IconButton aria-label={`Print invoice ${inv.id}`} onClick={() => handlePrintInvoice(inv)}>
-                          <Printer size={16} aria-hidden="true" />
-                        </IconButton>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </Table>
-          <Pagination
-            page={page}
-            pageSize={pageSize}
-            totalItems={totalItems}
-            onPageChange={setPage}
-            itemLabel="invoices"
-          />
+          {loading ? (
+            <Table minWidth={680}><THead><th>Invoice ID</th><th>Guest</th><th>Amount</th><th>Status</th><th>Date</th><th>Method</th><th>Actions</th></THead><TableSkeleton rows={6} cols={7} /></Table>
+          ) : (
+            <>
+              <Table minWidth={680}>
+                <THead>
+                  <SortableTh sortKey="id" activeKey={sortKey} dir={sortDir} onSort={toggleSort}>Invoice ID</SortableTh>
+                  <SortableTh sortKey="guest" activeKey={sortKey} dir={sortDir} onSort={toggleSort}>Guest</SortableTh>
+                  <SortableTh sortKey="amount" activeKey={sortKey} dir={sortDir} onSort={toggleSort}>Amount</SortableTh>
+                  <th scope="col">Status</th>
+                  <SortableTh sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggleSort}>Date</SortableTh>
+                  <th scope="col">Method</th>
+                  <th scope="col">Actions</th>
+                </THead>
+                <tbody>
+                  {pagedInvoices.length === 0 ? (
+                    <tr>
+                      <td colSpan={7}>
+                        <EmptyState
+                          icon={<FileText size={24} />}
+                          title={debouncedInvoiceSearch ? 'No matching invoices' : 'No invoices yet'}
+                          description={debouncedInvoiceSearch ? 'Try a different search term.' : 'Invoices will appear here once guests check in and billing runs.'}
+                        />
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedInvoices.map((inv) => {
+                      const id = inv.invoiceId || inv._id || '—';
+                      const guest = inv.guestName || '—';
+                      const amount = inv.charges?.total ?? inv.paid ?? 0;
+                      const status = inv.status || 'pending';
+                      const date = fmtDate(inv.issuedAt || inv.createdAt);
+                      const method = inv.paymentMethod || '—';
+                      return (
+                        <tr key={inv._id || id}>
+                          <td><span className="ha-body-strong" style={{ color: 'var(--ha-primary)' }}>{id}</span></td>
+                          <td>{guest}</td>
+                          <td className="ha-money haNum">{rs(amount)}</td>
+                          <td><Badge status={status} tone={STATUS_META[status]?.tone} /></td>
+                          <td className="haNum">{date}</td>
+                          <td>{method}</td>
+                          <td>
+                            <div className="ha-table__row-actions">
+                              <IconButton aria-label={`View invoice ${id}`} onClick={() => setActiveInvoice(inv)}>
+                                <Eye size={16} aria-hidden="true" />
+                              </IconButton>
+                              <IconButton aria-label={`Print invoice ${id}`} onClick={() => handlePrintInvoice(inv)}>
+                                <Printer size={16} aria-hidden="true" />
+                              </IconButton>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </Table>
+              <Pagination page={page} pageSize={pageSize} totalItems={totalItems || invoiceTotal} onPageChange={setPage} itemLabel="invoices" />
+            </>
+          )}
         </>
       )}
 
-      {/* Transactions */}
+      {/* Transactions — live from PaymentTransaction */}
       {tab === 'transactions' && (
-        <Table minWidth={640}>
-          <THead>
-            <th scope="col">Transaction ID</th>
-            <th scope="col">Type</th>
-            <th scope="col">Amount</th>
-            <th scope="col">Status</th>
-            <th scope="col">Date</th>
-            <th scope="col">Reference</th>
-          </THead>
-          <tbody>
-            {MOCK_TRANSACTIONS.map((t) => (
-              <tr key={t.id}>
-                <td><span className="ha-body-strong">{t.id}</span></td>
-                <td>{t.type}</td>
-                <td className="ha-money haNum">{rs(t.amount)}</td>
-                <td><Badge status={t.status === 'Success' ? 'Paid' : t.status} tone={t.status === 'Success' ? 'success' : 'danger'}>{t.status}</Badge></td>
-                <td className="haNum">{t.date}</td>
-                <td>{t.ref}</td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <>
+          {loading ? (
+            <Table minWidth={640}><THead><th>Transaction ID</th><th>Type</th><th>Amount</th><th>Status</th><th>Date</th><th>Reference</th></THead><TableSkeleton rows={6} cols={6} /></Table>
+          ) : transactions.length === 0 ? (
+            <EmptyState icon={<FileText size={24} />} title="No transactions yet" description="Payment transactions will appear here once payments are captured." />
+          ) : (
+            <Table minWidth={640}>
+              <THead>
+                <th scope="col">Transaction ID</th>
+                <th scope="col">Type</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Status</th>
+                <th scope="col">Date</th>
+                <th scope="col">Reference</th>
+              </THead>
+              <tbody>
+                {transactions.map((t) => {
+                  const id = t.transactionId || t._id || '—';
+                  const type = t.type || 'capture';
+                  const amount = t.amount ?? 0;
+                  const status = t.status || 'pending';
+                  const date = fmtDate(t.createdAt);
+                  const ref = t.reference || t.invoiceId || '—';
+                  return (
+                    <tr key={t._id || id}>
+                      <td><span className="ha-body-strong">{id}</span></td>
+                      <td style={{ textTransform: 'capitalize' }}>{type}</td>
+                      <td className="ha-money haNum">{rs(amount)}</td>
+                      <td><Badge status={status} tone={STATUS_META[status]?.tone || 'neutral'} /></td>
+                      <td className="haNum">{date}</td>
+                      <td>{ref}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </Table>
+          )}
+        </>
       )}
 
-      {/* Payment methods */}
+      {/* Payment methods — live aggregation over Invoice */}
       {tab === 'methods' && (
-        <Table minWidth={520}>
-          <THead>
-            <th scope="col">Method</th>
-            <th scope="col">Transactions</th>
-            <th scope="col">Total Revenue</th>
-          </THead>
-          <tbody>
-            {MOCK_METHODS.map((m) => (
-              <tr key={m.method}>
-                <td><span className="ha-body-strong">{m.method}</span></td>
-                <td className="haNum">{m.count}</td>
-                <td className="ha-money haNum">{rs(m.revenue)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <>
+          {loading ? (
+            <Table minWidth={520}><THead><th>Method</th><th>Transactions</th><th>Total Revenue</th></THead><TableSkeleton rows={4} cols={3} /></Table>
+          ) : methods.length === 0 ? (
+            <EmptyState icon={<FileText size={24} />} title="No payment methods yet" description="Breakdown by payment method will appear once invoices exist." />
+          ) : (
+            <Table minWidth={520}>
+              <THead>
+                <th scope="col">Method</th>
+                <th scope="col">Transactions</th>
+                <th scope="col">Total Revenue</th>
+              </THead>
+              <tbody>
+                {methods.map((m) => (
+                  <tr key={m.method}>
+                    <td><span className="ha-body-strong">{m.method}</span></td>
+                    <td className="haNum">{m.count}</td>
+                    <td className="ha-money haNum">{rs(m.revenue ?? m.paidRevenue ?? 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </>
       )}
 
       {/* Invoice detail modal */}
       <Modal
         isOpen={!!activeInvoice}
         onClose={() => setActiveInvoice(null)}
-        title={activeInvoice ? `Invoice ${activeInvoice.id}` : ''}
+        title={activeInvoice ? `Invoice ${activeInvoice.invoiceId || activeInvoice._id || ''}` : ''}
         footer={
           activeInvoice && (
             <>
@@ -352,43 +429,31 @@ function BillingPreview() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
             <div>
               <p className="ha-field__label">Guest</p>
-              <p className="ha-body-strong">{activeInvoice.guest}</p>
+              <p className="ha-body-strong">{activeInvoice.guestName || '—'}</p>
             </div>
             <div>
               <p className="ha-field__label">Amount</p>
-              <p className="ha-money-large haNum">{rs(activeInvoice.amount)}</p>
+              <p className="ha-money-large haNum">{rs(activeInvoice.charges?.total ?? activeInvoice.paid ?? 0)}</p>
             </div>
             <div>
               <p className="ha-field__label">Status</p>
-              <Badge status={activeInvoice.status} />
+              <Badge status={activeInvoice.status || 'pending'} />
             </div>
             <div>
               <p className="ha-field__label">Date</p>
-              <p className="ha-body-strong haNum">{activeInvoice.date}</p>
+              <p className="ha-body-strong haNum">{fmtDate(activeInvoice.issuedAt || activeInvoice.createdAt)}</p>
             </div>
             <div>
               <p className="ha-field__label">Method</p>
-              <p className="ha-body-strong">{activeInvoice.method}</p>
+              <p className="ha-body-strong">{activeInvoice.paymentMethod || '—'}</p>
+            </div>
+            <div>
+              <p className="ha-field__label">Booking Ref</p>
+              <p className="ha-body-strong">{activeInvoice.bookingRef || '—'}</p>
             </div>
           </div>
         )}
       </Modal>
     </div>
   );
-}
-
-export default function BillingManagement() {
-  if (import.meta.env.PROD) {
-    return (
-      <div className="ha-page">
-        <PageHeader title="Billing & Payments" subtitle="Financial reporting for your property." />
-        <EmptyState
-          icon={<FileText size={28} />}
-          title="Billing reports are not available yet"
-          description="Use the reception billing screen to view guest invoices and collect payments. Property-wide financial reports are being prepared."
-        />
-      </div>
-    );
-  }
-  return <BillingPreview />;
 }

@@ -7,8 +7,14 @@ import { validateProductionBuild } from './config/productionBuild.mjs';
 const root = fileURLToPath(new URL('./frontend', import.meta.url));
 export default defineConfig(({ mode, command }) => {
   if (command === 'build' && mode === 'production') {
-    const allowTestKeys = process.env.ALLOW_TEST_PAYMENT_KEYS_IN_PROD_BUILD === 'true';
-    const allowLocalApi = process.env.ALLOW_LOCAL_API_IN_PROD_BUILD === 'true';
+    // SANDBOX DEPLOYMENT (temporary): no live Stripe key or production API yet,
+    // so the build is allowed to ship with a Stripe TEST key and a non-production
+    // API origin. This deliberately relaxes the production safety guard.
+    // GO-LIVE: set LIVE_BUILD=true in the Vercel env (and provide a pk_live_ key +
+    // real HTTPS API origin) to re-enable the full guard. Then delete this block.
+    const sandboxBuild = process.env.LIVE_BUILD !== 'true';
+    const allowTestKeys = sandboxBuild || process.env.ALLOW_TEST_PAYMENT_KEYS_IN_PROD_BUILD === 'true';
+    const allowLocalApi = sandboxBuild || process.env.ALLOW_LOCAL_API_IN_PROD_BUILD === 'true';
     validateProductionBuild(loadEnv(mode, root, 'VITE_'), { allowTestKeys, allowLocalApi });
     if (allowTestKeys || allowLocalApi) console.warn('[build] Sandbox overrides enabled. This artifact must not serve live customers.');
   }

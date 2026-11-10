@@ -104,31 +104,20 @@ const WaiterDashboard = () => {
     }
   }, []);
 
-  // Subscribe to socket events for order data refresh only
-  // (Notifications are handled by NotificationContext)
+  // Subscribe to socket events for order data (coalesced; resync on reconnect/online/visible)
   useEffect(() => {
     if (!subscribe) return;
-
-    // Refresh orders when status changes
-    const unsubscribeStatusUpdate = subscribe('order-status-updated', () => {
-      fetchOrders({ silent: true });
-    });
-
-    // Refresh orders when new order arrives
-    const unsubscribeNewOrder = subscribe('new-order', () => {
-      fetchOrders({ silent: true });
-    });
-
-    // Refresh orders when order details are updated (price, items, etc.)
-    const unsubscribeOrderUpdate = subscribe('order-updated', () => {
-      fetchOrders({ silent: true });
-    });
-
-    return () => {
-      unsubscribeStatusUpdate();
-      unsubscribeNewOrder();
-      unsubscribeOrderUpdate();
-    };
+    let timer = null;
+    const schedule = () => { if (timer) return; timer = setTimeout(() => { timer = null; fetchOrders({ silent: true }); }, 250); };
+    const offA = subscribe('order-status-updated', schedule);
+    const offB = subscribe('new-order', schedule);
+    const offC = subscribe('order-updated', schedule);
+    const offD = subscribe('order-cancelled', schedule);
+    const onOnline = () => schedule();
+    window.addEventListener('online', onOnline);
+    const onVis = () => { if (document.visibilityState === 'visible') schedule(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { offA(); offB(); offC(); offD(); window.removeEventListener('online', onOnline); document.removeEventListener('visibilitychange', onVis); if (timer) clearTimeout(timer); };
   }, [subscribe, fetchOrders]);
 
   const handleViewChange = (view) => {
@@ -241,13 +230,15 @@ const WaiterDashboard = () => {
       </aside>
 
       {/* Compact top bar on phones/tablets: menu, hotel, connection status, alerts */}
-      <MobileHeader
-        hotelName={hotelName}
-        isConnected={isConnected}
-        notificationCount={unreadCount}
-        onMenu={() => setIsMobileMenuOpen(true)}
-        onNotifications={() => setActiveView("notifications")}
-      />
+      <div className="lg:hidden w-full">
+        <MobileHeader
+          hotelName={hotelName}
+          isConnected={isConnected}
+          notificationCount={unreadCount}
+          onMenu={() => setIsMobileMenuOpen(true)}
+          onNotifications={() => setActiveView("notifications")}
+        />
+      </div>
 
       {/* Main Content Area - Flex grow to fill space */}
       <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain relative w-full pb-28 lg:pb-0 lg:h-full">

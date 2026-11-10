@@ -282,12 +282,8 @@ const NotificationPanel = ({
       <div
         style={{
           marginBottom: isMobile ? "16px" : "24px",
-          paddingBottom: isMobile ? "12px" : "20px",
+          paddingBottom: isMobile ? "12px" : "16px",
           borderBottom: `1px solid ${colors.border}`,
-          position: isKitchen ? "static" : "sticky",
-          top: isMobile ? 0 : 0,
-          zIndex: 10,
-          background: "transparent",
         }}
       >
         <div
@@ -298,23 +294,24 @@ const NotificationPanel = ({
             gap: "12px",
           }}
         >
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div
               style={{
                 fontSize: isMobile ? "1.35rem" : "1.75rem",
                 fontWeight: "700",
                 color: colors.text,
                 margin: 0,
-                marginBottom: "8px",
+                marginBottom: "6px",
                 display: "flex",
                 alignItems: "center",
                 gap: "10px",
+                lineHeight: 1.1,
               }}
             >
               <span aria-hidden>🔔</span>
               <span>Notifications</span>
             </div>
-            <p style={{ fontSize: "0.9rem", color: colors.textMuted, margin: 0 }}>
+            <p style={{ fontSize: "0.9rem", color: colors.textMuted, margin: 0, lineHeight: 1.4 }}>
               {notifications.length} notifications • {unreadCount} unread
             </p>
           </div>
@@ -330,6 +327,7 @@ const NotificationPanel = ({
                 padding: "10px 14px",
                 fontWeight: "600",
                 cursor: "pointer",
+                flexShrink: 0,
               }}
             >
               Back
@@ -349,6 +347,7 @@ const NotificationPanel = ({
                 fontWeight: "600",
                 cursor: "pointer",
                 transition: "all 0.2s ease",
+                flexShrink: 0,
               }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.background = colors.primary;
@@ -369,7 +368,7 @@ const NotificationPanel = ({
           style={{
             display: "flex",
             gap: "8px",
-            marginTop: "16px",
+            marginTop: "14px",
             flexWrap: "wrap",
           }}
         >
@@ -583,45 +582,45 @@ const NotificationCard = ({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  const hasOrder = !!notification.orderId;
+  const unread = !notification.isRead;
+
   return (
     <div
-      onClick={onClick}
+      onClick={hasOrder ? onClick : undefined}
       style={{
-        background: notification.isRead
-          ? colors.cardBg
-          : isDarkMode
+        background: unread
+          ? isDarkMode
             ? "linear-gradient(135deg, rgba(15,23,42,1) 0%, rgba(17,24,39,1) 100%)"
-            : "linear-gradient(135deg, #ECFDFB 0%, #FFFFFF 100%)",
-        borderRadius: compact ? "16px" : "24px",
-        padding: compact ? "14px" : "18px 20px",
+            : "linear-gradient(135deg, #F0FDFA 0%, #FFFFFF 100%)"
+          : colors.cardBg,
+        borderRadius: compact ? "16px" : "20px",
+        padding: compact ? "14px" : "16px 20px",
         border: `1px solid ${colors.border}`,
         borderLeft: `4px solid ${style.dot}`,
-        boxShadow: notification.isRead ? colors.shadow : `${colors.shadow}, ${colors.unreadGlow}`,
-        display: "grid",
-        gridTemplateColumns: compact ? "44px 1fr" : "48px 1fr auto",
-        gap: compact ? "10px 12px" : "14px",
-        alignItems: "center",
-        transition: "transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease",
-        cursor: notification.orderId ? "pointer" : "default",
+        boxShadow: unread ? `${colors.shadow}, ${colors.unreadGlow}` : colors.shadow,
+        display: "flex",
+        gap: "12px",
+        alignItems: compact ? "flex-start" : "center",
+        transition: "transform 0.15s ease, box-shadow 0.2s ease",
+        cursor: hasOrder ? "pointer" : "default",
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.transform = "translateY(-2px)";
-        e.currentTarget.style.boxShadow =
-          notification.isRead
-            ? `${colors.shadow}`
-            : `${colors.shadow}, 0 6px 20px rgba(0,191,166,0.12)`;
+        if (hasOrder) e.currentTarget.style.transform = "translateY(-1px)";
+        e.currentTarget.style.boxShadow = unread
+          ? `${colors.shadow}, 0 4px 16px rgba(0,191,166,0.12)`
+          : `${colors.shadow}`;
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.transform = "translateY(0)";
-        e.currentTarget.style.boxShadow =
-          notification.isRead ? `${colors.shadow}` : `${colors.shadow}, ${colors.unreadGlow}`;
+        e.currentTarget.style.boxShadow = unread ? `${colors.shadow}, ${colors.unreadGlow}` : colors.shadow;
       }}
     >
       {/* Icon Circle */}
       <div
         style={{
-          width: "44px",
-          height: "44px",
+          width: compact ? "40px" : "44px",
+          height: compact ? "40px" : "44px",
           borderRadius: "12px",
           background: style.bg,
           display: "grid",
@@ -629,17 +628,17 @@ const NotificationCard = ({
           flexShrink: 0,
         }}
       >
-        <IconComponent size={22} color={style.text} strokeWidth={2.5} />
+        <IconComponent size={20} color={style.text} strokeWidth={2.5} />
       </div>
 
       {/* Content */}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div
           style={{
-            fontSize: "0.98rem",
+            fontSize: "0.95rem",
             fontWeight: "700",
             color: colors.text,
-            marginBottom: notification.title ? "2px" : "4px",
+            marginBottom: notification.title ? "2px" : "2px",
             lineHeight: "1.35",
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -655,7 +654,7 @@ const NotificationCard = ({
             style={{
               fontSize: "0.85rem",
               color: colors.textMuted,
-              marginBottom: "4px",
+              marginBottom: "6px",
               lineHeight: "1.4",
               overflow: "hidden",
               textOverflow: "ellipsis",
@@ -683,7 +682,7 @@ const NotificationCard = ({
               style={{
                 background: style.bg,
                 color: style.text,
-                padding: "3px 10px",
+                padding: "2px 10px",
                 borderRadius: "9999px",
                 fontSize: "0.72rem",
                 fontWeight: "700",
@@ -697,20 +696,18 @@ const NotificationCard = ({
         )}
       </div>
 
-      {/* Actions */}
+      {/* Actions — always compact stacked column, prevents horizontal clipping */}
       <div
         style={{
           display: "flex",
-          flexDirection: compact ? "row" : "column",
-          flexWrap: "wrap",
-          alignItems: compact ? "center" : "flex-end",
-          justifyContent: compact ? "space-between" : "flex-start",
-          gridColumn: compact ? "1 / -1" : "auto",
-          gap: "10px",
+          flexDirection: "column",
+          alignItems: "flex-end",
+          gap: "8px",
+          flexShrink: 0,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          {!notification.isRead && (
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          {unread && (
             <span
               style={{
                 width: "8px",
@@ -727,52 +724,43 @@ const NotificationCard = ({
           />
         </div>
 
-        {notification.orderId && (
+        {hasOrder ? (
           <button
             style={{
               background: colors.primary,
               border: "none",
               color: "#FFFFFF",
-              fontSize: "0.9rem",
+              fontSize: "0.85rem",
               fontWeight: "700",
-              padding: "10px 16px",
-              minHeight: "44px",
+              padding: "8px 14px",
+              minHeight: "36px",
               borderRadius: "9999px",
               cursor: "pointer",
-              transition: "transform 0.12s ease, filter 0.2s ease",
+              whiteSpace: "nowrap",
             }}
             onClick={(e) => {
-              // keep card click behavior consistent
               e.stopPropagation();
               onClick();
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.filter = "brightness(0.95)";
-              e.currentTarget.style.transform = "translateY(-1px)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.filter = "none";
-              e.currentTarget.style.transform = "translateY(0)";
             }}
           >
             View Order →
           </button>
-        )}
+        ) : null}
 
-        {!notification.isRead && (
+        {unread && (
           <button
             onClick={onMarkRead}
             style={{
               background: "transparent",
               border: `1px solid ${colors.border}`,
               color: colors.textTertiary,
-              fontSize: "0.85rem",
-              fontWeight: "700",
-              padding: "6px 14px",
-              minHeight: "44px",
+              fontSize: "0.8rem",
+              fontWeight: "600",
+              padding: "6px 12px",
+              minHeight: "32px",
               borderRadius: "9999px",
               cursor: "pointer",
-              transition: "all 0.15s ease",
+              whiteSpace: "nowrap",
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.borderColor = colors.primary;

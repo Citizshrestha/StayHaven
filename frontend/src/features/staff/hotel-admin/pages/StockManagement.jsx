@@ -70,11 +70,10 @@ const getStockStatus = (item) => {
 const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN')}`;
 const EMPTY_FORM = { name: '', category: 'Beverages', quantity: 0, unit: 'kg', lowStockLevel: 10, criticalLevel: 5, unitCost: 0, supplier: '', notes: '' };
 
-const StockPreview = () => {
+const StockManagement = () => {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [isMock, setIsMock] = useState(true);
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 250);
@@ -99,10 +98,9 @@ const StockPreview = () => {
     setError(null);
     try {
       const res = await getStockItems();
-      setItems(res.data.items || []);
-      setIsMock(!!res.data.isMock);
+      setItems(res.data?.items || res.items || []);
     } catch (e) {
-      setError(e.response?.data?.message || 'Failed to load inventory');
+      setError(e.response?.data?.message || e.message || 'Failed to load inventory');
     } finally {
       setLoading(false);
     }
@@ -282,14 +280,6 @@ const StockPreview = () => {
         }
       />
 
-      {/* [NEEDS BACKEND] notice */}
-      {isMock && (
-        <div className="ha-card" role="note" style={{ padding: '12px 16px', marginBottom: 20, display: 'flex', gap: 8, alignItems: 'center', color: 'var(--ha-text-subtle)', fontSize: 13 }}>
-          <Info size={16} aria-hidden="true" />
-          Preview data — inventory changes are not saved until a backend inventory endpoint exists.
-        </div>
-      )}
-
       {/* Alerts */}
       {alertItems.length > 0 && (
         <div className="ha-card" style={{ padding: '12px 16px', marginBottom: 20, display: 'flex', gap: 8, alignItems: 'center', color: 'var(--ha-danger)', background: 'var(--ha-danger-bg)', borderColor: 'transparent', fontSize: 13 }}>
@@ -440,9 +430,13 @@ const StockPreview = () => {
               Current: <strong className="haNum">{adjItem.quantity} {adjItem.unit}</strong>
             </p>
             <div style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
-              {[['add', 'Add', PlusSmall], ['remove', 'Remove', Minus], ['set', 'Set', Equal]].map(([k, l, Ico]) => (
-                <button key={k} type="button" className={`ha-filter-chip ${adjType === k ? 'ha-filter-chip--active' : ''}`} onClick={() => setAdjType(k)}>
-                  <Ico size={14} aria-hidden="true" /> {l}
+              {[
+                { key: 'add', label: 'Add', Icon: PlusSmall },
+                { key: 'remove', label: 'Remove', Icon: Minus },
+                { key: 'set', label: 'Set', Icon: Equal },
+              ].map((opt) => (
+                <button key={opt.key} type="button" className={`ha-filter-chip ${adjType === opt.key ? 'ha-filter-chip--active' : ''}`} onClick={() => setAdjType(opt.key)}>
+                  <opt.Icon size={14} aria-hidden="true" /> {opt.label}
                 </button>
               ))}
             </div>
@@ -476,22 +470,6 @@ const StockPreview = () => {
       />
     </div>
   );
-};
-
-const StockManagement = () => {
-  if (import.meta.env.PROD) {
-    return (
-      <div className="ha-page">
-        <PageHeader title="Inventory" subtitle="Manage your property's stock and supplies." />
-        <EmptyState
-          icon={<Package size={28} />}
-          title="Inventory is not available yet"
-          description="Stock tracking is being prepared. Please continue using your current inventory records until this feature is available."
-        />
-      </div>
-    );
-  }
-  return <StockPreview />;
 };
 
 export default StockManagement;

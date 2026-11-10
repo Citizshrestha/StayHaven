@@ -28,8 +28,11 @@ const Footer = () => {
   const { data: footerDataArray } = useContent('footer', getFooterContent);
   const footer = footerDataArray?.[0] || null;
 
+  const safeInternalPath = (href) => (typeof href === 'string' && /^\/(?!\/)/.test(href.trim()) ? href.trim() : '/');
+  const safeExternalUrl = (url) => (typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : '#');
+
   const quickLinks = footer?.quickLinks?.length > 0
-    ? footer.quickLinks.map(l => ({ label: l.label, path: l.href }))
+    ? footer.quickLinks.map(l => ({ label: l.label, path: safeInternalPath(l.href) }))
     : [
         { label: 'Home', path: '/' },
         { label: 'About Us', path: '/about' },
@@ -39,7 +42,7 @@ const Footer = () => {
       ];
 
   const exploreLinks = footer?.exploreLinks?.length > 0
-    ? footer.exploreLinks.map(l => ({ label: l.label, path: l.href }))
+    ? footer.exploreLinks.map(l => ({ label: l.label, path: safeInternalPath(l.href) }))
     : [
         { label: 'Browse Hotels', path: '/hotels' },
         { label: 'Kathmandu', path: '/hotels' },
@@ -72,7 +75,7 @@ const Footer = () => {
   const socialLinks = footer?.socialLinks?.length > 0
     ? footer.socialLinks.map(s => ({
         Icon: socialPlatforms[s.platform] || Facebook,
-        link: s.url || '#',
+        link: safeExternalUrl(s.url),
         label: s.platform
       }))
     : [

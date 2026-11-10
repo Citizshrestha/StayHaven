@@ -13,6 +13,7 @@ import { Database } from 'lucide-react';
 import {
   getReportsOverview,
   getBillingSummary,
+  getRevenueSplit,
 } from '../../../../core/api/services/reception.service';
 import { seedHotelAdminData } from '../../../../core/api/services/seed.service';
 import {
@@ -21,7 +22,6 @@ import {
   Skeleton,
   ErrorState,
   EmptyState,
-  Badge,
   Button,
 } from '../components/ui';
 import useHotelId from '../hooks/useHotelId';
@@ -36,27 +36,25 @@ const SEED_ENABLED = !import.meta.env.PROD;
  * Hotel-admin dashboard home.
  *
  * Wired to the SAME real reception endpoints ReportsAnalytics uses
- * (getReportsOverview + getBillingSummary) rather than the previous
- * hardcoded arrays. Occupancy, revenue, guest activity and recent activity
- * are all live. The sales-trend spark line and top-selling items are the
- * only pieces without a real source yet, so they render an honest
- * "coming soon" state instead of invented numbers.  [NEEDS BACKEND]
+ * (getReportsOverview + getBillingSummary) plus getRevenueSplit for the
+ * revenue breakdown bars. All KPIs and activity are live.
  */
 export default function DashboardHome({ onNavigate, onStats }) {
   const hotelId = useHotelId();
   const [overview, setOverview] = useState(null);
   const [billing, setBilling] = useState(null);
+  const [revenue, setRevenue] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [seeding, setSeeding] = useState(false);
 
   const load = useCallback(() => {
     setError(null);
-    return Promise.all([getReportsOverview(), getBillingSummary()])
-      .then(([r, b]) => {
+    return Promise.all([getReportsOverview(), getBillingSummary(), getRevenueSplit()])
+      .then(([r, b, rev]) => {
         setOverview(r.data);
         setBilling(b.data);
-        // Bubble real counts up to the shell for sidebar badges.
+        setRevenue(rev?.data || rev || null);
         const roomsArr = r.data?.roomStatus || [];
         const totalRooms = roomsArr.reduce((sum, x) => sum + (x.total || 0), 0);
         onStats?.({ totalRooms });
@@ -304,18 +302,38 @@ export default function DashboardHome({ onNavigate, onStats }) {
             )}
           </div>
 
-          {/* Sales trend — honest [NEEDS BACKEND] */}
+          {/* Revenue breakdown — live from getRevenueSplit (same source as Reports) */}
           <div className="ha-card ha-card--pad">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h2 className="ha-h2" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <ArrowUpRight size={18} aria-hidden="true" /> Sales Trend
+                <ArrowUpRight size={18} aria-hidden="true" /> Revenue Breakdown
               </h2>
-              <Badge tone="neutral">Coming soon</Badge>
             </div>
-            <EmptyState
-              title="Live sales analytics coming soon"
-              description="A weekly sales trend will appear here once a time-series metrics endpoint is available."
-            />
+            {!revenue ? (
+              <EmptyState title="No revenue data yet" description="Revenue breakdown will appear once bookings and orders exist for this month." />
+            ) : (
+              <>
+                {[
+                  ['Rooms', revenue.rooms ?? 0, 'var(--ha-info)'],
+                  ['Food & Beverage', revenue.food ?? 0, 'var(--ha-success)'],
+                  ['Services', revenue.services ?? 0, 'var(--ha-warning)'],
+                ].map(([label, value, color]) => {
+                  const max = Math.max(revenue.rooms ?? 0, revenue.food ?? 0, revenue.services ?? 0, 1);
+                  return (
+                    <div key={label} style={{ marginBottom: 12 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                        <span className="ha-body" style={{ color: 'var(--ha-text-muted)' }}>{label}</span>
+                        <b className="haNum" style={{ color: 'var(--ha-text)' }}>{rs(value)}</b>
+                      </div>
+                      <div style={{ height: 8, borderRadius: 999, background: 'var(--ha-surface-sunken)', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${(value / max) * 100}%`, background: color, borderRadius: 999, transition: 'width 300ms ease-out' }} />
+                      </div>
+                    </div>
+                  );
+                })}
+                <div className="ha-money-large haNum" style={{ marginTop: 8, color: 'var(--ha-text)' }}>Total: {rs(revenue.total ?? 0)}</div>
+              </>
+            )}
           </div>
         </div>
       </div>
