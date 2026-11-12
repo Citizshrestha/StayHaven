@@ -114,15 +114,34 @@ const connectDB = async () => {
             return false;
         }
 
-        const useDoh = process.env.MONGODB_DOH_FALLBACK === "true" && process.env.MONGODB_URI.startsWith("mongodb+srv://");
-        const connectionUri = useDoh
-            ? await resolveSrvUriOverHttps(process.env.MONGODB_URI)
-            : process.env.MONGODB_URI;
-        await mongoose.connect(connectionUri, {
-            serverSelectionTimeoutMS: 10000, // 10 seconds timeout for initial connection
-            socketTimeoutMS: 45000, // 45 seconds timeout for socket operations
-            ...(useDoh ? { lookup: dohLookup } : {}),
-        });
+        const isSrv = process.env.MONGODB_URI.startsWith("mongodb+srv://");
+        const forceDoh = process.env.MONGODB_DOH_FALLBACK === "true" && isSrv;
+
+        try {
+            const connectionUri = forceDoh
+                ? await resolveSrvUriOverHttps(process.env.MONGODB_URI)
+                : process.env.MONGODB_URI;
+            await mongoose.connect(connectionUri, {
+                serverSelectionTimeoutMS: 10000, // 10 seconds timeout for initial connection
+                socketTimeoutMS: 45000, // 45 seconds timeout for socket operations
+                ...(forceDoh ? { lookup: dohLookup } : {}),
+            });
+        } catch (primaryErr) {
+            // If standard SRV resolution failed and DoH wasn't already used, try DoH fallback automatically
+            if (isSrv && !forceDoh) {
+                logger.warn("Primary MongoDB SRV connection failed; retrying via DNS-over-HTTPS fallback", {
+                    message: primaryErr?.message,
+                });
+                const fallbackUri = await resolveSrvUriOverHttps(process.env.MONGODB_URI);
+                await mongoose.connect(fallbackUri, {
+                    serverSelectionTimeoutMS: 10000,
+                    socketTimeoutMS: 45000,
+                    lookup: dohLookup,
+                });
+            } else {
+                throw primaryErr;
+            }
+        }
 
         // Set default query timeout for all queries
         mongoose.set('maxTimeMS', 10000); // 10 seconds for all queries
@@ -141,15 +160,18 @@ const connectDB = async () => {
 
         return true;
     } catch (error) {
-        logger.error("MongoDB Connection Failed", { message: error.message, stack: error.stack });
+        logger.error("MongoDB Connection Failed", {
+            message: error.message,
+            hint: isProduction
+                ? "Verify MONGODB_URI and ensure MongoDB Atlas Network Access allows Render's outbound IPs (or 0.0.0.0/0)."
+                : undefined,
+        });
 
-        if (isProduction) {
-            throw error;
-        }
-
-        logger.warn("Continuing without MongoDB (development mode)");
+        // Do not crash the HTTP server process on transient Atlas/network errors;
+        // server.js binds the port for Render health checks and retries connecting in the background.
+        logger.warn("Continuing startup without initial MongoDB connection; background reconnect will retry");
         return false;
     }
-}
+};
 
 export default connectDB;
