@@ -111,7 +111,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
     const now = new Date();
 
     // Helper function to format duration nicely
-    const formatDuration = (diffMins) => {
+    const formatDuration = (diffMins, refDate) => {
       if (diffMins < 1) return "Just now";
       if (diffMins < 60) return `${diffMins}m`;
       const hours = Math.floor(diffMins / 60);
@@ -120,6 +120,14 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
         return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
       }
       const days = Math.floor(hours / 24);
+      if (days >= 7 && refDate && !Number.isNaN(refDate.getTime())) {
+        const sameYear = refDate.getFullYear() === now.getFullYear();
+        return refDate.toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          ...(sameYear ? {} : { year: "numeric" }),
+        });
+      }
       const remHours = hours % 24;
       return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
     };
@@ -128,7 +136,8 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
     if (order.status === "preparing" && order.startedPreparingAt) {
       const startTime = new Date(order.startedPreparingAt);
       const diffMins = Math.floor((now - startTime) / 60000);
-      const duration = formatDuration(diffMins);
+      const duration = formatDuration(diffMins, startTime);
+      if (diffMins >= 60 * 24 * 7) return duration;
       return duration === "Just now" ? `Preparing - Just now` : `Preparing for ${duration}`;
     }
 
@@ -136,7 +145,8 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
     else if (order.status === "ready" && order.readyAt) {
       const readyTime = new Date(order.readyAt);
       const diffMins = Math.floor((now - readyTime) / 60000);
-      const duration = formatDuration(diffMins);
+      const duration = formatDuration(diffMins, readyTime);
+      if (diffMins >= 60 * 24 * 7) return duration;
       return duration === "Just now" ? `Ready - Just now` : `Ready for ${duration}`;
     }
 
@@ -280,7 +290,8 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
   };
 
   const primaryButtonStyle = {
-    padding: "12px 32px",
+    padding: isMobile ? "11px 22px" : "12px 32px",
+    width: isMobile ? "100%" : "auto",
     backgroundColor: "#10B981",
     color: "white",
     borderRadius: "9999px",
@@ -292,8 +303,8 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
 
   return (
     <div style={cardStyle} data-order-id={order._id}>
-      <div style={{ flex: 1 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "16px" }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: isMobile ? "8px" : "12px", marginBottom: "12px" }}>
           <span style={badgeStyle}>
             {statusStyle.showCheck && <Check size={14} />}
             {statusStyle.label}
@@ -314,7 +325,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
           {isHighPriority ? (
             <span
               style={{
-                padding: "4px 12px",
+                padding: "4px 10px",
                 borderRadius: "8px",
                 fontSize: "11px",
                 fontWeight: "700",
@@ -325,7 +336,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
               Urgent
             </span>
           ) : null}
-          <span style={{ color: colors.textSecondary, fontSize: "14px", fontWeight: "500" }}>
+          <span style={{ color: colors.textSecondary, fontSize: isMobile ? "13px" : "14px", fontWeight: "500" }}>
             {order.table} • {getStatusDuration(order)}
           </span>
         </div>
@@ -529,16 +540,16 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
 
       {/* Right side - Image Carousel (only for non-completed orders) */}
       {order.status !== "delivered" && (
-        <div style={{ width: "280px", flexShrink: 0 }}>
+        <div style={{ width: isMobile ? "100%" : "280px", maxWidth: "100%", flexShrink: 0 }}>
           {Array.isArray(order.items) && order.items.length > 0 ? (
-            <ItemCarousel items={order.items} width={280} height={200} />
+            <ItemCarousel items={order.items} width={isMobile ? "100%" : 280} height={isMobile ? 180 : 200} />
           ) : order.image ? (
             <img
               src={order.image}
               alt="Food"
               style={{
                 width: "100%",
-                height: "200px",
+                height: isMobile ? "180px" : "200px",
                 objectFit: "cover",
                 borderRadius: "16px",
               }}

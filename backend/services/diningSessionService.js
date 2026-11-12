@@ -17,6 +17,7 @@
 import mongoose from "mongoose";
 import { DiningSession, ReceiptCounter, DINING_PAYMENT_METHODS } from "../models/diningSession.schema.js";
 import { Order } from "../models/order.schema.js";
+import { Hotel } from "../models/hotel.schema.js";
 import { HotelTable } from "../models/hotelTable.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { AppError } from "../middleware/errorHandler.js";
@@ -184,6 +185,184 @@ export const createTakeawaySession = async ({ hotel, user, customerName, custome
     openedByName: staffName(user),
     charges: chargesFromHotel(hotel),
   });
+
+export const openRoomSession = async ({
+  hotel,
+  roomNumber,
+  source = "staff",
+  user = null,
+  customerName,
+  customerPhone,
+}) => {
+  const cleanRoom = String(roomNumber || "").trim().replace(/^room\s+/i, "") || "101";
+  const activeFilter = { hotel: hotel._id, roomNumber: cleanRoom, isActive: true, type: "roomService" };
+  let session = await DiningSession.findOne(activeFilter);
+  let created = false;
+  if (!session) {
+    session = await DiningSession.create({
+      hotel: hotel._id,
+      company: hotel.company,
+      type: "roomService",
+      roomNumber: cleanRoom,
+      source,
+      customerName: customerName || undefined,
+      customerPhone: customerPhone || undefined,
+      openedBy: user?._id,
+      openedByName: user ? staffName(user) : "Guest",
+      charges: chargesFromHotel(hotel),
+    });
+    created = true;
+  } else if (!session.customerName && customerName) {
+    await DiningSession.updateOne(
+      { _id: session._id, customerName: { $in: [null, ""] } },
+      { $set: { customerName } }
+    );
+  }
+  return { session, created };
+};
+
+/**
+ * Ensures any real, unpaid, non-cancelled orders in `Order` that do not yet
+ * have an associated `DiningSession` are attached to an open tab so they
+ * appear immediately in the Bills screen (`TableBillsPanel`).
+ */
+export const ensureSessionsForOrphanOrders = async (hotelId) => {
+  if (!hotelId || !mongoose.isValidObjectId(hotelId)) return;
+  const orphanOrders = await Order.find({
+    hotel: hotelId,
+    status: { $ne: "cancelled" },
+    paymentStatus: { $ne: "paid" },
+    $or: [{ session: null }, { session: { $exists: false } }],
+  })
+    .sort({ createdAt: 1 })
+    .lean();
+
+  if (orphanOrders.length === 0) return;
+
+  const hotel = await Hotel.findById(hotelId).select("company restaurantBilling").lean();
+  if (!hotel) return;
+
+  const dineInGroups = new Map();
+  const roomGroups = new Map();
+  const takeawayGroups = new Map();
+
+  for (const order of orphanOrders) {
+    const oType = order.orderType || (order.tableNumber ? "dineIn" : order.roomNumber ? "roomService" : "takeaway");
+    if (oType === "dineIn" || (order.tableNumber && !order.roomNumber)) {
+      const cleanTable = String(order.tableNumber || "1").trim().replace(/^table\s+/i, "") || "1";
+      if (!dineInGroups.has(cleanTable)) dineInGroups.set(cleanTable, []);
+      dineInGroups.get(cleanTable).push(order);
+    } else if (oType === "roomService" || order.roomNumber) {
+      const cleanRoom = String(order.roomNumber || "101").trim().replace(/^room\s+/i, "") || "101";
+      if (!roomGroups.has(cleanRoom)) roomGroups.set(cleanRoom, []);
+      roomGroups.get(cleanRoom).push(order);
+    } else {
+      const key = (order.customerName || "").trim().toLowerCase() || String(order._id);
+      if (!takeawayGroups.has(key)) takeawayGroups.set(key, []);
+      takeawayGroups.get(key).push(order);
+    }
+  }
+
+  const refreshTotals = async (sessionDoc, earliestDate) => {
+    const allOrders = await sessionOrders(sessionDoc._id);
+    const totals = computeTotals({
+      orders: allOrders,
+      charges: sessionDoc.charges,
+      discount: sessionDoc.discount,
+      payments: sessionDoc.payments,
+      refunds: sessionDoc.refunds,
+    });
+    const setFields = { totals };
+    if (earliestDate && (!sessionDoc.openedAt || earliestDate < new Date(sessionDoc.openedAt))) {
+      setFields.openedAt = earliestDate;
+    }
+    await DiningSession.updateOne({ _id: sessionDoc._id }, { $set: setFields });
+  };
+
+  for (const [tableNumber, group] of dineInGroups.entries()) {
+    let tableDoc = await HotelTable.findOne({ hotel: hotel._id, tableNumber });
+    if (!tableDoc) {
+      tableDoc = await HotelTable.create({
+        hotel: hotel._id,
+        company: hotel.company,
+        tableNumber,
+        capacity: 4,
+        status: "occupied",
+        isActive: true,
+      });
+    } else if (!tableDoc.isActive) {
+      await HotelTable.updateOne({ _id: tableDoc._id }, { $set: { isActive: true } });
+    }
+    const first = group[0];
+    const namedOrder = group.find((o) => o.customerName) || first;
+    const { session } = await openTableSession({
+      hotel,
+      table: tableDoc,
+      source: first.isGuestOrder ? "qr" : "staff",
+      customerName: namedOrder.customerName,
+      customerPhone: namedOrder.customerPhone,
+    });
+    await Order.updateMany(
+      { _id: { $in: group.map((o) => o._id) } },
+      { $set: { session: session._id, table: tableDoc._id, tableNumber: tableDoc.tableNumber } }
+    );
+    const earliest = new Date(first.placedAt || first.createdAt || Date.now());
+    await refreshTotals(session, earliest);
+  }
+
+  for (const [roomNumber, group] of roomGroups.entries()) {
+    const first = group[0];
+    const namedOrder = group.find((o) => o.customerName) || first;
+    const { session } = await openRoomSession({
+      hotel,
+      roomNumber,
+      source: first.isGuestOrder ? "qr" : "staff",
+      customerName: namedOrder.customerName,
+      customerPhone: namedOrder.customerPhone,
+    });
+    await Order.updateMany(
+      { _id: { $in: group.map((o) => o._id) } },
+      { $set: { session: session._id, roomNumber } }
+    );
+    const earliest = new Date(first.placedAt || first.createdAt || Date.now());
+    await refreshTotals(session, earliest);
+  }
+
+  for (const group of takeawayGroups.values()) {
+    const first = group[0];
+    const namedOrder = group.find((o) => o.customerName) || first;
+    const customerName =
+      (namedOrder.customerName || "").trim() ||
+      `Order #${first.orderNumber || String(first._id).slice(-4).toUpperCase()}`;
+    let session = await DiningSession.findOne({
+      hotel: hotel._id,
+      type: "takeaway",
+      status: "open",
+      isActive: true,
+      customerName,
+    });
+    if (!session) {
+      session = await DiningSession.create({
+        hotel: hotel._id,
+        company: hotel.company,
+        type: "takeaway",
+        source: first.isGuestOrder ? "qr" : "staff",
+        customerName,
+        customerPhone: namedOrder.customerPhone || undefined,
+        openedBy: first.orderBy || undefined,
+        openedByName: first.orderByName || "Staff",
+        openedAt: new Date(first.placedAt || first.createdAt || Date.now()),
+        charges: chargesFromHotel(hotel),
+      });
+    }
+    await Order.updateMany(
+      { _id: { $in: group.map((o) => o._id) } },
+      { $set: { session: session._id } }
+    );
+    const earliest = new Date(first.placedAt || first.createdAt || Date.now());
+    await refreshTotals(session, earliest);
+  }
+};
 
 // ─────────────────────────────────────────────────────────────────────────
 // Recalculation (optimistic concurrency)
@@ -779,9 +958,12 @@ export const serializeForGuest = (session, orders) => ({
 });
 
 export const listSessions = async ({ hotelId, status = "open", type, from, to, limit = 100 }) => {
+  if (!status || status === "open" || status === "all") {
+    await ensureSessionsForOrphanOrders(hotelId);
+  }
   const filter = { hotel: hotelId };
   if (status && status !== "all") filter.status = status;
-  if (type && ["dineIn", "takeaway"].includes(type)) filter.type = type;
+  if (type && ["dineIn", "takeaway", "roomService"].includes(type)) filter.type = type;
   if (from || to) {
     const field = status === "open" ? "openedAt" : "closedAt";
     filter[field] = {};

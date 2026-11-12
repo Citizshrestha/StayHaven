@@ -350,6 +350,17 @@ app.use(checkMaintenanceMode);
 // Health check endpoints (no authentication required)
 app.use("/health", healthRoutes);
 
+// Fail fast when MongoDB is not connected instead of letting Mongoose buffer
+// each query for 10s and then surface a cryptic "buffering timed out" error.
+app.use("/api", (req, res, next) => {
+  if (mongoose.connection.readyState === 1) return next();
+  if (req.path === "/v1/public/maintenance-status" || req.path === "/v1/csrf-token") return next();
+  return res.status(503).json({
+    success: false,
+    message: "Database is unavailable. The server cannot reach MongoDB right now - please try again shortly.",
+  });
+});
+
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/user", userRoutes);
 app.use("/api/v1/users", userRoutes);
@@ -441,6 +452,19 @@ const bootstrapServer = async () => {
     await seedRoles();
   } else {
     logger.warn("Skipping role seeding because MongoDB is unavailable");
+    // Keep retrying in the background so the API recovers without a restart.
+    if (process.env.NODE_ENV !== "production") {
+      const retry = setInterval(async () => {
+        if (shuttingDown || mongoose.connection.readyState === 1) return clearInterval(retry);
+        if (mongoose.connection.readyState === 2) return;
+        logger.info("Retrying MongoDB connection...");
+        if (await connectDB()) {
+          clearInterval(retry);
+          await seedRoles().catch(e => logger.error("Role seeding failed", { message: e?.message }));
+        }
+      }, 30000);
+      retry.unref?.();
+    }
   }
 
   await startServer();

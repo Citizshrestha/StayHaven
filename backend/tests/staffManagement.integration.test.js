@@ -114,7 +114,7 @@ test('hotel staff management is property-scoped and revokes access safely', { ti
     assert.equal((await call(getPropertyStaff, { propertyId: String(otherProperty._id) })).status, 403);
     assert.equal((await call(registerStaff, {}, {
       fullname: 'Unassigned Staff', username: 'unassigned-staff-test', email: 'unassigned-staff@example.test',
-      password: 'test-password', role: 'waiter', propertyId: String(otherProperty._id),
+      password: 'Zk#9-Prop-Scope-Qx', role: 'waiter', propertyId: String(otherProperty._id),
     })).status, 403);
     const otherPropertyInvite = await User.create({
       fullname: 'Other Property Invite', username: 'other-property-invite', email: 'other-property-invite@example.test',

@@ -235,9 +235,17 @@
 }
 
 /* Responsive adjustments for mobile */
-@media (max-width: 1024px) {
+@media (max-width: 1023px) {
+  .kitchen-dashboard {
+    --bottom-nav-height: 72px;
+  }
   .kitchen-dashboard.dark {
     padding-bottom: 80px; /* Space for mobile nav */
+  }
+  /* KitchenMobileNav already has a dedicated Messages tab in the bottom bar;
+     hide the duplicate floating FAB on mobile so it never covers Settings. */
+  .kitchen-dashboard .msg-fab {
+    display: none !important;
   }
 }
 

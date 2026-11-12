@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import { Message } from "../models/message.schema.js";
 import { User } from "../models/user.schema.js";
+import { Hotel } from "../models/hotel.schema.js";
+import { Role } from "../models/role.schema.js";
 import { createNotificationInternal } from "./notificationController.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { getIO } from "../config/socket.js";
@@ -221,22 +223,27 @@ export const sendMessage = asyncHandler(async (req, res) => {
  * GET /api/staff/messages?channel=waiter&limit=50&before=<timestamp>
  */
 export const getMessages = asyncHandler(async (req, res) => {
-    const { channel, recipientId, limit = 50, before } = req.query;
+    const { channel, recipientId, guestUser, limit = 50, before } = req.query;
 
     const hotelId = await resolveHotelId(req, req.query.hotelId);
     const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
 
-    const query = { hotel: hotelId };
+    const query = {};
 
-    if (channel && channel !== "all") {
-        if (channel === "direct" && recipientId) {
-            // Direct messages between two users
-            query.$or = [
-                { sender: req.user._id, recipient: recipientId, channel: "direct" },
-                { sender: recipientId, recipient: req.user._id, channel: "direct" },
-            ];
-        } else {
+    if (channel === "direct" && recipientId) {
+        // Direct messages between two specific users (not restricted by which property they currently have active)
+        query.channel = "direct";
+        query.$or = [
+            { sender: req.user._id, recipient: recipientId },
+            { sender: recipientId, recipient: req.user._id },
+        ];
+    } else {
+        query.hotel = hotelId;
+        if (channel && channel !== "all") {
             query.channel = channel;
+        }
+        if (guestUser && mongoose.isValidObjectId(guestUser)) {
+            query.guestUser = guestUser;
         }
     }
 
@@ -269,13 +276,17 @@ export const markMessagesRead = asyncHandler(async (req, res) => {
 
     const hotelId = await resolveHotelId(req, req.body.hotelId);
 
-    let query = { hotel: hotelId, isRead: false };
+    let query = { isRead: false };
 
     if (messageIds && messageIds.length > 0) {
         query._id = { $in: messageIds };
+        query.sender = { $ne: req.user._id };
     } else if (channel) {
+        query.hotel = hotelId;
         query.channel = channel;
         query.sender = { $ne: req.user._id }; // Don't mark own messages
+    } else {
+        query.hotel = hotelId;
     }
 
     // Get the messages before updating so we can notify senders
@@ -335,6 +346,8 @@ export const initiateCall = asyncHandler(async (req, res) => {
     if (io) {
         const payload = {
             _id: callMessage._id,
+            hotelId: callMessage.hotel ? String(callMessage.hotel) : null,
+            recipientId: callMessage.recipient ? String(callMessage.recipient) : null,
             sender: {
                 _id: callMessage.sender._id,
                 fullname: callMessage.sender.fullname,
@@ -431,15 +444,48 @@ export const updateCallStatus = asyncHandler(async (req, res) => {
  */
 export const getContacts = asyncHandler(async (req, res) => {
     const hotelId = await resolveHotelId(req, req.query.hotelId);
+    const hotelDoc = await Hotel.findById(hotelId).select("company owner propertyManager").lean();
+    const companyId = hotelDoc?.company || req.user?.company?._id || req.user?.company || null;
 
-    // Find all active staff in the same hotel
-    const contacts = await User.find({
-        assignedProperties: hotelId,
-        isActive: true,
+    const staffRoleNames = [
+        "waiter", "chief", "kitchen", "chef", "receptionist",
+        "manager", "owner", "admin", "hoteladmin", "housekeeping", "maintenance",
+    ];
+    const staffRoles = await Role.find({ name: { $in: staffRoleNames } }).select("_id name").lean();
+    const staffRoleIds = staffRoles.map((r) => r._id);
+
+    const scopeOr = [{ assignedProperties: hotelId }];
+    if (companyId) {
+        scopeOr.push({ company: companyId });
+    }
+    if (hotelDoc?.owner) {
+        scopeOr.push({ _id: hotelDoc.owner });
+    }
+    if (hotelDoc?.propertyManager) {
+        scopeOr.push({ _id: hotelDoc.propertyManager });
+    }
+
+    // Find all active staff in the same hotel / company
+    const rawContacts = await User.find({
+        $and: [
+            { $or: scopeOr },
+            {
+                $or: [
+                    { companyRole: { $in: staffRoleNames } },
+                    { role: { $in: staffRoleIds } },
+                    { assignedProperties: hotelId },
+                ],
+            },
+        ],
+        isActive: { $ne: false },
+        staffRemovedAt: null,
+        accountStatus: { $ne: "deactivated" },
         _id: { $ne: req.user._id },
     })
-        .select("fullname email companyRole profilePicture contact")
-        .sort({ companyRole: 1, fullname: 1 });
+        .populate("role", "name")
+        .select("fullname username email companyRole role profilePicture contact")
+        .sort({ companyRole: 1, fullname: 1 })
+        .lean();
 
     // Group by role
     const grouped = {
@@ -450,18 +496,31 @@ export const getContacts = asyncHandler(async (req, res) => {
         other: [],
     };
 
-    contacts.forEach((c) => {
-        const role = c.companyRole || "other";
-        if (role === "waiter") grouped.waiters.push(c);
-        else if (role === "chief") grouped.chefs.push(c);
-        else if (role === "receptionist") grouped.receptionists.push(c);
-        else if (role === "manager") grouped.managers.push(c);
+    const normalizedContacts = rawContacts.map((c) => {
+        const rawRole = (c.companyRole || c.role?.name || "other").toLowerCase();
+        const normalizedRole = rawRole === "kitchen" || rawRole === "chef" ? "chief" : rawRole;
+        return {
+            _id: c._id,
+            fullname: c.fullname || c.username || c.email || "Staff Member",
+            email: c.email || "",
+            companyRole: normalizedRole,
+            role: normalizedRole,
+            profilePicture: c.profilePicture || null,
+            contact: c.contact || "",
+        };
+    });
+
+    normalizedContacts.forEach((c) => {
+        if (c.companyRole === "waiter") grouped.waiters.push(c);
+        else if (c.companyRole === "chief") grouped.chefs.push(c);
+        else if (c.companyRole === "receptionist") grouped.receptionists.push(c);
+        else if (["manager", "owner", "admin", "hoteladmin"].includes(c.companyRole)) grouped.managers.push(c);
         else grouped.other.push(c);
     });
 
     return res.status(200).json({
         success: true,
-        count: contacts.length,
+        count: normalizedContacts.length,
         contacts: grouped,
     });
 });
@@ -472,12 +531,11 @@ export const getContacts = asyncHandler(async (req, res) => {
  */
 export const deleteConversation = asyncHandler(async (req, res) => {
     const { partnerId } = req.params;
-    const hotelId = await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
+    await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
 
     // Mark all messages in this conversation as archived for this user
     const result = await Message.updateMany(
         {
-            hotel: hotelId,
             channel: "direct",
             $or: [
                 { sender: req.user._id, recipient: partnerId },
@@ -502,11 +560,10 @@ export const deleteConversation = asyncHandler(async (req, res) => {
  */
 export const archiveConversation = asyncHandler(async (req, res) => {
     const { partnerId } = req.params;
-    const hotelId = await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
+    await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
 
     const result = await Message.updateMany(
         {
-            hotel: hotelId,
             channel: "direct",
             $or: [
                 { sender: req.user._id, recipient: partnerId },
@@ -531,11 +588,10 @@ export const archiveConversation = asyncHandler(async (req, res) => {
  */
 export const muteConversation = asyncHandler(async (req, res) => {
     const { partnerId } = req.params;
-    const hotelId = await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
+    await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
 
     const result = await Message.updateMany(
         {
-            hotel: hotelId,
             channel: "direct",
             $or: [
                 { sender: req.user._id, recipient: partnerId },
@@ -560,11 +616,10 @@ export const muteConversation = asyncHandler(async (req, res) => {
  */
 export const unmuteConversation = asyncHandler(async (req, res) => {
     const { partnerId } = req.params;
-    const hotelId = await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
+    await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
 
     const result = await Message.updateMany(
         {
-            hotel: hotelId,
             channel: "direct",
             $or: [
                 { sender: req.user._id, recipient: partnerId },
@@ -589,12 +644,11 @@ export const unmuteConversation = asyncHandler(async (req, res) => {
  */
 export const markConversationUnread = asyncHandler(async (req, res) => {
     const { partnerId } = req.params;
-    const hotelId = await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
+    await resolveHotelId(req, req.body?.hotelId || req.query?.hotelId);
 
     // Mark the most recent message from partner as unread
     const result = await Message.updateMany(
         {
-            hotel: hotelId,
             channel: "direct",
             sender: partnerId,
             recipient: req.user._id,
@@ -613,7 +667,7 @@ export const markConversationUnread = asyncHandler(async (req, res) => {
 
 /**
  * Get recent conversations (latest message per unique conversation partner)
- * Also includes channel conversations the user is part of based on their role
+ * Returns specific user conversations (direct staff chats + individual guest threads)
  * GET /api/staff/messages/conversations
  */
 export const getConversations = asyncHandler(async (req, res) => {
@@ -622,11 +676,10 @@ export const getConversations = asyncHandler(async (req, res) => {
     const userId = new mongoose.Types.ObjectId(req.user._id);
     const hotelObjId = new mongoose.Types.ObjectId(hotelId);
 
-    // 1) Direct message conversations
+    // 1) Direct message conversations between specific users
     const directConversations = await Message.aggregate([
         {
             $match: {
-                hotel: hotelObjId,
                 channel: "direct",
                 messageType: { $in: ["text", "call_request"] },
                 $or: [{ sender: userId }, { recipient: userId }],
@@ -643,6 +696,11 @@ export const getConversations = asyncHandler(async (req, res) => {
                         else: "$sender",
                     },
                 },
+            },
+        },
+        {
+            $match: {
+                partner: { $ne: null },
             },
         },
         {
@@ -666,7 +724,7 @@ export const getConversations = asyncHandler(async (req, res) => {
             },
         },
         { $sort: { "lastMessage.createdAt": -1 } },
-        { $limit: 30 },
+        { $limit: 50 },
         {
             $lookup: {
                 from: "users",
@@ -677,6 +735,7 @@ export const getConversations = asyncHandler(async (req, res) => {
                     {
                         $project: {
                             fullname: 1,
+                            username: 1,
                             email: 1,
                             companyRole: 1,
                             profilePicture: 1,
@@ -708,35 +767,37 @@ export const getConversations = asyncHandler(async (req, res) => {
         { $unwind: { path: "$guestInfo", preserveNullAndEmptyArrays: true } },
         {
             $project: {
+                isChannel: { $literal: false },
+                channel: { $literal: "direct" },
                 partner: {
                     _id: "$_id",
                     fullname: {
                         $cond: {
                             if: { $ifNull: ["$guestInfo.fullName", false] },
                             then: "$guestInfo.fullName",
-                            else: "$partnerInfo.fullname"
-                        }
+                            else: { $ifNull: ["$partnerInfo.fullname", "$partnerInfo.username"] },
+                        },
                     },
                     email: {
                         $cond: {
                             if: { $ifNull: ["$guestInfo.email", false] },
                             then: "$guestInfo.email",
-                            else: "$partnerInfo.email"
-                        }
+                            else: "$partnerInfo.email",
+                        },
                     },
                     companyRole: {
                         $cond: {
                             if: { $ifNull: ["$guestInfo._id", false] },
                             then: "guest",
-                            else: "$partnerInfo.companyRole"
-                        }
+                            else: { $ifNull: ["$partnerInfo.companyRole", "staff"] },
+                        },
                     },
                     profilePicture: {
                         $cond: {
                             if: { $ifNull: ["$guestInfo.avatarUrl", false] },
                             then: "$guestInfo.avatarUrl",
-                            else: "$partnerInfo.profilePicture"
-                        }
+                            else: "$partnerInfo.profilePicture",
+                        },
                     },
                 },
                 lastMessage: {
@@ -752,118 +813,107 @@ export const getConversations = asyncHandler(async (req, res) => {
         },
     ]);
 
-    // 2) Channel conversations the user is part of based on their role
-    // Determine which channels this user should see
-    const userRole = req.user.companyRole || "";
-    const relevantChannels = [];
-    // Guest-facing channels are included so a guest's message shows up with a
-    // preview + unread count in the staff "Chats" list (and the FAB badge).
-    if (userRole === "waiter") {
-        relevantChannels.push("waiter", "room-service");
-    } else if (userRole === "chief" || userRole === "kitchen") {
-        relevantChannels.push("chef", "room-service");
-    } else if (userRole === "receptionist") {
-        relevantChannels.push("waiter", "chef", "guest", "receptionist", "reception", "room-service");
-    } else if (["manager", "owner", "admin"].includes(userRole)) {
-        relevantChannels.push("waiter", "chef", "guest", "receptionist", "reception", "room-service");
-    }
-    // All roles can see the "all" broadcast channel
-    relevantChannels.push("all");
-
-    let channelConversations = [];
-    if (relevantChannels.length > 0) {
-        channelConversations = await Message.aggregate([
-            {
-                $match: {
-                    hotel: hotelObjId,
-                    channel: { $in: relevantChannels },
-                    messageType: { $in: ["text", "alert"] },
-                },
+    // 2) Specific guest conversations (when a guest messages on reception / room-service)
+    // Grouped by the individual guest user so each guest appears by their own name
+    const guestUserConversations = await Message.aggregate([
+        {
+            $match: {
+                hotel: hotelObjId,
+                channel: { $in: GUEST_CHANNELS },
+                guestUser: { $ne: null },
+                messageType: { $in: ["text", "alert"] },
+                archivedBy: { $ne: userId },
             },
-            { $sort: { createdAt: -1 } },
-            {
-                $group: {
-                    _id: "$channel",
-                    lastMessage: { $first: "$$ROOT" },
-                    unreadCount: {
-                        $sum: {
-                            $cond: [
-                                {
-                                    $and: [
-                                        { $ne: ["$sender", userId] },
-                                        { $eq: ["$isRead", false] },
-                                    ],
-                                },
-                                1,
-                                0,
-                            ],
-                        },
-                    },
-                },
-            },
-            { $sort: { "lastMessage.createdAt": -1 } },
-            {
-                $lookup: {
-                    from: "users",
-                    localField: "lastMessage.sender",
-                    foreignField: "_id",
-                    as: "senderInfo",
-                    pipeline: [
-                        {
-                            $project: {
-                                fullname: 1,
-                                companyRole: 1,
-                            },
-                        },
-                    ],
-                },
-            },
-            { $unwind: { path: "$senderInfo", preserveNullAndEmptyArrays: true } },
-            {
-                $project: {
-                    isChannel: { $literal: true },
-                    channel: "$_id",
-                    partner: {
-                        _id: "$_id",
-                        fullname: {
-                            $switch: {
-                                branches: [
-                                    { case: { $eq: ["$_id", "waiter"] }, then: "🍽️ Waiters Channel" },
-                                    { case: { $eq: ["$_id", "chef"] }, then: "👨‍🍳 Kitchen Channel" },
-                                    { case: { $eq: ["$_id", "guest"] }, then: "🏨 Guest Channel" },
-                                    { case: { $eq: ["$_id", "receptionist"] }, then: "🏨 Reception Channel" },
-                                    { case: { $eq: ["$_id", "reception"] }, then: "🛎️ Guest · Front Desk" },
-                                    { case: { $eq: ["$_id", "room-service"] }, then: "🍽️ Guest · Room Service" },
-                                    { case: { $eq: ["$_id", "all"] }, then: "📢 Broadcast" },
+        },
+        { $sort: { createdAt: -1 } },
+        {
+            $group: {
+                _id: "$guestUser",
+                lastMessage: { $first: "$$ROOT" },
+                unreadCount: {
+                    $sum: {
+                        $cond: [
+                            {
+                                $and: [
+                                    { $ne: ["$sender", userId] },
+                                    { $eq: ["$isRead", false] },
                                 ],
-                                default: "$_id",
                             },
-                        },
-                        companyRole: "channel",
+                            1,
+                            0,
+                        ],
                     },
-                    lastMessage: {
-                        _id: "$lastMessage._id",
-                        content: {
-                            $concat: [
-                                { $ifNull: ["$senderInfo.fullname", "Someone"] },
-                                ": ",
-                                "$lastMessage.content",
-                            ],
-                        },
-                        messageType: "$lastMessage.messageType",
-                        createdAt: "$lastMessage.createdAt",
-                        senderId: "$lastMessage.sender",
-                        isRead: "$lastMessage.isRead",
-                    },
-                    unreadCount: 1,
                 },
             },
-        ]);
+        },
+        { $sort: { "lastMessage.createdAt": -1 } },
+        {
+            $lookup: {
+                from: "users",
+                localField: "_id",
+                foreignField: "_id",
+                as: "guestUserInfo",
+                pipeline: [
+                    {
+                        $project: {
+                            fullname: 1,
+                            username: 1,
+                            email: 1,
+                            profilePicture: 1,
+                        },
+                    },
+                ],
+            },
+        },
+        { $unwind: { path: "$guestUserInfo", preserveNullAndEmptyArrays: true } },
+        {
+            $project: {
+                isChannel: { $literal: false },
+                channel: { $literal: "direct" },
+                partner: {
+                    _id: "$_id",
+                    fullname: {
+                        $ifNull: [
+                            "$guestUserInfo.fullname",
+                            { $ifNull: ["$guestUserInfo.username", "Guest"] },
+                        ],
+                    },
+                    email: "$guestUserInfo.email",
+                    companyRole: { $literal: "guest" },
+                    profilePicture: "$guestUserInfo.profilePicture",
+                    guestChannel: "$lastMessage.channel",
+                    roomNumber: "$lastMessage.roomNumber",
+                },
+                lastMessage: {
+                    _id: "$lastMessage._id",
+                    content: "$lastMessage.content",
+                    messageType: "$lastMessage.messageType",
+                    createdAt: "$lastMessage.createdAt",
+                    senderId: "$lastMessage.sender",
+                    isRead: "$lastMessage.isRead",
+                },
+                unreadCount: 1,
+            },
+        },
+    ]);
+
+    // Merge direct staff chats and specific guest threads (deduplicated by partner._id)
+    const byPartner = new Map();
+    for (const conv of [...directConversations, ...guestUserConversations]) {
+        const pid = String(conv.partner?._id || conv._id || "");
+        if (!pid) continue;
+        const existing = byPartner.get(pid);
+        if (
+            !existing ||
+            new Date(conv.lastMessage?.createdAt || 0) > new Date(existing.lastMessage?.createdAt || 0)
+        ) {
+            byPartner.set(pid, conv);
+        }
     }
 
-    // Combine and sort by last message time
-    const allConversations = [...directConversations, ...channelConversations]
-        .sort((a, b) => new Date(b.lastMessage?.createdAt) - new Date(a.lastMessage?.createdAt));
+    const allConversations = [...byPartner.values()].sort(
+        (a, b) => new Date(b.lastMessage?.createdAt || 0) - new Date(a.lastMessage?.createdAt || 0)
+    );
 
     return res.status(200).json({
         success: true,

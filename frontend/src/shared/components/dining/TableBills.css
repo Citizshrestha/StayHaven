@@ -123,3 +123,32 @@
 /* QA rules F: 44px touch targets; 16px search text so iOS doesn't zoom on focus */
 .tb-chip { min-height: 44px; }
 #tb-search { font-size: 16px; }
+
+@media (max-width: 640px) {
+  .tb {
+    padding: 12px 10px 96px;
+  }
+  .tb-head h1 {
+    font-size: 19px;
+  }
+  .tb-chip {
+    min-height: 40px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+  .tb-pad,
+  .tb-detail-head,
+  .tb-section {
+    padding: 12px;
+  }
+  .tb-btn {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .tb-table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+}

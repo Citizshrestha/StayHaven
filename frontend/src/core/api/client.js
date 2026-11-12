@@ -1,4 +1,4 @@
-﻿import axios from 'axios';
+import axios from 'axios';
 import { setupCsrfInterceptor, addCsrfHeader } from '../utils/csrf';
 import { getApiBaseUrl } from '../utils/apiConfig';
 
@@ -30,7 +30,7 @@ export const refreshSession = (scope) => {
   return promise;
 };
 
-const staffPath = /^\/api\/v1\/(?:staff|reception|profile|superadmin|tables|rooms|bookings|company|seed)(?:\/|$)|^\/api\/v1\/(?:users|hotels)\/admin(?:\/|$)/;
+const staffPath = /^\/api\/v1\/(?:staff|reception|profile|superadmin|tables|rooms|stock|bookings|company|seed)(?:\/|$)|^\/api\/v1\/(?:users|hotels)\/admin(?:\/|$)/;
 // CMS content: public reads stay anonymous; admin reads and every write are superadmin (staff) calls.
 const isStaffContentRequest = (config, path) => /^\/api\/v1\/content\//.test(path) &&
   (String(config.method || 'get').toLowerCase() !== 'get' || /\/admin(?:\/|$)|\/approved-hotels$/.test(path));

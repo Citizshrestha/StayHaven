@@ -84,7 +84,7 @@ const MobileHeader = ({ hotelName, isConnected, notificationCount = 0, onMenu, o
         {notificationCount > 0 && (
           <span
             aria-hidden="true"
-            style={{ position: "absolute", top: 4, right: 2, minWidth: 18, height: 18, padding: "0 5px", borderRadius: 9, backgroundColor: "#DC2626", color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", fontVariantNumeric: "tabular-nums" }}
+            style={{ position: "absolute", top: 4, right: 2, minWidth: 18, height: 18, padding: "0 5px", borderRadius: 9, backgroundColor: "#10B981", color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", fontVariantNumeric: "tabular-nums" }}
           >
             {notificationCount > 99 ? "99+" : notificationCount}
           </span>

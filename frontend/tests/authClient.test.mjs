@@ -1,4 +1,4 @@
-﻿import { test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -37,6 +37,7 @@ test('staff tables and explicit hotel authorization stay separate from a simulta
   h.sessionStorage.setItem('staffAccessToken', 'staff');
   assert.equal(h.config('/api/v1/tables').headers.Authorization, 'Bearer staff');
   assert.equal(h.config('/api/v1/rooms').headers.Authorization, 'Bearer staff');
+  assert.equal(h.config('/api/v1/stock').headers.Authorization, 'Bearer staff');
   assert.equal(h.config('/api/v1/guest/portal/bookings').headers.Authorization, 'Bearer guest');
   const hotel = h.config('/api/v1/hotels/123', { Authorization: 'Bearer staff' });
   assert.equal(hotel.headers.Authorization, 'Bearer staff');

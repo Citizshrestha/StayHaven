@@ -213,7 +213,7 @@ const WaiterDashboard = () => {
     >
       {/* Sidebar - Hidden on mobile, visible flex item on desktop */}
       <aside
-        className="hidden lg:block lg:w-[280px] lg:shrink-0 lg:h-full lg:border-r lg:overflow-y-auto"
+        className="hidden lg:block lg:w-[240px] xl:w-[264px] lg:shrink-0 lg:h-full lg:border-r lg:overflow-y-auto"
         style={{
           backgroundColor: "var(--bg-primary)",
           borderColor: "var(--border-color)",
@@ -287,13 +287,17 @@ const WaiterDashboard = () => {
 
       {/* Right Panel - Hidden on mobile, visible flex item on desktop */}
       <aside
-        className="hidden lg:block lg:w-[380px] lg:shrink-0 lg:h-full min-h-0 lg:border-l lg:overflow-y-auto"
+        className="hidden lg:block lg:w-[290px] xl:w-[340px] 2xl:w-[360px] lg:shrink-0 lg:h-full min-h-0 lg:border-l lg:overflow-y-auto"
         style={{
           backgroundColor: "var(--bg-primary)",
           borderColor: "var(--border-color)",
         }}
       >
-        <RightPanel orders={orders} />
+        <RightPanel
+          orders={orders}
+          onFilterByArea={handleFilterByArea}
+          onViewAllNotifications={() => handleViewChange("notifications")}
+        />
       </aside>
 
       {/* Mobile Floating Action Button - Only visible on mobile */}

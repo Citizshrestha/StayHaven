@@ -8,6 +8,10 @@ const KitchenMobileHeader = ({
   activeOrderCount = 0,
   onRefresh,
   isRefreshing = false,
+  activeView = "dashboard",
+  onViewChange,
+  notificationCount = 0,
+  onMessagingToggle,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showRefreshTooltip, setShowRefreshTooltip] = useState(false);
@@ -38,21 +42,22 @@ const KitchenMobileHeader = ({
         style={{
           backgroundColor: colors.bg,
           borderBottom: `1px solid ${colors.border}`,
-          padding: "16px",
+          padding: "12px",
         }}
       >
         <div style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: "12px",
+          gap: "8px",
         }}>
           {/* Left: Hamburger Menu */}
           <button
             onClick={toggleMenu}
+            aria-label={isMenuOpen ? "Close menu" : "Open menu"}
             style={{
-              width: "32px",
-              height: "32px",
+              width: "40px",
+              height: "40px",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -175,15 +180,25 @@ const KitchenMobileHeader = ({
               left: 0,
               top: 0,
               bottom: 0,
-              width: "280px",
+              width: "min(280px, 85vw)",
               backgroundColor: colors.bg,
               boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
+              overflowY: "auto",
             }}
           >
             <Sidebar
+              activeView={activeView}
+              notificationCount={notificationCount}
               isDarkMode={isDarkMode}
               onToggleDarkMode={onToggleDarkMode}
-              onViewChange={() => setIsMenuOpen(false)}
+              onViewChange={(view) => {
+                if (onViewChange) onViewChange(view);
+                setIsMenuOpen(false);
+              }}
+              onMessagingToggle={() => {
+                if (onMessagingToggle) onMessagingToggle();
+                setIsMenuOpen(false);
+              }}
             />
           </div>
         </div>

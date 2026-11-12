@@ -15,6 +15,7 @@ import {
 import { validatePasswordStrength } from "../utils/passwordValidation.js";
 import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
+import mongoose from "mongoose";
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 const validId = value => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
@@ -121,20 +122,36 @@ export const googleLogin = asyncHandler(async (req, res) => {
     });
   }
 
+  let payload;
   try {
     const ticket = await client.verifyIdToken({
       idToken: credential,
       audience: process.env.GOOGLE_CLIENT_ID,
     });
-    const payload = ticket.getPayload();
-
-    if (!payload || !payload.email || payload.email_verified !== true) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid Google token payload",
+    payload = ticket.getPayload();
+  } catch (error) {
+    console.error("Google token verification failed:", error);
+    return res.status(401).json({
+      success: false,
+      message: "Invalid Google authentication. Please try again.",
     });
-    }
+  }
 
+  if (!payload || !payload.email || payload.email_verified !== true) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid Google token payload",
+    });
+  }
+
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      message: "Database is currently disconnected. Please whitelist your IP in MongoDB Atlas.",
+    });
+  }
+
+  try {
     let user = await User.findOne({ email: payload.email }).populate('role');
 
     if (!user) {
@@ -194,9 +211,15 @@ export const googleLogin = asyncHandler(async (req, res) => {
     });
   } catch (error) {
     console.error("Google login error:", error);
-    return res.status(401).json({
+    if (error.name === 'MongooseError' || error.name === 'MongoServerError' || mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        message: "Database is currently disconnected. Please whitelist your IP in MongoDB Atlas.",
+      });
+    }
+    return res.status(500).json({
       success: false,
-      message: "Invalid Google authentication. Please try again.",
+      message: error.message || "Failed to process Google login.",
     });
   }
 });

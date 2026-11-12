@@ -161,7 +161,7 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
     const now = new Date();
 
     // Helper function to format duration nicely
-    const formatDuration = (diffMins) => {
+    const formatDuration = (diffMins, refDate) => {
       if (diffMins < 1) return "Just now";
       if (diffMins < 60) return `${diffMins}m`;
       const hours = Math.floor(diffMins / 60);
@@ -170,6 +170,14 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
         return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
       }
       const days = Math.floor(hours / 24);
+      if (days >= 7 && refDate && !Number.isNaN(refDate.getTime())) {
+        const sameYear = refDate.getFullYear() === now.getFullYear();
+        return refDate.toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          ...(sameYear ? {} : { year: "numeric" }),
+        });
+      }
       const remHours = hours % 24;
       return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
     };
@@ -178,7 +186,8 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
     if (order.status === "preparing" && order.startedPreparingAt) {
       const startTime = new Date(order.startedPreparingAt);
       const diffMins = Math.floor((now - startTime) / 60000);
-      const duration = formatDuration(diffMins);
+      const duration = formatDuration(diffMins, startTime);
+      if (diffMins >= 60 * 24 * 7) return duration;
       return duration === "Just now" ? `Preparing - Just now` : `Preparing for ${duration}`;
     }
 
@@ -186,7 +195,8 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
     else if (order.status === "ready" && order.readyAt) {
       const readyTime = new Date(order.readyAt);
       const diffMins = Math.floor((now - readyTime) / 60000);
-      const duration = formatDuration(diffMins);
+      const duration = formatDuration(diffMins, readyTime);
+      if (diffMins >= 60 * 24 * 7) return duration;
       return duration === "Just now" ? `Ready - Just now` : `Ready for ${duration}`;
     }
 

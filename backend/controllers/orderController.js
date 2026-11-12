@@ -1114,7 +1114,7 @@ export const confirmPayment = asyncHandler(async (req, res) => {
   // Table and takeaway orders are settled on their tab (one bill, VAT,
   // split payments, receipt). Paying a single order here would bypass all of
   // that and leave the tab showing money still due.
-  if (order.session) {
+  if (order.session && order.orderType !== "roomService") {
     return res.status(409).json({
       success: false,
       message: "This order is on a table/takeaway bill. Take payment from the Bills screen.",
@@ -1173,6 +1173,9 @@ export const confirmPayment = asyncHandler(async (req, res) => {
     return res.status(409).json({ success: false, message: "This order was just paid or cancelled by someone else" });
   }
   Object.assign(order, set);
+  if (order.session) {
+    await recalculateSession(order.session).catch(() => {});
+  }
 
   logAudit(req.user?._id, "order_payment_confirmed", "order", order._id, null, {
     method: paymentMethod, amount: order.paidAmount, reference: order.paymentReference,

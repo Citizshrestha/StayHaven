@@ -26,6 +26,8 @@ import {
 import './ReportsView.css';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import SafeActivityText from '../components/SafeActivityText';
+import { toast } from 'react-toastify';
+import { exportToCsv } from '../../hotel-admin/utils/csv';
 
 const ReportsView = () => {
   const { isDark } = useTheme();
@@ -142,6 +144,46 @@ const ReportsView = () => {
     { id: 'housekeeping', label: 'Housekeeping', icon: <Sparkles size={18} /> }
   ];
 
+  const totalRoomsCount =
+    (reportData.occupancy.rooms.occupied || 0) +
+    (reportData.occupancy.rooms.available || 0) +
+    (reportData.occupancy.rooms.reserved || 0) +
+    (reportData.occupancy.rooms.maintenance || 0);
+  const arcLen = (count) => (totalRoomsCount > 0 ? (count / totalRoomsCount) * 251 : 0);
+
+  const totalHkRooms =
+    (reportData.housekeeping.clean || 0) +
+    (reportData.housekeeping.dirty || 0) +
+    (reportData.housekeeping.inProgress || 0) +
+    (reportData.housekeeping.inspected || 0);
+  const hkCompletionPct = totalHkRooms > 0
+    ? Math.round((((reportData.housekeeping.clean || 0) + (reportData.housekeeping.inspected || 0)) / totalHkRooms) * 100)
+    : 0;
+
+  const handleExportReport = () => {
+    const rows = [
+      ['Metric', 'Value'],
+      ['Period', getDateLabel()],
+      ['Occupancy Rate (%)', reportData.occupancy.current ?? 0],
+      ['Occupied Rooms', reportData.occupancy.rooms.occupied ?? 0],
+      ['Available Rooms', reportData.occupancy.rooms.available ?? 0],
+      ['Reserved Rooms', reportData.occupancy.rooms.reserved ?? 0],
+      ['Maintenance Rooms', reportData.occupancy.rooms.maintenance ?? 0],
+      ['Check-ins Today', reportData.checkIns.today ?? 0],
+      ['Check-ins Completed', reportData.checkIns.completed ?? 0],
+      ['Check-outs Today', reportData.checkOuts.today ?? 0],
+      ['Check-outs Completed', reportData.checkOuts.completed ?? 0],
+      ['Current Guests', reportData.guestActivity.currentGuests ?? 0],
+      ['VIP Guests', reportData.guestActivity.vipGuests ?? 0],
+      ['Housekeeping Clean', reportData.housekeeping.clean ?? 0],
+      ['Housekeeping Dirty', reportData.housekeeping.dirty ?? 0],
+      ['Housekeeping In Progress', reportData.housekeeping.inProgress ?? 0],
+      ['Housekeeping Inspected', reportData.housekeeping.inspected ?? 0],
+    ];
+    exportToCsv(`operations-report-${dateRange}.csv`, ['Metric', 'Value'], rows.slice(1));
+    toast.success('Operations report exported to CSV');
+  };
+
   return (
     <div className={`reports-view ${isDark ? 'dark' : ''}`}>
       {/* Header */}
@@ -182,7 +224,10 @@ const ReportsView = () => {
               </div>
             )}
           </div>
-          <button className="rv-export-btn flex items-center gap-2 h-11 px-5 rounded-xl text-sm font-medium transition-all duration-200">
+          <button
+            className="rv-export-btn flex items-center gap-2 h-11 px-5 rounded-xl text-sm font-medium transition-all duration-200"
+            onClick={handleExportReport}
+          >
             <Download size={18} />
             <span>Export Report</span>
           </button>
@@ -308,7 +353,7 @@ const ReportsView = () => {
                       fill="none"
                       stroke="#22c55e"
                       strokeWidth="12"
-                      strokeDasharray={`${reportData.occupancy.rooms.occupied * 2.51} 251`}
+                      strokeDasharray={`${arcLen(reportData.occupancy.rooms.occupied)} 251`}
                       strokeDashoffset="0"
                       transform="rotate(-90 50 50)"
                     />
@@ -317,8 +362,8 @@ const ReportsView = () => {
                       fill="none"
                       stroke="#3b82f6"
                       strokeWidth="12"
-                      strokeDasharray={`${reportData.occupancy.rooms.reserved * 2.51} 251`}
-                      strokeDashoffset={`-${reportData.occupancy.rooms.occupied * 2.51}`}
+                      strokeDasharray={`${arcLen(reportData.occupancy.rooms.reserved)} 251`}
+                      strokeDashoffset={`-${arcLen(reportData.occupancy.rooms.occupied)}`}
                       transform="rotate(-90 50 50)"
                     />
                     <circle
@@ -326,12 +371,12 @@ const ReportsView = () => {
                       fill="none"
                       stroke="#f59e0b"
                       strokeWidth="12"
-                      strokeDasharray={`${reportData.occupancy.rooms.maintenance * 2.51} 251`}
-                      strokeDashoffset={`-${(reportData.occupancy.rooms.occupied + reportData.occupancy.rooms.reserved) * 2.51}`}
+                      strokeDasharray={`${arcLen(reportData.occupancy.rooms.maintenance)} 251`}
+                      strokeDashoffset={`-${arcLen(reportData.occupancy.rooms.occupied) + arcLen(reportData.occupancy.rooms.reserved)}`}
                       transform="rotate(-90 50 50)"
                     />
                     <text x="50" y="46" textAnchor="middle" className="rv-donut-value text-lg font-bold" fill="currentColor">
-                      {reportData.occupancy.rooms.occupied + reportData.occupancy.rooms.available + reportData.occupancy.rooms.maintenance}
+                      {totalRoomsCount}
                     </text>
                     <text x="50" y="58" textAnchor="middle" className="rv-donut-label text-xs" fill="currentColor">
                       Rooms
@@ -375,11 +420,11 @@ const ReportsView = () => {
                     <div className="rv-room-type-bar flex-1 h-2.5 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
                       <div
                         className="rv-type-bar-fill h-full rounded-full bg-indigo-600 transition-all duration-500"
-                        style={{ width: `${(room.occupied / room.total) * 100}%` }}
+                        style={{ width: `${room.total ? (room.occupied / room.total) * 100 : 0}%` }}
                       ></div>
                     </div>
                     <span className="rv-room-type-percent text-sm font-semibold w-12 text-right">
-                      {Math.round((room.occupied / room.total) * 100)}%
+                      {room.total ? Math.round((room.occupied / room.total) * 100) : 0}%
                     </span>
                   </div>
                 ))}
@@ -548,12 +593,12 @@ const ReportsView = () => {
             <div className="rv-hk-progress mb-6 p-5 rounded-xl">
               <div className="rv-hk-progress-header flex items-center justify-between mb-3">
                 <span className="text-sm font-medium">Cleaning Progress</span>
-                <span className="text-sm font-semibold text-indigo-600">{Math.round((reportData.housekeeping.clean / 100) * 100)}% Complete</span>
+                <span className="text-sm font-semibold text-indigo-600">{hkCompletionPct}% Complete</span>
               </div>
               <div className="rv-hk-progress-bar h-3 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
                 <div
                   className="rv-hk-progress-fill h-full rounded-full bg-indigo-600 transition-all duration-500"
-                  style={{ width: `${(reportData.housekeeping.clean / 100) * 100}%` }}
+                  style={{ width: `${hkCompletionPct}%` }}
                 ></div>
               </div>
             </div>

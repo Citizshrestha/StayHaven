@@ -11,6 +11,7 @@ import { useSocket } from "../../../../core/context/SocketContext";
 import { useNotifications } from "../../../../core/context/useNotifications";
 import { useTheme } from "../../../../core/hooks/useTheme";
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
+import { DASHBOARD_ROLES, staffHomeRoute } from "../../../../core/routes/staffRoleRoutes";
 import MessagingPanel from "../../../../shared/components/MessagingPanel";
 import useNotificationSound from "../../../../core/hooks/useNotificationSound";
 import useSettingsAutoRefresh from "../../../../core/hooks/useSettingsAutoRefresh";
@@ -25,19 +26,14 @@ const KitchenDashboard = () => {
   // Use centralized theme context
   const { isDark: isDarkMode, toggleTheme: toggleDarkMode } = useTheme();
 
-  // Additional security check - only chief role can access Kitchen Dashboard
+  // Additional security check - only kitchen-authorized roles can access Kitchen Dashboard
   useEffect(() => {
-    if (staffUser && staffUser.role !== 'chief') {
-      // Redirect to appropriate dashboard based on role
-      if (staffUser.role === 'receptionist' || staffUser.role === 'manager') {
-        navigate('/reception-dashboard', { replace: true });
-      } else if (staffUser.role === 'waiter') {
-        navigate('/waiter-dashboard', { replace: true });
-      } else if (staffUser.role === 'hoteladmin') {
-        navigate('/hoteladmin-dashboard', { replace: true });
-      } else {
-        navigate('/staff/login', { replace: true });
-      }
+    if (!staffUser) return;
+    const roleName = String(
+      typeof staffUser.role === 'string' ? staffUser.role : staffUser.role?.name || staffUser.companyRole || ''
+    ).toLowerCase();
+    if (!DASHBOARD_ROLES.kitchen.includes(roleName)) {
+      navigate(staffHomeRoute(roleName) || '/staff/login', { replace: true });
     }
   }, [staffUser, navigate]);
 
@@ -47,9 +43,9 @@ const KitchenDashboard = () => {
   // of the primary socket-driven updates (in case an event is missed).
   useSettingsAutoRefresh("kitchenSettings", fetchOrders);
 
-  // Calculate active order count for header
+  // Calculate active order count for header (exclude delivered and cancelled)
   const activeOrderCount = useMemo(() => {
-    return orders.filter((o) => o.status !== "delivered").length;
+    return orders.filter((o) => o.status !== "delivered" && o.status !== "cancelled").length;
   }, [orders]);
 
   // Use centralized notification context (Socket + Context API)
@@ -156,7 +152,7 @@ const KitchenDashboard = () => {
       case "notifications":
         return (
           <NotificationPanel
-            notifications={notifications.slice(0, 5)}
+            notifications={notifications}
             onMarkRead={markRead}
             onMarkAllRead={markAllRead}
             onClose={() => setActiveView("dashboard")}
@@ -215,7 +211,6 @@ const KitchenDashboard = () => {
 
   const mainContentStyle = {
     flex: 1,
-    padding: "32px",
     overflowY: "auto",
     minHeight: 0,
     backgroundColor: isDarkMode ? "#0F172A" : "transparent",
@@ -251,13 +246,17 @@ const KitchenDashboard = () => {
             activeOrderCount={activeOrderCount}
             onRefresh={fetchOrders}
             isRefreshing={loading}
+            activeView={activeView}
+            onViewChange={handleViewChange}
+            notificationCount={unreadCount}
+            onMessagingToggle={() => setIsMessagingOpen(prev => !prev)}
           />
         </header>
 
         {/* Main Content */}
         <div
           style={mainContentStyle}
-          className="flex-1 overflow-y-auto p-4 lg:p-8"
+          className="flex-1 overflow-y-auto px-2.5 py-3 pb-24 sm:p-4 sm:pb-24 lg:p-8 lg:pb-8"
         >
           {renderMainContent()}
         </div>
