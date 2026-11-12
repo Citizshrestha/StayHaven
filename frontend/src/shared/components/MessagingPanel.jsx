@@ -197,16 +197,10 @@ const MessageBubble = ({ message, isSent, isChannel = false }) => {
 const CallModal = ({ call, onAnswer, onDecline, onEnd }) => {
     const [duration, setDuration] = useState(0);
     const [isMuted, setIsMuted] = useState(false);
-    const [isSpeaker, setIsSpeaker] = useState(false);
+    const [isSpeaker, setIsSpeaker] = useState(true);
     const timerRef = useRef(null);
 
     // Sound management based on call status.
-    // NOTE: We intentionally do NOT use a prevStatusRef guard here.
-    // React 18 StrictMode double-mounts components (mount → unmount → mount).
-    // A ref-based "skip if same status" check survives across the unmount/remount
-    // cycle, but the sounds are stopped by cleanup. Without the guard, the second
-    // mount restarts sounds correctly. The dependency array already prevents
-    // re-running when deps haven't changed.
     useEffect(() => {
         if (call.status === 'ringing') {
             if (call.direction === 'incoming') {
@@ -244,6 +238,19 @@ const CallModal = ({ call, onAnswer, onDecline, onEnd }) => {
 
     const isIncoming = call.direction === 'incoming';
 
+    const getStatusLabel = () => {
+        if (call.status === 'ringing') return isIncoming ? 'Incoming call...' : 'Calling...';
+        if (call.status === 'answered') {
+            if (call.connectionState === 'reconnecting') return 'Reconnecting audio...';
+            if (call.connectionState === 'connecting') return 'Connecting audio...';
+            return 'Connected';
+        }
+        if (call.status === 'declined') return 'Call Declined';
+        if (call.status === 'missed') return isIncoming ? 'Missed Call' : 'No Answer';
+        if (call.status === 'ended') return 'Call Ended';
+        return '';
+    };
+
     return (
         <div className="msg-call-overlay">
             <div className="msg-call-modal">
@@ -261,12 +268,24 @@ const CallModal = ({ call, onAnswer, onDecline, onEnd }) => {
                     </p>
                 )}
                 <p className="msg-call-label">
-                    {call.status === 'ringing' && isIncoming && 'Incoming call...'}
-                    {call.status === 'ringing' && !isIncoming && 'Calling...'}
-                    {call.status === 'answered' && 'Connected'}
-                    {call.status === 'declined' && 'Call Declined'}
-                    {call.status === 'ended' && 'Call Ended'}
+                    {getStatusLabel()}
                 </p>
+
+                {call.status === 'answered' && call.micWarning && (
+                    <p style={{
+                        fontSize: 11,
+                        color: '#fcd34d',
+                        background: 'rgba(245, 158, 11, 0.16)',
+                        border: '1px solid rgba(251, 191, 36, 0.3)',
+                        borderRadius: 8,
+                        padding: '4px 10px',
+                        margin: '6px auto 2px',
+                        maxWidth: 240,
+                        lineHeight: 1.35,
+                    }}>
+                        {call.micWarning}
+                    </p>
+                )}
 
                 {call.status === 'answered' && (
                     <div className="msg-call-timer">
@@ -287,7 +306,7 @@ const CallModal = ({ call, onAnswer, onDecline, onEnd }) => {
                     )}
 
                     {call.status === 'ringing' && !isIncoming && (
-                        <button className="msg-call-btn decline" onClick={onEnd} title="Cancel">
+                        <button className="msg-call-btn decline" onClick={() => onEnd(0)} title="Cancel Call">
                             <PhoneOff size={22} />
                         </button>
                     )}
@@ -296,8 +315,12 @@ const CallModal = ({ call, onAnswer, onDecline, onEnd }) => {
                         <>
                             <button
                                 className={`msg-call-btn mute ${isMuted ? 'active' : ''}`}
-                                onClick={() => { setIsMuted(!isMuted); webrtcManager.setMuted(!isMuted); }}
-                                title={isMuted ? 'Unmute' : 'Mute'}
+                                onClick={() => {
+                                    const nextMuted = !isMuted;
+                                    setIsMuted(nextMuted);
+                                    webrtcManager.setMuted(nextMuted);
+                                }}
+                                title={isMuted ? 'Unmute Microphone' : 'Mute Microphone'}
                             >
                                 {isMuted ? <MicOff size={20} /> : <Mic size={20} />}
                             </button>
@@ -306,8 +329,12 @@ const CallModal = ({ call, onAnswer, onDecline, onEnd }) => {
                             </button>
                             <button
                                 className={`msg-call-btn speaker ${isSpeaker ? 'active' : ''}`}
-                                onClick={() => { setIsSpeaker(!isSpeaker); webrtcManager.setSpeaker(!isSpeaker); }}
-                                title={isSpeaker ? 'Speaker Off' : 'Speaker On'}
+                                onClick={() => {
+                                    const nextSpeaker = !isSpeaker;
+                                    setIsSpeaker(nextSpeaker);
+                                    webrtcManager.setSpeaker(nextSpeaker);
+                                }}
+                                title={isSpeaker ? 'Mute Speaker' : 'Unmute Speaker'}
                             >
                                 {isSpeaker ? <Volume2 size={20} /> : <VolumeX size={20} />}
                             </button>
@@ -364,12 +391,34 @@ const MessagingPanel = ({
     const inputRef = useRef(null);
     const typingTimeoutRef = useRef(null);
     const webrtcStartedRef = useRef(null); // tracks callId for which WebRTC was started
+    const activeCallRef = useRef(null);
+    const activeChatRef = useRef(null);
+    const loadConversationsRef = useRef(null);
+    const cancelledCallPendingRef = useRef(false); // tracks cancel clicked before initiateCall REST returns
+    const pendingOfferRef = useRef(null); // buffers webrtc-offer if it arrives before callee answers
     const currentUserId = staffUser?._id;
-    const hotelId = activeProperty?._id;
+    const hotelId = useMemo(() => {
+        if (activeProperty?._id) return activeProperty._id;
+        if (typeof activeProperty === 'string' && activeProperty) return activeProperty;
+        const firstAssigned = staffUser?.assignedProperties?.[0];
+        if (firstAssigned?._id) return firstAssigned._id;
+        if (typeof firstAssigned === 'string' && firstAssigned) return firstAssigned;
+        try {
+            const raw = sessionStorage.getItem('activeProperty');
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                return parsed?._id || (typeof parsed === 'string' ? parsed : null);
+            }
+        } catch {
+            const raw = sessionStorage.getItem('activeProperty')?.replace(/"/g, '');
+            if (raw) return raw;
+        }
+        return null;
+    }, [activeProperty, staffUser]);
 
     // Load contacts
     const loadContacts = useCallback(async () => {
-        if (!hotelId) return;
+        if (!currentUserId && !hotelId) return;
         setIsLoadingContacts(true);
         try {
             const res = await messagingApi.getContacts(hotelId);
@@ -381,11 +430,11 @@ const MessagingPanel = ({
         } finally {
             setIsLoadingContacts(false);
         }
-    }, [hotelId]);
+    }, [currentUserId, hotelId]);
 
     // Load recent conversations
     const loadConversations = useCallback(async () => {
-        if (!hotelId) return;
+        if (!currentUserId && !hotelId) return;
         setIsLoadingConversations(true);
         try {
             const res = await messagingApi.getConversations(hotelId);
@@ -400,17 +449,22 @@ const MessagingPanel = ({
         } finally {
             setIsLoadingConversations(false);
         }
-    }, [hotelId]);
+    }, [currentUserId, hotelId]);
 
     // Load messages for current chat
     const loadMessages = useCallback(async () => {
-        if (!activeChat || !hotelId) return;
+        if (!activeChat || (!currentUserId && !hotelId)) return;
         setIsLoadingMessages(true);
         try {
             const params = { hotelId, limit: 50 };
             if (activeChat.type === 'direct' && activeChat.contact?._id) {
-                params.channel = 'direct';
-                params.recipientId = activeChat.contact._id;
+                if (activeChat.contact.guestChannel) {
+                    params.channel = activeChat.contact.guestChannel;
+                    params.guestUser = activeChat.contact._id;
+                } else {
+                    params.channel = 'direct';
+                    params.recipientId = activeChat.contact._id;
+                }
             } else if (activeChat.type === 'channel') {
                 params.channel = activeChat.channel;
             }
@@ -423,11 +477,11 @@ const MessagingPanel = ({
         } finally {
             setIsLoadingMessages(false);
         }
-    }, [activeChat, hotelId]);
+    }, [activeChat, currentUserId, hotelId]);
 
     // Mark messages read
     const markRead = useCallback(async () => {
-        if (!activeChat || !hotelId) return;
+        if (!activeChat || (!currentUserId && !hotelId)) return;
         try {
             if (activeChat.type === 'channel') {
                 await messagingApi.markMessagesRead({ channel: activeChat.channel, hotelId });
@@ -450,15 +504,15 @@ const MessagingPanel = ({
 
     // Load data on open
     useEffect(() => {
-        if (isOpen && hotelId) {
+        if (isOpen && (currentUserId || hotelId)) {
             loadConversations();
             loadContacts();
         }
-    }, [isOpen, hotelId, loadConversations, loadContacts]);
+    }, [isOpen, currentUserId, hotelId, loadConversations, loadContacts]);
 
-    // Keep searches scoped to the Contacts tab only.
+    // Clear search when switching to Channels tab
     useEffect(() => {
-        if (activeTab !== 'contacts') setSearchQuery('');
+        if (activeTab === 'channels') setSearchQuery('');
     }, [activeTab]);
 
     // Load messages when chat changes
@@ -502,6 +556,43 @@ const MessagingPanel = ({
         }
     }, [activeChat]);
 
+    // Keep refs in sync so socket listeners never miss events during chat/conversation state updates
+    useEffect(() => {
+        activeCallRef.current = activeCall;
+    }, [activeCall]);
+
+    useEffect(() => {
+        activeChatRef.current = activeChat;
+    }, [activeChat]);
+
+    useEffect(() => {
+        loadConversationsRef.current = loadConversations;
+    }, [loadConversations]);
+
+    // Clean up any active call / audio resources when component unmounts or page unloads
+    useEffect(() => {
+        const handleBeforeUnload = () => {
+            const call = activeCallRef.current;
+            if (call?.id && emit) {
+                emit('end-call', { callId: call.id, hotelId: call.hotelId || hotelId, duration: 0 });
+            }
+            webrtcManager.cleanup();
+            stopAllCallSounds();
+        };
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => {
+            window.removeEventListener('beforeunload', handleBeforeUnload);
+            webrtcManager.cleanup();
+            stopAllCallSounds();
+        };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // Helper callback for WebRTC connection status & fallback mic notices
+    const handleWebrtcStatusChange = useCallback((patch) => {
+        setActiveCall(prev => prev ? { ...prev, ...patch } : null);
+    }, []);
+
     // Socket event listeners
     useEffect(() => {
         if (!subscribe) return;
@@ -518,12 +609,13 @@ const MessagingPanel = ({
             setOnlineUserIds(new Set(users.map(u => String(u.userId || u._id)).filter(Boolean)));
         });
         const unsubNewMsg = subscribe('new-message', (msg) => {
-            if (activeChat) {
-                const isDirectMatch = activeChat.type === 'direct' && (
-                    (msg.sender?._id === activeChat.contact?._id) ||
-                    (msg.sender?._id === currentUserId && msg.recipient === activeChat.contact?._id)
+            const currentChat = activeChatRef.current;
+            if (currentChat) {
+                const isDirectMatch = currentChat.type === 'direct' && (
+                    (msg.sender?._id === currentChat.contact?._id) ||
+                    (msg.sender?._id === currentUserId && msg.recipient === currentChat.contact?._id)
                 );
-                const isChannelMatch = activeChat.type === 'channel' && msg.channel === activeChat.channel;
+                const isChannelMatch = currentChat.type === 'channel' && msg.channel === currentChat.channel;
 
                 if (isDirectMatch || isChannelMatch) {
                     setMessages(prev => {
@@ -534,10 +626,6 @@ const MessagingPanel = ({
                     if (msg.sender?._id !== currentUserId) {
                         messagingApi.markMessagesRead({ messageIds: [msg._id], hotelId }).catch(() => { });
                     }
-                    // The chat list's preview still needs this message even though
-                    // we're skipping the full loadConversations() refetch below —
-                    // otherwise the open conversation's row goes stale until you
-                    // leave and reopen the panel. Patch it in place instead.
                     setConversations(prev => prev.map(c => {
                         const matches = isChannelMatch
                             ? c.channel === msg.channel
@@ -562,7 +650,7 @@ const MessagingPanel = ({
                 setUnreadCount(prev => prev + 1);
             }
             // Refresh conversations list to show new message at top
-            loadConversations();
+            loadConversationsRef.current?.();
         });
 
         // Listen for read receipts so sent messages show blue double-tick
@@ -607,10 +695,28 @@ const MessagingPanel = ({
 
         const unsubIncomingCall = subscribe('incoming-call', (data) => {
             // Don't show incoming call if we're the one who initiated it
-            if (data.sender?._id === currentUserId) return;
+            if (!data || String(data.sender?._id) === String(currentUserId)) return;
+
+            const existingCall = activeCallRef.current;
+            // Edge Case: User is already in an active or ringing call with someone else
+            if (
+                existingCall &&
+                existingCall.status !== 'ended' &&
+                existingCall.status !== 'declined' &&
+                existingCall.status !== 'missed' &&
+                String(existingCall.id) !== String(data._id)
+            ) {
+                const callHotelId = data.hotelId || hotelId;
+                messagingApi.updateCallStatus(data._id, { callStatus: 'declined', hotelId: callHotelId }).catch(() => {});
+                if (emit) {
+                    emit('decline-call', { callId: data._id, hotelId: callHotelId });
+                }
+                return;
+            }
 
             setActiveCall({
                 id: data._id,
+                hotelId: data.hotelId || hotelId,
                 contact: {
                     _id: data.sender?._id,
                     fullname: data.sender?.fullname || 'Unknown',
@@ -623,44 +729,62 @@ const MessagingPanel = ({
         });
 
         const handleCallStatusChange = (data) => {
+            if (!data) return;
+            const incomingId = data._id || data.callId;
             setActiveCall(prev => {
                 if (!prev) return prev;
-                // Match by id if available, or accept if we have a pending call with no id
-                if (prev.id && prev.id !== data._id && data._id) return prev;
+                // Match by id if available, or accept if we have a pending call with no id yet
+                if (prev.id && incomingId && String(prev.id) !== String(incomingId)) return prev;
                 const newStatus = data.callStatus || data.status;
+                if (!newStatus) return prev;
 
                 if (newStatus === 'ended' || newStatus === 'declined' || newStatus === 'missed') {
                     webrtcManager.cleanup();
-                    setTimeout(() => setActiveCall(null), 2000);
+                    pendingOfferRef.current = null;
+                    setTimeout(() => {
+                        setActiveCall(curr => (curr && (!incomingId || String(curr.id) === String(incomingId)) ? null : curr));
+                    }, 1800);
                     return { ...prev, status: newStatus };
                 }
 
                 const extra = (newStatus === 'answered' && !prev.startTime)
-                    ? { startTime: Date.now() }
+                    ? { startTime: Date.now(), connectionState: prev.connectionState || 'connecting' }
                     : {};
-                return { ...prev, status: newStatus, id: data._id || prev.id, ...extra };
+                return { ...prev, status: newStatus, id: incomingId || prev.id, ...extra };
             });
         };
 
         const unsubCallStatus = subscribe('call-status-update', handleCallStatusChange);
-        // Also listen for socket relay events from socket.js (map callId → _id)
-        const unsubCallAnswered = subscribe('call-answered', (data) => handleCallStatusChange({ _id: data.callId || data._id, callStatus: 'answered' }));
-        const unsubCallDeclined = subscribe('call-declined', (data) => handleCallStatusChange({ _id: data.callId || data._id, callStatus: 'declined' }));
-        const unsubCallEnded = subscribe('call-ended', (data) => handleCallStatusChange({ _id: data.callId || data._id, callStatus: 'ended' }));
+        const unsubCallAnswered = subscribe('call-answered', (data) => handleCallStatusChange({ _id: data?.callId || data?._id, callStatus: 'answered' }));
+        const unsubCallDeclined = subscribe('call-declined', (data) => handleCallStatusChange({ _id: data?.callId || data?._id, callStatus: 'declined' }));
+        const unsubCallEnded = subscribe('call-ended', (data) => handleCallStatusChange({ _id: data?.callId || data?._id, callStatus: 'ended' }));
 
         // ── WebRTC signaling listeners ─────────────────────
         const unsubWebrtcOffer = subscribe('webrtc-offer', async (data) => {
-            console.log('📞 Received WebRTC offer from', data.fromUserId);
+            if (!data?.callId || !data?.offer) return;
+            const currentCall = activeCallRef.current;
+            const effectiveHotelId = currentCall?.hotelId || hotelId;
+
+            // If offer arrives slightly before callee's state is 'answered', buffer it and apply immediately once answered
+            if (currentCall && String(currentCall.id) === String(data.callId) && currentCall.status === 'ringing') {
+                pendingOfferRef.current = data;
+                return;
+            }
+
             try {
-                webrtcManager.init({ emit, hotelId, userId: currentUserId });
-                await webrtcManager.handleOffer(data);
+                webrtcManager.init({
+                    emit,
+                    hotelId: effectiveHotelId,
+                    userId: currentUserId,
+                    onStatusChange: handleWebrtcStatusChange,
+                });
+                await webrtcManager.handleOffer({ ...data, hotelId: effectiveHotelId });
             } catch (e) {
                 console.error('WebRTC offer handling failed:', e);
             }
         });
 
         const unsubWebrtcAnswer = subscribe('webrtc-answer', async (data) => {
-            console.log('📞 Received WebRTC answer');
             try {
                 await webrtcManager.handleAnswer(data);
             } catch (e) {
@@ -693,11 +817,9 @@ const MessagingPanel = ({
             unsubWebrtcAnswer();
             unsubWebrtcIce();
         };
-    }, [subscribe, emit, activeChat, currentUserId, hotelId, loadConversations]);
+    }, [subscribe, emit, currentUserId, hotelId, handleWebrtcStatusChange]);
 
     // ── WebRTC: start call when outgoing call transitions to "answered" ──
-    // Uses a ref guard so React 18 StrictMode double-mount cannot send
-    // duplicate offers (which would corrupt the peer connection + mute).
     useEffect(() => {
         if (
             activeCall?.status === 'answered' &&
@@ -705,22 +827,22 @@ const MessagingPanel = ({
             activeCall?.id &&
             activeCall?.contact?._id
         ) {
-            // Skip if we already started WebRTC for this exact call
             if (webrtcStartedRef.current === activeCall.id) return;
             webrtcStartedRef.current = activeCall.id;
 
-            webrtcManager.init({ emit, hotelId, userId: currentUserId });
+            const effectiveHotelId = activeCall.hotelId || hotelId;
+            webrtcManager.init({
+                emit,
+                hotelId: effectiveHotelId,
+                userId: currentUserId,
+                onStatusChange: handleWebrtcStatusChange,
+            });
             webrtcManager.startCall({
                 callId: activeCall.id,
                 peerId: activeCall.contact._id,
+                hotelId: effectiveHotelId,
             }).catch(e => console.error('WebRTC start failed:', e));
         }
-
-        return () => {
-            // Cleanup: if the effect re-runs (status change or unmount),
-            // allow a fresh startCall for a DIFFERENT call.
-            // We do NOT reset for the same id — the guard prevents duplicates.
-        };
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeCall?.status, activeCall?.direction, activeCall?.id]);
 
@@ -728,6 +850,7 @@ const MessagingPanel = ({
     useEffect(() => {
         if (!activeCall) {
             webrtcStartedRef.current = null;
+            pendingOfferRef.current = null;
         }
     }, [activeCall]);
 
@@ -739,13 +862,14 @@ const MessagingPanel = ({
             setActiveCall(prev => {
                 if (!prev || prev.status !== 'ringing') return prev;
                 webrtcManager.cleanup();
-                // If outgoing call, end it; if incoming, mark as missed
+                const callHotelId = prev.hotelId || hotelId;
                 if (prev.id) {
                     const newStatus = prev.direction === 'outgoing' ? 'ended' : 'missed';
-                    messagingApi.updateCallStatus(prev.id, { callStatus: newStatus, hotelId }).catch(() => {});
+                    messagingApi.updateCallStatus(prev.id, { callStatus: newStatus, hotelId: callHotelId }).catch(() => {});
                     if (emit) {
                         emit(newStatus === 'ended' ? 'end-call' : 'decline-call', {
-                            callId: prev.id, hotelId,
+                            callId: prev.id,
+                            hotelId: callHotelId,
                         });
                     }
                     setTimeout(() => setActiveCall(null), 1500);
@@ -787,8 +911,14 @@ const MessagingPanel = ({
             };
 
             if (activeChat.type === 'direct') {
-                params.channel = 'direct';
-                params.recipientId = activeChat.contact?._id;
+                if (activeChat.contact?.guestChannel) {
+                    params.channel = activeChat.contact.guestChannel;
+                    params.guestUser = activeChat.contact._id;
+                    params.recipientId = activeChat.contact._id;
+                } else {
+                    params.channel = 'direct';
+                    params.recipientId = activeChat.contact?._id;
+                }
             } else {
                 params.channel = activeChat.channel;
                 // Guest-facing channels (reception / room-service) are per-guest
@@ -850,7 +980,22 @@ const MessagingPanel = ({
     // Initiate call
     const handleCall = async (contact) => {
         if (!contact?._id || !hotelId) return;
+        // Prevent self-call or starting a second call while already in a call
+        if (String(contact._id) === String(currentUserId)) return;
+        if (activeCallRef.current) return;
+
         unlockAudio(); // Unlock AudioContext on user gesture so sounds work later
+        cancelledCallPendingRef.current = false;
+
+        // Pre-warm microphone on the user's click gesture so permission prompt
+        // happens immediately and WebRTC offer is instant when callee answers
+        webrtcManager.init({
+            emit,
+            hotelId,
+            userId: currentUserId,
+            onStatusChange: handleWebrtcStatusChange,
+        });
+        webrtcManager.getLocalStream().catch(() => {});
 
         // Ensure contact has role info for display
         const callContact = {
@@ -862,6 +1007,7 @@ const MessagingPanel = ({
 
         setActiveCall({
             id: null,
+            hotelId,
             contact: callContact,
             status: 'ringing',
             direction: 'outgoing',
@@ -873,11 +1019,34 @@ const MessagingPanel = ({
                 channel: 'direct',
                 hotelId,
             });
-            if (res?.success) {
-                setActiveCall(prev => prev ? { ...prev, id: res.data._id } : null);
+            if (res?.success && res.data?._id) {
+                const createdId = res.data._id;
+                const createdHotelId = res.data.hotel ? String(res.data.hotel) : hotelId;
+
+                // Edge Case: Caller clicked Cancel BEFORE the initiateCall HTTP response returned!
+                if (cancelledCallPendingRef.current) {
+                    cancelledCallPendingRef.current = false;
+                    webrtcManager.cleanup();
+                    messagingApi.updateCallStatus(createdId, {
+                        callStatus: 'ended',
+                        callDuration: 0,
+                        hotelId: createdHotelId,
+                    }).catch(() => {});
+                    if (emit) {
+                        emit('end-call', { callId: createdId, hotelId: createdHotelId, duration: 0 });
+                    }
+                    setActiveCall(null);
+                    return;
+                }
+
+                setActiveCall(prev => prev ? { ...prev, id: createdId, hotelId: createdHotelId } : null);
+            } else {
+                webrtcManager.cleanup();
+                setActiveCall(null);
             }
         } catch (err) {
             console.error('Failed to initiate call:', err);
+            webrtcManager.cleanup();
             setActiveCall(null);
         }
     };
@@ -885,17 +1054,44 @@ const MessagingPanel = ({
     // Answer call + start WebRTC
     const handleAnswerCall = async () => {
         if (!activeCall?.id) return;
+        const callId = activeCall.id;
+        const callHotelId = activeCall.hotelId || hotelId;
         unlockAudio(); // Unlock AudioContext on user gesture so sounds work later
-        try {
-            // Emit socket event immediately for fast UI update on caller side
-            emit('answer-call', { callId: activeCall.id, hotelId });
-            // Update local state
-            setActiveCall(prev => prev ? { ...prev, status: 'answered', startTime: Date.now() } : null);
-            // Persist to backend (also triggers call-status-update to both users)
-            await messagingApi.updateCallStatus(activeCall.id, { callStatus: 'answered', hotelId });
 
-            // WebRTC: callee side — offer will arrive via 'webrtc-offer' listener
-            // (manager is initialized in the offer listener)
+        try {
+            // Pre-initialize WebRTC and pre-acquire local stream on user click gesture
+            webrtcManager.init({
+                emit,
+                hotelId: callHotelId,
+                userId: currentUserId,
+                onStatusChange: handleWebrtcStatusChange,
+            });
+            await webrtcManager.getLocalStream();
+
+            // Update local state first so incoming webrtc-offer knows call is answered
+            setActiveCall(prev => prev ? {
+                ...prev,
+                status: 'answered',
+                startTime: Date.now(),
+                connectionState: 'connecting',
+                usingFallbackMic: webrtcManager.usingFallbackMic,
+                micWarning: webrtcManager.micWarning,
+            } : null);
+
+            // Emit socket event immediately so caller starts WebRTC offer right away
+            if (emit) {
+                emit('answer-call', { callId, hotelId: callHotelId });
+            }
+
+            // If webrtc-offer already arrived before Answer finished, process it now
+            if (pendingOfferRef.current && String(pendingOfferRef.current.callId) === String(callId)) {
+                const buffered = pendingOfferRef.current;
+                pendingOfferRef.current = null;
+                await webrtcManager.handleOffer({ ...buffered, hotelId: callHotelId });
+            }
+
+            // Persist to backend (also triggers call-status-update to both users)
+            await messagingApi.updateCallStatus(callId, { callStatus: 'answered', hotelId: callHotelId });
         } catch (err) {
             console.error('Failed to answer call:', err);
         }
@@ -904,19 +1100,24 @@ const MessagingPanel = ({
     // Decline call
     const handleDeclineCall = async () => {
         if (!activeCall) return;
+        const callId = activeCall.id;
+        const callHotelId = activeCall.hotelId || hotelId;
 
         webrtcManager.cleanup();
+        pendingOfferRef.current = null;
 
-        // If no id yet (REST hasn't returned), just clear locally
-        if (!activeCall.id) {
+        if (!callId) {
+            cancelledCallPendingRef.current = true;
             setActiveCall(null);
             return;
         }
 
         try {
             setActiveCall(prev => prev ? { ...prev, status: 'declined' } : null);
-            await messagingApi.updateCallStatus(activeCall.id, { callStatus: 'declined', hotelId });
-            emit('decline-call', { callId: activeCall.id, hotelId });
+            if (emit) {
+                emit('decline-call', { callId, hotelId: callHotelId });
+            }
+            await messagingApi.updateCallStatus(callId, { callStatus: 'declined', hotelId: callHotelId });
             setTimeout(() => setActiveCall(null), 1500);
         } catch (err) {
             console.error('Failed to decline call:', err);
@@ -927,23 +1128,30 @@ const MessagingPanel = ({
     // End call (also handles cancel before REST response)
     const handleEndCall = async (duration) => {
         if (!activeCall) return;
+        const callId = activeCall.id;
+        const callHotelId = activeCall.hotelId || hotelId;
 
         webrtcManager.cleanup();
+        pendingOfferRef.current = null;
 
-        // If no id yet (REST hasn't returned), just clear locally
-        if (!activeCall.id) {
+        // If no id yet (REST hasn't returned), flag cancellation so handleCall cleans it up on arrival
+        if (!callId) {
+            cancelledCallPendingRef.current = true;
             setActiveCall(null);
             return;
         }
 
         try {
-            await messagingApi.updateCallStatus(activeCall.id, {
-                callStatus: 'ended',
-                callDuration: duration || 0,
-                hotelId,
-            });
-            emit('end-call', { callId: activeCall.id, hotelId, duration: duration || 0 });
+            const safeDuration = Number.isFinite(duration) && duration >= 0 ? Math.round(duration) : 0;
             setActiveCall(prev => prev ? { ...prev, status: 'ended' } : null);
+            if (emit) {
+                emit('end-call', { callId, hotelId: callHotelId, duration: safeDuration });
+            }
+            await messagingApi.updateCallStatus(callId, {
+                callStatus: 'ended',
+                callDuration: safeDuration,
+                hotelId: callHotelId,
+            });
             setTimeout(() => setActiveCall(null), 1500);
         } catch (err) {
             console.error('Failed to end call:', err);
@@ -1050,25 +1258,50 @@ const MessagingPanel = ({
         return () => document.removeEventListener('click', handleClickOutside);
     }, [activeConvMenu]);
 
-    // Get all contacts flattened (Users only: Cook, Waiter, Receptionist)
-    const allContacts = useMemo(() => {
-        const all = [
-            ...contacts.receptionists,
-            ...contacts.waiters,
-            ...contacts.chefs,
-        ];
+    const formatRoleLabel = useCallback((role) => {
+        const r = (role || '').toLowerCase();
+        if (r === 'chief' || r === 'kitchen' || r === 'chef') return 'Kitchen Staff';
+        if (r === 'waiter') return 'Waiter';
+        if (r === 'receptionist') return 'Receptionist';
+        if (r === 'manager') return 'Manager';
+        if (r === 'owner' || r === 'admin' || r === 'hoteladmin') return 'Hotel Admin';
+        if (r === 'guest') return 'Guest';
+        if (!r || r === 'other' || r === 'staff') return 'Staff';
+        return r.charAt(0).toUpperCase() + r.slice(1);
+    }, []);
 
-        if (!searchQuery) return all;
+    // All unique staff contacts across every role group
+    const allContactsBase = useMemo(() => {
+        const raw = [
+            ...(contacts.receptionists || []),
+            ...(contacts.waiters || []),
+            ...(contacts.chefs || []),
+            ...(contacts.managers || []),
+            ...(contacts.other || []),
+        ];
+        const seen = new Set();
+        return raw.filter(c => {
+            const id = String(c?._id || '');
+            if (!id || seen.has(id)) return false;
+            seen.add(id);
+            return true;
+        });
+    }, [contacts]);
+
+    // Filtered contacts for the Contacts tab
+    const allContacts = useMemo(() => {
+        if (!searchQuery) return allContactsBase;
         const q = searchQuery.toLowerCase();
 
-        return all.filter(c =>
+        return allContactsBase.filter(c =>
             c.fullname?.toLowerCase().includes(q) ||
             c.companyRole?.toLowerCase().includes(q) ||
+            formatRoleLabel(c.companyRole).toLowerCase().includes(q) ||
             c.email?.toLowerCase().includes(q)
         );
-    }, [contacts, searchQuery]);
+    }, [allContactsBase, searchQuery, formatRoleLabel]);
 
-    // Channel definitions
+    // Channel definitions (shown only in the Channels tab)
     const channels = useMemo(() => [
         { id: 'reception',    label: 'Guest · Front Desk', icon: '🛎️',  desc: 'Guest messages to the front desk' },
         { id: 'room-service', label: 'Guest · Room Service', icon: '🍽️', desc: 'Guest dining & room-service requests' },
@@ -1078,46 +1311,46 @@ const MessagingPanel = ({
         { id: 'all',          label: 'Broadcast',  icon: '📢',  desc: 'Message all hotel staff' },
     ], []);
 
-    // Filter conversations by search and merge static channels
+    // Specific users list for the Chats tab (direct user conversations + all specific staff users)
     const filteredConversations = useMemo(() => {
-        // staffUser.role is the canonical field (from StaffAuthContext)
-        const userRole = staffUser?.role || staffUser?.companyRole || '';
-        const relevantStaticChannels = [];
-        if (userRole === 'waiter') relevantStaticChannels.push('room-service', 'waiter', 'all');
-        else if (userRole === 'chief' || userRole === 'kitchen') relevantStaticChannels.push('room-service', 'chef', 'waiter', 'all');
-        else if (userRole === 'receptionist') relevantStaticChannels.push('reception', 'room-service', 'waiter', 'chef', 'receptionist', 'all');
-        else if (userRole === 'manager' || userRole === 'owner' || userRole === 'admin') relevantStaticChannels.push('reception', 'room-service', 'waiter', 'chef', 'receptionist', 'all');
-        else relevantStaticChannels.push('all');
+        // Keep only specific user conversations (never generic role channels)
+        const directConvs = conversations.filter(
+            c => !c.isChannel && (!c.channel || c.channel === 'direct') && c.partner?._id
+        );
 
-        const staticConvs = relevantStaticChannels.map(chId => {
-            const chDef = channels.find(c => c.id === chId) || { id: chId, label: chId, icon: '💬', desc: '' };
-            return {
-                isChannel: true,
-                channel: chId,
-                partner: {
-                    _id: chId,
-                    fullname: chDef.label,
-                    companyRole: 'channel',
-                    icon: chDef.icon
-                },
-                lastMessage: null,
-                unreadCount: 0
-            };
-        });
+        const merged = [...directConvs];
+        const seenPartnerIds = new Set(merged.map(c => String(c.partner?._id)));
 
-        // Merge static channels into conversations if they don't exist
-        const merged = [...conversations];
-        staticConvs.forEach(sc => {
-            if (!merged.some(c => (c.isChannel || c.channel) && (c.channel === sc.channel || c.partner?._id === sc.partner._id))) {
-                merged.push(sc);
+        // Include every specific staff user so clicking any user opens their private message
+        allContactsBase.forEach(contact => {
+            const cid = String(contact._id);
+            if (!seenPartnerIds.has(cid)) {
+                seenPartnerIds.add(cid);
+                merged.push({
+                    isChannel: false,
+                    channel: 'direct',
+                    partner: {
+                        _id: contact._id,
+                        fullname: contact.fullname,
+                        email: contact.email,
+                        companyRole: contact.companyRole || contact.role || 'staff',
+                        profilePicture: contact.profilePicture,
+                    },
+                    lastMessage: null,
+                    unreadCount: 0,
+                });
             }
         });
 
-        // Sort: active conversations first (by date), then inactive static channels
+        // Sort: active conversations first (by latest message time), then online users, then alphabetical
         merged.sort((a, b) => {
             const timeA = a.lastMessage?.createdAt ? new Date(a.lastMessage.createdAt).getTime() : 0;
             const timeB = b.lastMessage?.createdAt ? new Date(b.lastMessage.createdAt).getTime() : 0;
-            return timeB - timeA;
+            if (timeA !== timeB) return timeB - timeA;
+            const onlineA = onlineUserIds.has(String(a.partner?._id)) ? 1 : 0;
+            const onlineB = onlineUserIds.has(String(b.partner?._id)) ? 1 : 0;
+            if (onlineA !== onlineB) return onlineB - onlineA;
+            return (a.partner?.fullname || '').localeCompare(b.partner?.fullname || '');
         });
 
         if (!searchQuery) return merged;
@@ -1125,9 +1358,10 @@ const MessagingPanel = ({
         return merged.filter(c =>
             c.partner?.fullname?.toLowerCase().includes(q) ||
             c.partner?.companyRole?.toLowerCase().includes(q) ||
-            (c.isChannel && c.channel?.toLowerCase().includes(q))
+            formatRoleLabel(c.partner?.companyRole).toLowerCase().includes(q) ||
+            c.partner?.email?.toLowerCase().includes(q)
         );
-    }, [conversations, searchQuery, staffUser, channels]);
+    }, [conversations, allContactsBase, onlineUserIds, searchQuery, formatRoleLabel]);
 
     // Check if a specific user is typing
     const isPartnerTyping = useCallback((partnerId) => {
@@ -1142,9 +1376,9 @@ const MessagingPanel = ({
         }
     };
 
-    // ─── Render: Recent Chats List ───
+    // ─── Render: Recent Chats List (Specific Users -> Private Message) ───
     const renderChatsList = () => {
-        if (isLoadingConversations) {
+        if (isLoadingConversations && isLoadingContacts && filteredConversations.length === 0) {
             return (
                 <div className="msg-loading">
                     <Loader2 size={24} />
@@ -1158,8 +1392,8 @@ const MessagingPanel = ({
                     <div className="msg-empty-icon">
                         <MessageCircle size={28} />
                     </div>
-                    <h4>{searchQuery ? 'No matches' : 'No conversations yet'}</h4>
-                    <p>{searchQuery ? 'Try a different search term.' : 'Start a chat from the Contacts tab!'}</p>
+                    <h4>{searchQuery ? 'No matching users' : 'No staff members found'}</h4>
+                    <p>{searchQuery ? 'Try a different name or role.' : 'Other hotel staff will appear here for private messaging.'}</p>
                 </div>
             );
         }
@@ -1168,48 +1402,91 @@ const MessagingPanel = ({
             <div className="msg-list">
                 {filteredConversations.map(conv => {
                     const isSentByMe = conv.lastMessage?.senderId?.toString() === currentUserId;
+                    const hasMessage = Boolean(conv.lastMessage);
                     const msgPreview = conv.lastMessage?.messageType === 'call_request'
                         ? '📞 Call'
                         : conv.lastMessage?.content || '';
-                    const isChannel = conv.isChannel || conv.channel;
                     const partnerId = conv.partner?._id;
                     const isMuted = mutedConversations.has(partnerId);
+                    const isOnline = onlineUserIds.has(String(partnerId));
+                    const roleLabel = formatRoleLabel(conv.partner?.companyRole);
+                    const roomTag = conv.partner?.roomNumber ? ` · Room ${conv.partner.roomNumber}` : '';
 
                     return (
-                        <div key={partnerId || conv.channel} className="msg-conv-item-wrapper">
+                        <div key={partnerId} className="msg-conv-item-wrapper">
                             <button
-                                className={`msg-contact-item ${activeChat?.contact?._id === partnerId && !isChannel ? 'active' : ''} ${activeChat?.channel === conv.channel && isChannel ? 'active' : ''}`}
-                                onClick={() => isChannel ? openChannelChat(conv.channel) : openDirectChat(conv.partner)}
+                                className={`msg-contact-item ${activeChat?.contact?._id === partnerId ? 'active' : ''}`}
+                                onClick={() => openDirectChat(conv.partner)}
                             >
-                                {isChannel ? (
-                                    <div className="msg-contact-avatar" style={{ width: 42, height: 42, background: '#6366f1', fontSize: 20 }}>
-                                        {channels.find(c => c.id === conv.channel)?.icon || conv.partner?.icon || '💬'}
-                                    </div>
-                                ) : (
+                                <div style={{ position: 'relative', flexShrink: 0 }}>
                                     <ContactAvatar contact={conv.partner} />
-                                )}
+                                    {isOnline && (
+                                        <span
+                                            style={{
+                                                position: 'absolute',
+                                                bottom: 1,
+                                                right: 1,
+                                                width: 10,
+                                                height: 10,
+                                                borderRadius: '50%',
+                                                background: '#22c55e',
+                                                border: '2px solid #fff',
+                                            }}
+                                            title="Online"
+                                        />
+                                    )}
+                                </div>
                                 <div className="msg-contact-info">
                                     <span className="msg-contact-name">
                                         {isMuted && <BellOff size={12} style={{ marginRight: 4, opacity: 0.5, verticalAlign: 'middle' }} />}
                                         {conv.partner?.fullname || 'Unknown'}
+                                        <span
+                                            style={{
+                                                marginLeft: 6,
+                                                fontSize: 10,
+                                                fontWeight: 600,
+                                                padding: '1px 6px',
+                                                borderRadius: 999,
+                                                background: 'rgba(99, 102, 241, 0.12)',
+                                                color: '#6366f1',
+                                                verticalAlign: 'middle',
+                                            }}
+                                        >
+                                            {roleLabel}{roomTag}
+                                        </span>
                                     </span>
                                     <span className={`msg-conv-preview ${conv.unreadCount > 0 ? 'unread' : ''}`}>
-                                        {!isChannel && isSentByMe && (
-                                            conv.lastMessage?.isRead
-                                                ? <CheckCheck size={13} style={{ color: '#3b82f6', marginRight: 3, verticalAlign: 'middle', display: 'inline' }} />
-                                                : <Check size={13} style={{ opacity: 0.4, marginRight: 3, verticalAlign: 'middle', display: 'inline' }} />
+                                        {hasMessage ? (
+                                            <>
+                                                {isSentByMe && (
+                                                    conv.lastMessage?.isRead
+                                                        ? <CheckCheck size={13} style={{ color: '#3b82f6', marginRight: 3, verticalAlign: 'middle', display: 'inline' }} />
+                                                        : <Check size={13} style={{ opacity: 0.4, marginRight: 3, verticalAlign: 'middle', display: 'inline' }} />
+                                                )}
+                                                {isSentByMe ? 'You: ' : ''}{msgPreview.length > 30 ? msgPreview.slice(0, 30) + '...' : msgPreview}
+                                            </>
+                                        ) : (
+                                            <span style={{ opacity: 0.65 }}>Tap to open private message</span>
                                         )}
-                                        {!isChannel && isSentByMe ? 'You: ' : ''}{msgPreview.length > 30 ? msgPreview.slice(0, 30) + '...' : msgPreview}
                                     </span>
                                 </div>
                                 <div className="msg-contact-meta">
-                                    <span className="msg-contact-time">{formatTime(conv.lastMessage?.createdAt)}</span>
+                                    {hasMessage ? (
+                                        <span className="msg-contact-time">{formatTime(conv.lastMessage?.createdAt)}</span>
+                                    ) : (
+                                        <Phone
+                                            size={14}
+                                            style={{ color: '#6366f1', cursor: 'pointer', opacity: 0.8 }}
+                                            onClick={(e) => { e.stopPropagation(); handleCall(conv.partner); }}
+                                            title={`Call ${conv.partner?.fullname || 'user'}`}
+                                        />
+                                    )}
                                     {conv.unreadCount > 0 && (
                                         <span className="msg-contact-unread">{conv.unreadCount > 99 ? '99+' : conv.unreadCount}</span>
                                     )}
                                 </div>
                             </button>
-                            {!isChannel && (
+                            {hasMessage && (
                                 <div className="msg-conv-menu-wrapper">
                                     <button
                                         className="msg-conv-menu-btn"
@@ -1285,9 +1562,11 @@ const MessagingPanel = ({
         }
 
         const groups = [
-            { label: 'Receptionists', items: contacts.receptionists },
-            { label: 'Waiters', items: contacts.waiters },
-            { label: 'Kitchen Staff', items: contacts.chefs },
+            { label: 'Receptionists', items: contacts.receptionists || [] },
+            { label: 'Waiters', items: contacts.waiters || [] },
+            { label: 'Kitchen Staff', items: contacts.chefs || [] },
+            { label: 'Management', items: contacts.managers || [] },
+            { label: 'Other Staff', items: contacts.other || [] },
         ].filter(g => g.items.length > 0);
 
         if (searchQuery) {
@@ -1302,7 +1581,7 @@ const MessagingPanel = ({
                             <ContactAvatar contact={contact} />
                             <div className="msg-contact-info">
                                 <span className="msg-contact-name">{contact.fullname}</span>
-                                <span className="msg-contact-role">{contact.companyRole || 'Staff'}</span>
+                                <span className="msg-contact-role">{formatRoleLabel(contact.companyRole)}</span>
                             </div>
                         </button>
                     ))}
@@ -1325,7 +1604,7 @@ const MessagingPanel = ({
                                 <div className="msg-contact-info">
                                     <span className="msg-contact-name">{contact.fullname}</span>
                                     <span className="msg-contact-role">
-                                        {contact.email || contact.companyRole || 'Staff'}
+                                        {contact.email || formatRoleLabel(contact.companyRole)}
                                     </span>
                                 </div>
                                 <div className="msg-contact-meta">
@@ -1567,11 +1846,9 @@ const MessagingPanel = ({
                         <div className="msg-header">
                             <div className="msg-header-left">
                                 <h3>Messages</h3>
-                                {isConnected && (
-                                    <span className="msg-online-count">
-                                        • {allContacts.length} contacts
-                                    </span>
-                                )}
+                                <span className="msg-online-count">
+                                    • {allContactsBase.length} {allContactsBase.length === 1 ? 'user' : 'users'}
+                                </span>
                             </div>
                             <div className="msg-header-actions">
                                 <button className="msg-header-btn" onClick={onToggle} title="Close">
@@ -1608,14 +1885,14 @@ const MessagingPanel = ({
                             </button>
                         </div>
 
-                        {/* Search (Users only) */}
-                        {activeTab === 'contacts' && (
+                        {/* Search (Chats & Contacts) */}
+                        {activeTab !== 'channels' && (
                             <div className="msg-search">
                                 <div className="msg-search-input-wrapper">
                                     <Search size={15} className="msg-search-icon" />
                                     <input
                                         className="msg-search-input"
-                                        placeholder="Search Users..."
+                                        placeholder="Search users by name or role..."
                                         value={searchQuery}
                                         onChange={(e) => setSearchQuery(e.target.value)}
                                     />

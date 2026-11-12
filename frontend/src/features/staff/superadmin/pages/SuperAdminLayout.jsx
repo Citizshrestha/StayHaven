@@ -34,6 +34,7 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
   const [darkMode, setDarkMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [headerSearch, setHeaderSearch] = useState('');
   const notifRef = useRef(null);
   const sidebarRef = useRef(null);
   const menuButtonRef = useRef(null);
@@ -281,8 +282,17 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
                 <span className="sa-search-icon material-symbols-outlined">search</span>
                 <input
                   className="sa-search-input"
-                  placeholder="Search..."
+                  placeholder="Search hotels or users..."
                   type="search"
+                  value={headerSearch}
+                  onChange={(e) => setHeaderSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      const q = headerSearch.trim();
+                      const targetPath = location.pathname === '/usermanagement' ? '/usermanagement' : '/hotelmanagement';
+                      navigate(q ? `${targetPath}?search=${encodeURIComponent(q)}` : targetPath);
+                    }
+                  }}
                 />
               </div>
 

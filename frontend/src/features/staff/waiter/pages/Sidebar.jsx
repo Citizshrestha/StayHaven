@@ -113,16 +113,18 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
 
   const badgeStyle = {
     marginLeft: "auto",
-    width: "20px",
+    minWidth: "20px",
     height: "20px",
-    backgroundColor: "#3B82F6",
-    color: "white",
-    borderRadius: "50%",
+    padding: "0 6px",
+    backgroundColor: "#10B981",
+    color: "#FFFFFF",
+    borderRadius: "9999px",
     fontSize: "11px",
     fontWeight: "700",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+    fontVariantNumeric: "tabular-nums",
   };
 
   return (
@@ -231,7 +233,7 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
             <Phone size={20} />
             <span style={{ fontSize: "14px" }}>Guest Calls</span>
             {waiterCallCount > 0 && (
-              <span style={{ ...badgeStyle, backgroundColor: "#EF4444" }}>{waiterCallCount > 99 ? '99+' : waiterCallCount}</span>
+              <span style={badgeStyle}>{waiterCallCount > 99 ? '99+' : waiterCallCount}</span>
             )}
           </button>
         )}

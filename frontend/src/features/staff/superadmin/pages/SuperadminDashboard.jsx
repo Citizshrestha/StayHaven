@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import SuperAdminLayout from './SuperAdminLayout';
 import './SuperadminDashboard.css';
 import {
@@ -21,6 +22,7 @@ const formatDate = (dateString) => {
 };
 
 const SuperadminDashboard = () => {
+  const navigate = useNavigate();
   const [timeFilter, setTimeFilter] = useState('7d');
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState([]);
@@ -300,14 +302,35 @@ const SuperadminDashboard = () => {
                 {loading ? (
                   <div className="sad-skeleton-line" style={{ width: '100%', height: '40px' }} />
                 ) : (
-                  pendingActions.map((action, i) => (
-                    <div key={i} className={`sad-pending-item ${action.severity}`}>
-                      <span className="material-symbols-outlined">
-                        {action.type === 'hotel' ? 'corporate_fare' : action.type === 'review' ? 'reviews' : 'account_balance_wallet'}
-                      </span>
-                      <p>{action.text}</p>
-                    </div>
-                  ))
+                  pendingActions.map((action, i) => {
+                    const targetRoute =
+                      action.type === 'hotel'
+                        ? '/hotelmanagement'
+                        : action.type === 'review'
+                        ? '/reviews'
+                        : '/finance';
+                    return (
+                      <div
+                        key={i}
+                        className={`sad-pending-item ${action.severity}`}
+                        onClick={() => navigate(targetRoute)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            navigate(targetRoute);
+                          }
+                        }}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        <span className="material-symbols-outlined">
+                          {action.type === 'hotel' ? 'corporate_fare' : action.type === 'review' ? 'reviews' : 'account_balance_wallet'}
+                        </span>
+                        <p>{action.text}</p>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -325,7 +348,9 @@ const SuperadminDashboard = () => {
                 <h3 className="sad-card-title">Recent Bookings</h3>
                 <p className="sad-card-subtitle">Latest guest reservation actions</p>
               </div>
-              <button className="sad-text-link">View All Bookings</button>
+              <button type="button" className="sad-text-link" onClick={() => navigate('/finance')}>
+                View All Bookings
+              </button>
             </div>
 
             <div className="sad-table-wrapper">
@@ -360,7 +385,7 @@ const SuperadminDashboard = () => {
                       <tr key={i}>
                         <td>
                           <div className="sad-guest-cell">
-                            <div className="sad-avatar-circle">{b.guest[0]}</div>
+                            <div className="sad-avatar-circle">{b.guest?.[0] || 'G'}</div>
                             <div>
                               <p className="sad-guest-name">{b.guest}</p>
                               <p className="sad-guest-email">{b.email}</p>

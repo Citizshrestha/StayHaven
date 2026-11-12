@@ -46,6 +46,7 @@ import {
 } from '../components/ui';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import useTableControls from '../hooks/useTableControls';
+import useHotelId from '../hooks/useHotelId';
 import { exportToCsv } from '../utils/csv';
 import '../styles/hotel-admin-tokens.css';
 
@@ -71,6 +72,7 @@ const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN')}`;
 const EMPTY_FORM = { name: '', category: 'Beverages', quantity: 0, unit: 'kg', lowStockLevel: 10, criticalLevel: 5, unitCost: 0, supplier: '', notes: '' };
 
 const StockManagement = () => {
+  const hotelId = useHotelId();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -97,14 +99,15 @@ const StockManagement = () => {
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const res = await getStockItems();
+      const hp = hotelId ? { hotelId } : {};
+      const res = await getStockItems(hp);
       setItems(res.data?.items || res.items || []);
     } catch (e) {
       setError(e.response?.data?.message || e.message || 'Failed to load inventory');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [hotelId]);
 
   useEffect(() => {
     fetchItems();
@@ -172,17 +175,18 @@ const StockManagement = () => {
     if (!validate()) return;
     setSaving(true);
     try {
+      const hp = hotelId ? { hotelId } : {};
       if (selItem) {
-        await updateStockItem(selItem._id, form);
+        await updateStockItem(selItem._id, form, hp);
         toast.success('Item updated');
       } else {
-        await createStockItem(form);
+        await createStockItem(form, hp);
         toast.success('Item added');
       }
       setShowModal(false);
       fetchItems({ silent: true });
-    } catch {
-      toast.error('Failed to save item');
+    } catch (e) {
+      toast.error(e.response?.data?.message || 'Failed to save item');
     } finally {
       setSaving(false);
     }
@@ -192,12 +196,13 @@ const StockManagement = () => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await deleteStockItem(deleteTarget._id);
+      const hp = hotelId ? { hotelId } : {};
+      await deleteStockItem(deleteTarget._id, hp);
       toast.success('Item deleted');
       setDeleteTarget(null);
       fetchItems({ silent: true });
-    } catch {
-      toast.error('Failed to delete item');
+    } catch (e) {
+      toast.error(e.response?.data?.message || 'Failed to delete item');
     } finally {
       setDeleting(false);
     }
@@ -212,12 +217,13 @@ const StockManagement = () => {
   const handleAdj = async () => {
     if (!adjItem || adjQty === '' || Number(adjQty) < 0) return;
     try {
-      await adjustStockQuantity(adjItem._id, adjType, Number(adjQty));
+      const hp = hotelId ? { hotelId } : {};
+      await adjustStockQuantity(adjItem._id, adjType, Number(adjQty), hp);
       toast.success(`Stock adjusted for ${adjItem.name}`);
       setAdjItem(null);
       fetchItems({ silent: true });
-    } catch {
-      toast.error('Failed to adjust stock');
+    } catch (e) {
+      toast.error(e.response?.data?.message || 'Failed to adjust stock');
     }
   };
 

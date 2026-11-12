@@ -4,6 +4,10 @@ Each dashboard prompt (01–08) runs in its own agent session at the same time. 
 shares: isolation, file ownership, safety, the mobile standard, the UI consistency contract, the security baseline, and
 the report format. Where a dashboard prompt and this file conflict, the dashboard prompt wins for its own scope.
 
+Base commit for this run: `67759ec` on `main` ("WIP snapshot before QA run"). The backend folder is now lowercase
+`backend\` in git; every `Backend\...` path in these prompts means `backend\...`. Backend test scripts now exist
+(`npm test`, `test:pricing`, `test:dining`, `test:staff`, `test:wallet`, `test:card`, `test:banktransfer`, …).
+
 Main repo: `d:\hotel-booking-order-management-system` (Windows, PowerShell). Frontend: `frontend\` (React 19, Vite 7,
 Tailwind 4). Backend: `Backend\` (Express, Mongoose, ESM, Socket.IO). Node `^22.12.0 || >=24`.
 

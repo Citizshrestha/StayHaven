@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { apiError } from '../utils/apiError';
 import SuperAdminLayout from './SuperAdminLayout';
@@ -38,8 +39,9 @@ const roleColors = {
 };
 
 const UserManagement = () => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => (searchParams.get('search') || '').trim());
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [users, setUsers] = useState([]);
@@ -57,6 +59,11 @@ const UserManagement = () => {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    const q = searchParams.get('search');
+    if (q !== null) setSearchTerm(q);
+  }, [searchParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 350);
@@ -208,6 +215,33 @@ const UserManagement = () => {
     }
   };
 
+  const handleExportUsers = () => {
+    if (!users.length) {
+      toast.info('No users to export');
+      return;
+    }
+    const headers = ['Full Name', 'Username', 'Email', 'Phone', 'Role', 'Status', 'Created At'];
+    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const rows = users.map((u) => [
+      u.fullname || u.username || '',
+      u.username || '',
+      u.email || '',
+      u.contact || '',
+      u.role?.name || u.companyRole || 'guest',
+      u.isActive ? 'Active' : 'Suspended',
+      u.createdAt ? new Date(u.createdAt).toISOString().split('T')[0] : '',
+    ]);
+    const csv = [headers.map(escapeCsv).join(','), ...rows.map((r) => r.map(escapeCsv).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `stayhaven-users-${Date.now()}.csv`;
+    a.click();
+    window.URL.revokeObjectURL(url);
+    toast.success('Users exported to CSV');
+  };
+
   const getInitials = (user) => {
     const name = user.fullname || user.username || 'U';
     return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
@@ -279,9 +313,9 @@ const UserManagement = () => {
             </select>
           </div>
 
-          <button className="um-invite-btn">
-            <span className="material-symbols-outlined">person_add</span>
-            Invite User
+          <button type="button" className="um-invite-btn" onClick={handleExportUsers}>
+            <span className="material-symbols-outlined">download</span>
+            Export CSV
           </button>
         </div>
 

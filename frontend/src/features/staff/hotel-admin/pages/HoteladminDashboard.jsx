@@ -4,6 +4,7 @@ import { Menu } from 'lucide-react';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import { useNotifications } from '../../../../core/context/useNotifications';
 import ThemeToggle from '../../../../shared/ui/ThemeToggle';
+import MessagingPanel from '../../../../shared/components/MessagingPanel';
 
 import '../styles/hotel-admin-tokens.css';
 import '../styles/shell.css';
@@ -51,9 +52,12 @@ const HoteladminDashboard = () => {
   const [roomCount, setRoomCount] = useState(0);
   const [activeOrders, setActiveOrders] = useState(0);
 
-  // Responsive sidebar state
-  const [railCollapsed, setRailCollapsed] = useState(false);
+  // Responsive sidebar state (default to collapsed icon-rail on tablet 768–1023px)
+  const [railCollapsed, setRailCollapsed] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px) and (min-width: 768px)').matches
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isMessagingOpen, setIsMessagingOpen] = useState(false);
 
   const handleNavigation = useCallback((sectionId) => {
     setActiveSection(sectionId);
@@ -237,6 +241,11 @@ const HoteladminDashboard = () => {
           <main className="ha-shell__content">{renderContent()}</main>
         </div>
       </div>
+      <MessagingPanel
+        isOpen={isMessagingOpen}
+        onToggle={() => setIsMessagingOpen((v) => !v)}
+        showFab={true}
+      />
     </div>
   );
 };

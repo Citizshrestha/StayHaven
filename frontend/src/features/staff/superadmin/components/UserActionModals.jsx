@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'react-toastify';
 import { getUserById, updateUser, resetUserPassword } from '../../../../core/api/services/user.service';
+import { formatRs } from '../utils/format';
 import './UserActionModals.css';
 
 // Role color mapping
@@ -274,7 +275,7 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
                       <span className="material-symbols-outlined">payments</span>
                     </div>
                     <div className="uam-view-stat-content">
-                      <p className="uam-view-stat-value">${stats.totalSpent.toFixed(2)}</p>
+                      <p className="uam-view-stat-value">{formatRs(stats.totalSpent)}</p>
                       <p className="uam-view-stat-label">Total Spent</p>
                     </div>
                   </div>

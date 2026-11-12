@@ -27,9 +27,15 @@ import Sheet from '../components/ui/Sheet';
 import PullIndicator from '../components/ui/PullIndicator';
 import { SkeletonCard } from '../components/ui/Skeleton';
 
-const FILTERS = ['all', 'Pending', 'Confirmed', 'Checked-In', 'Checked-Out', 'Cancelled'];
+const FILTERS = ['all', 'upcoming', 'Pending', 'Confirmed', 'Checked-In', 'Checked-Out', 'Cancelled'];
 const FILTER_LABELS = {
-  all: 'All', Pending: 'Pending', Confirmed: 'Confirmed', 'Checked-In': 'Checked in', 'Checked-Out': 'Checked out', Cancelled: 'Cancelled',
+  all: 'All',
+  upcoming: 'Upcoming',
+  Pending: 'Pending',
+  Confirmed: 'Confirmed',
+  'Checked-In': 'Checked in',
+  'Checked-Out': 'Checked out',
+  Cancelled: 'Cancelled',
 };
 const BOOKING_LIST_ID = 'booking-list';
 const HOUR = 1000 * 60 * 60;
@@ -81,7 +87,8 @@ const BookingsView = () => {
     try {
       setLoading(true);
       setError(null);
-      const res = await getGuestBookings({ status: filter !== 'all' ? filter : undefined });
+      const apiStatus = filter !== 'all' && filter !== 'upcoming' ? filter : undefined;
+      const res = await getGuestBookings({ status: apiStatus });
       const normalized = Array.isArray(res)
         ? res
         : Array.isArray(res?.data)
@@ -89,7 +96,11 @@ const BookingsView = () => {
           : Array.isArray(res?.bookings)
             ? res.bookings
             : [];
-      setBookings(normalized);
+      const today = startOfToday();
+      const filtered = filter === 'upcoming'
+        ? normalized.filter((b) => ['Pending', 'Confirmed'].includes(b.status) && (!b.checkOut || new Date(b.checkOut) >= today))
+        : normalized;
+      setBookings(filtered);
       setLoaded(true);
     } catch (err) {
       console.error('Failed to load bookings:', err);

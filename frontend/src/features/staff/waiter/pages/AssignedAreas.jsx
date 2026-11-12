@@ -63,6 +63,7 @@ const AssignedAreas = ({ orders = [], onFilterByArea, onClose }) => {
       switch (order.status) {
         case 'new':
         case 'pending':
+        case 'confirmed':
           area.pendingOrders++;
           break;
         case 'preparing':
@@ -112,6 +113,7 @@ const AssignedAreas = ({ orders = [], onFilterByArea, onClose }) => {
     backgroundColor: 'var(--bg-secondary)',
     minHeight: '100vh',
     padding: isMobile ? '16px' : '32px 48px',
+    paddingBottom: isMobile ? 'calc(88px + env(safe-area-inset-bottom, 0px))' : '32px',
     fontFamily: "'Nunito', sans-serif",
   };
 

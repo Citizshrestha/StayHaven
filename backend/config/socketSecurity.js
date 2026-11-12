@@ -51,22 +51,31 @@ export async function authorizeSocketPacket(socket, packet) {
   }
   const relays = new Set(['typing', 'stop-typing', 'acknowledge-call', 'answer-call', 'decline-call', 'end-call', 'webrtc-offer', 'webrtc-answer', 'webrtc-ice-candidate']);
   if (!relays.has(event)) return false;
-  if (!(await canJoinHotel(socket, data.hotelId))) return false;
   Object.assign(data, { userId: auth.userId, fullname: auth.fullname, waiterId: auth.userId, waiterName: auth.fullname });
   if (event === 'typing' || event === 'stop-typing') {
+    if (!(await canJoinHotel(socket, data.hotelId))) return false;
     if (!['waiter', 'chef', 'receptionist', 'all', 'direct'].includes(data.channel)) return false;
     if (data.channel !== 'direct') return true;
     if (!isId(data.recipientId)) return false;
     const recipient = await User.findById(data.recipientId).select('company assignedProperties isActive isDeleted');
     return Boolean(recipient && recipient.isActive !== false && !recipient.isDeleted &&
-      String(recipient.company) === auth.companyId && recipient.assignedProperties.some(id => String(id) === data.hotelId));
+      String(recipient.company) === auth.companyId);
   }
   if (!isId(data.callId)) return false;
-  if (event === 'acknowledge-call') return ['waiter', 'manager', 'owner', 'admin', 'hoteladmin', 'superadmin'].includes(auth.role);
-  const call = await Message.findOne({ _id: data.callId, hotel: data.hotelId, messageType: 'call_request', isDeleted: false });
+  if (event === 'acknowledge-call') {
+    if (!(await canJoinHotel(socket, data.hotelId))) return false;
+    return ['waiter', 'manager', 'owner', 'admin', 'hoteladmin', 'superadmin'].includes(auth.role);
+  }
+  // Authorize direct voice call & WebRTC events by call participant membership
+  // rather than strict hotelId equality (staff may have multiple properties or
+  // different active hotelIds within the same company).
+  const call = await Message.findOne({ _id: data.callId, messageType: 'call_request', isDeleted: false });
   if (!call) return false;
-  const participants = [String(call.sender), String(call.recipient)];
+  const participants = [String(call.sender), call.recipient ? String(call.recipient) : null].filter(Boolean);
   if (!participants.includes(auth.userId)) return false;
+  data.callSenderId = String(call.sender);
+  data.callRecipientId = call.recipient ? String(call.recipient) : null;
+  if (!data.hotelId && call.hotel) data.hotelId = String(call.hotel);
   if (event.startsWith('webrtc-')) return isId(data.targetUserId) && data.targetUserId !== auth.userId && participants.includes(data.targetUserId);
   if (event === 'end-call' && data.duration !== undefined && (!Number.isFinite(data.duration) || data.duration < 0)) return false;
   return true;

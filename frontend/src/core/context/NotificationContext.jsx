@@ -212,6 +212,7 @@ export const NotificationProvider = ({ children }) => {
             isRead: n.isRead,
             createdAt: new Date(n.createdAt),
             priority: n.priority,
+            payload: n.payload,
           }));
 
           // The server can hold two records for one status step (e.g. an
@@ -415,7 +416,7 @@ export const NotificationProvider = ({ children }) => {
       seen.set(key, now);
 
       const location = formatOrderLocation({ orderType, roomNumber, tableNumber });
-      const text = message || `${STATUS_EMOJI[status] || '📝'} Order #${orderNumber} (${location}) → ${String(status).toUpperCase()}`;
+      const text = message || `Order #${orderNumber} (${location}) → ${String(status).toUpperCase()}`;
       const isReady = status === 'ready';
       const isCancelled = status === 'cancelled';
 

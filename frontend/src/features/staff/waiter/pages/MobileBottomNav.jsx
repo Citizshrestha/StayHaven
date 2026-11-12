@@ -78,7 +78,7 @@ const MobileBottomNav = ({
                       minWidth: 18,
                       height: 18,
                       padding: "0 4px",
-                      backgroundColor: tab.id === "waiterCalls" ? "#DC2626" : "#2563EB",
+                      backgroundColor: "#10B981",
                       color: "white",
                       fontSize: 11,
                       fontWeight: 700,

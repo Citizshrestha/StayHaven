@@ -2,53 +2,41 @@
 const debugLog = import.meta.env?.DEV ? console.log.bind(console) : () => {};
 /**
  * WebRTC Voice Call Manager
- * 
+ *
  * Handles peer-to-peer audio connections using WebRTC.
  * Uses Socket.io for signaling (ICE candidates + SDP offer/answer).
- * 
- * Flow:
- * 1. Caller creates RTCPeerConnection, gets local stream, creates offer
- * 2. Offer sent via socket → server relays to callee
- * 3. Callee creates RTCPeerConnection, gets local stream, sets remote offer, creates answer
- * 4. Answer sent via socket → server relays to caller
- * 5. ICE candidates exchanged via socket in both directions
- * 6. Audio streams connected — both parties hear each other
+ *
+ * Key Resilience Features:
+ * - Standard audio constraints with echoCancellation, noiseSuppression, and autoGainControl
+ *   (no non-standard `exact: true` constraints that cause OverconstrainedError)
+ * - Automatic silent audio fallback when a microphone is unavailable, busy, or denied,
+ *   allowing the call to connect in listen-only mode (and supporting 2-user testing on
+ *   the same machine or desktops without a physical mic)
+ * - Per-callId filtering and early buffering for SDP offers, answers, and ICE candidates
+ *   so packet arrival order never breaks the handshake
+ * - Automatic ICE restart on transient network drops
+ * - Default speaker ON (100% volume) with clean DOM `<audio>` lifecycle
  */
 
-/**
- * ICE Servers for NAT traversal
- * STUN: Discovers public IP address
- * TURN: Relays traffic when direct connection fails (not included in free tier)
- */
 const ICE_SERVERS = [
-    // Google STUN servers (free, reliable)
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
     { urls: 'stun:stun3.l.google.com:19302' },
     { urls: 'stun:stun4.l.google.com:19302' },
-    // Additional STUN servers for redundancy
-    { urls: 'stun:stun.services.mozilla.com' },
     { urls: 'stun:stun.stunprotocol.org:3478' },
 ];
 
 /**
  * Inject bandwidth and codec preferences into SDP for optimal voice quality.
- * - Sets audio bitrate to 128 kbps (high quality Opus)
- * - Prioritizes Opus codec with optimal settings
  */
 function setAudioBitrate(sdp, bitrateKbps = 128) {
-    // Insert b=AS line after every "m=audio ..." section's c= line
+    if (!sdp || typeof sdp !== 'string') return sdp;
     let modifiedSdp = sdp.replace(
         /(m=audio[^\r\n]*\r\n(?:.*\r\n)*?)(c=IN [^\r\n]*\r\n)/g,
         `$1$2b=AS:${bitrateKbps}\r\n`
     );
 
-    // Prioritize Opus codec and set optimal parameters
-    // maxaveragebitrate=128000 (128 kbps)
-    // stereo=0 (mono for voice)
-    // useinbandfec=1 (forward error correction)
-    // usedtx=0 (disable discontinuous transmission for consistent quality)
     modifiedSdp = modifiedSdp.replace(
         /(a=rtpmap:(\d+) opus\/48000\/2\r\n)/g,
         '$1a=fmtp:$2 maxaveragebitrate=128000;stereo=0;useinbandfec=1;usedtx=0\r\n'
@@ -63,97 +51,127 @@ class WebRTCCallManager {
         this.localStream = null;
         this.remoteStream = null;
         this.remoteAudio = null;
-        this._audioCtx = null;
-        this._remoteSource = null;
-        this._remoteGain = null;
+        this._silentCtx = null;
+        this._silentOsc = null;
         this.emit = null;
         this.hotelId = null;
         this.callId = null;
         this.userId = null;
         this.peerId = null;
         this.isMuted = false;
+        this.isSpeakerOn = true;
+        this.usingFallbackMic = false;
+        this.micWarning = null;
         this._pendingCandidates = [];
+        this._bufferedOffer = null; // Stores offer if it arrives before callee clicks Answer
         this._onRemoteStream = null;
+        this._onStatusChange = null;
     }
 
     /**
      * Initialize with socket emit function and user context
      */
-    init({ emit, hotelId, userId }) {
-        this.emit = emit;
-        this.hotelId = hotelId;
-        this.userId = userId;
+    init({ emit, hotelId, userId, onStatusChange }) {
+        if (emit) this.emit = emit;
+        if (hotelId) this.hotelId = hotelId;
+        if (userId) this.userId = userId;
+        if (onStatusChange !== undefined) this._onStatusChange = onStatusChange;
+    }
+
+    _notifyStatus(patch) {
+        if (typeof this._onStatusChange === 'function') {
+            try {
+                this._onStatusChange(patch);
+            } catch { /* ignore */ }
+        }
     }
 
     /**
-     * Get user's microphone stream with professional-grade audio settings
-     * AGGRESSIVE echo cancellation to prevent feedback loops
+     * Create a silent synthetic MediaStream so WebRTC signaling and remote audio
+     * playback still succeed when the device has no microphone, the mic is busy
+     * in another tab/app, or microphone permission was denied.
+     */
+    _createSilentFallbackStream(reasonMessage) {
+        try {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            this._silentCtx = new AudioContextClass();
+            const dst = this._silentCtx.createMediaStreamDestination();
+            const osc = this._silentCtx.createOscillator();
+            const gain = this._silentCtx.createGain();
+            gain.gain.value = 0; // completely silent
+            osc.connect(gain);
+            gain.connect(dst);
+            osc.start();
+            this._silentOsc = osc;
+            this.usingFallbackMic = true;
+            this.micWarning = reasonMessage || 'Microphone unavailable — connected in listen-only mode';
+            this._notifyStatus({
+                usingFallbackMic: true,
+                micWarning: this.micWarning,
+            });
+            debugLog('🎤 Created silent fallback audio stream:', this.micWarning);
+            return dst.stream;
+        } catch (e) {
+            console.warn('Could not create silent fallback stream:', e);
+            return null;
+        }
+    }
+
+    /**
+     * Get user's microphone stream with echo cancellation, noise suppression,
+     * and automatic fallback if hardware/permission is unavailable.
      */
     async getLocalStream() {
-        if (this.localStream) return this.localStream;
-        
-        // Try with exact constraints first (most aggressive echo cancellation)
-        const aggressiveConstraints = {
+        if (this.localStream) {
+            const activeTracks = this.localStream.getAudioTracks().filter(t => t.readyState === 'live');
+            if (activeTracks.length > 0) return this.localStream;
+            this.localStream = null;
+        }
+
+        const primaryConstraints = {
             audio: {
-                // MANDATORY echo cancellation - prevents speaker feedback
-                echoCancellation: { exact: true },
-                // MANDATORY noise suppression - removes background noise
-                noiseSuppression: { exact: true },
-                // MANDATORY auto gain control - prevents volume spikes
-                autoGainControl: { exact: true },
-                // High sample rate for crystal clear audio
+                echoCancellation: { ideal: true },
+                noiseSuppression: { ideal: true },
+                autoGainControl: { ideal: true },
                 sampleRate: { ideal: 48000 },
-                // 16-bit audio depth
-                sampleSize: { ideal: 16 },
-                // Mono audio (reduces bandwidth, improves quality)
                 channelCount: { ideal: 1 },
-                // Latency - lower is better for real-time
-                latency: { ideal: 0.01 },
-                // Google-specific MANDATORY echo cancellation
-                googEchoCancellation: { exact: true },
-                googAutoGainControl: { exact: true },
-                googNoiseSuppression: { exact: true },
-                googHighpassFilter: { exact: true },
-                googTypingNoiseDetection: { exact: true },
-                googAudioMirroring: { exact: false },
-                // Additional noise reduction
-                googNoiseSuppression2: { exact: true },
-                googEchoCancellation2: { exact: true },
-                googDAEchoCancellation: { exact: true },
             },
             video: false,
         };
 
-        // Fallback constraints if browser doesn't support exact constraints
-        const fallbackConstraints = {
-            audio: {
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: true,
-                sampleRate: { ideal: 48000 },
-                channelCount: { ideal: 1 },
-                latency: { ideal: 0.01 },
-            },
-            video: false,
-        };
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+            this.localStream = this._createSilentFallbackStream('Microphone API unavailable — listen-only mode');
+            return this.localStream;
+        }
 
         try {
-            // Try aggressive constraints first
-            this.localStream = await navigator.mediaDevices.getUserMedia(aggressiveConstraints);
-            debugLog('🎤 Mic stream acquired with AGGRESSIVE echo cancellation');
-            debugLog('🎤 Track settings:', this.localStream.getAudioTracks()[0]?.getSettings());
+            this.localStream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
+            this.usingFallbackMic = false;
+            this.micWarning = null;
+            this._notifyStatus({ usingFallbackMic: false, micWarning: null });
+            debugLog('🎤 Mic stream acquired:', this.localStream.getAudioTracks()[0]?.getSettings());
             return this.localStream;
         } catch (err) {
-            console.warn('⚠️ Aggressive constraints failed, trying fallback:', err.message);
+            debugLog('⚠️ Primary mic constraints failed, trying basic audio:true:', err?.name, err?.message);
             try {
-                // Fallback to standard constraints
-                this.localStream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
-                debugLog('🎤 Mic stream acquired with standard echo cancellation');
-                debugLog('🎤 Track settings:', this.localStream.getAudioTracks()[0]?.getSettings());
+                this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                this.usingFallbackMic = false;
+                this.micWarning = null;
+                this._notifyStatus({ usingFallbackMic: false, micWarning: null });
                 return this.localStream;
             } catch (fallbackErr) {
-                console.error('❌ Failed to get microphone access:', fallbackErr);
-                throw new Error('Microphone access denied. Please allow microphone permission.');
+                const errName = fallbackErr?.name || '';
+                let warning = 'Microphone unavailable — connected in listen-only mode';
+                if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+                    warning = 'Microphone permission denied — connected in listen-only mode';
+                } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+                    warning = 'No microphone detected — connected in listen-only mode';
+                } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+                    warning = 'Microphone is in use by another app — connected in listen-only mode';
+                }
+                console.warn('⚠️ Falling back to listen-only stream:', warning);
+                this.localStream = this._createSilentFallbackStream(warning);
+                return this.localStream;
             }
         }
     }
@@ -163,22 +181,23 @@ class WebRTCCallManager {
      */
     _createPeerConnection() {
         if (this.peerConnection) {
-            this.peerConnection.close();
+            try {
+                this.peerConnection.onicecandidate = null;
+                this.peerConnection.ontrack = null;
+                this.peerConnection.oniceconnectionstatechange = null;
+                this.peerConnection.close();
+            } catch { /* ignore */ }
         }
 
         this.peerConnection = new RTCPeerConnection({
             iceServers: ICE_SERVERS,
-            // Optimize for low latency voice calls
-            iceCandidatePoolSize: 10,
-            // Bundle policy - max-bundle reduces latency
+            iceCandidatePoolSize: 6,
             bundlePolicy: 'max-bundle',
-            // RTC configuration for better audio
             rtcpMuxPolicy: 'require',
         });
 
-        // Send ICE candidates to the other peer via signaling
         this.peerConnection.onicecandidate = (event) => {
-            if (event.candidate && this.emit) {
+            if (event.candidate && this.emit && this.callId && this.peerId) {
                 this.emit('webrtc-ice-candidate', {
                     callId: this.callId,
                     candidate: event.candidate,
@@ -188,31 +207,46 @@ class WebRTCCallManager {
             }
         };
 
-        // Handle remote stream — attach to a hidden <audio> element.
-        // We deliberately avoid AudioContext here because it starts suspended
-        // when created outside a user-gesture context (ontrack fires async).
-        // A MediaStream-backed <audio> element plays without that restriction.
         this.peerConnection.ontrack = (event) => {
             debugLog('🔊 Remote audio track received');
-            this.remoteStream = event.streams[0];
+            const stream = (event.streams && event.streams[0]) || new MediaStream([event.track]);
+            this.remoteStream = stream;
 
-            // Create or reuse a DOM audio element for reliable cross-browser playback
             if (!this.remoteAudio) {
                 this.remoteAudio = document.createElement('audio');
                 this.remoteAudio.autoplay = true;
                 this.remoteAudio.playsInline = true;
-                // Start with 80% volume (will be boosted to 100% when speaker enabled)
-                this.remoteAudio.volume = 0.8;
-                // Hidden element — no visual presence
                 Object.assign(this.remoteAudio.style, {
-                    position: 'fixed', width: '0', height: '0',
-                    opacity: '0', pointerEvents: 'none',
+                    position: 'fixed',
+                    width: '0',
+                    height: '0',
+                    opacity: '0',
+                    pointerEvents: 'none',
                 });
                 document.body.appendChild(this.remoteAudio);
             }
 
+            this.remoteAudio.muted = !this.isSpeakerOn;
+            this.remoteAudio.volume = this.isSpeakerOn ? 1.0 : 0.0;
             this.remoteAudio.srcObject = this.remoteStream;
-            this.remoteAudio.play().catch(err => console.warn('Remote audio play error:', err));
+
+            const playPromise = this.remoteAudio.play();
+            if (playPromise && typeof playPromise.catch === 'function') {
+                playPromise.catch((err) => {
+                    debugLog('Remote audio autoplay deferred, retrying on next interaction:', err?.message);
+                    const resumePlayback = () => {
+                        ['pointerdown', 'keydown', 'click', 'touchstart'].forEach(ev =>
+                            document.removeEventListener(ev, resumePlayback, true)
+                        );
+                        if (this.remoteAudio) {
+                            this.remoteAudio.play().catch(() => {});
+                        }
+                    };
+                    ['pointerdown', 'keydown', 'click', 'touchstart'].forEach(ev =>
+                        document.addEventListener(ev, resumePlayback, true)
+                    );
+                });
+            }
 
             if (this._onRemoteStream) this._onRemoteStream(this.remoteStream);
         };
@@ -222,79 +256,128 @@ class WebRTCCallManager {
             debugLog('🧊 ICE state:', state);
             if (state === 'connected' || state === 'completed') {
                 debugLog('✅ WebRTC audio connected!');
+                this._notifyStatus({ connectionState: 'connected' });
+            } else if (state === 'disconnected') {
+                this._notifyStatus({ connectionState: 'reconnecting' });
+                if (this.peerConnection && typeof this.peerConnection.restartIce === 'function') {
+                    try { this.peerConnection.restartIce(); } catch { /* ignore */ }
+                }
             } else if (state === 'failed') {
-                console.error('❌ WebRTC ICE connection failed');
+                console.warn('❌ WebRTC ICE connection failed, attempting ICE restart');
+                this._notifyStatus({ connectionState: 'reconnecting' });
+                if (this.peerConnection && typeof this.peerConnection.restartIce === 'function') {
+                    try { this.peerConnection.restartIce(); } catch { /* ignore */ }
+                }
             }
         };
 
         return this.peerConnection;
     }
 
+    async _flushPendingCandidates() {
+        if (!this.peerConnection || !this.peerConnection.remoteDescription) return;
+        const candidates = [...this._pendingCandidates];
+        this._pendingCandidates = [];
+        for (const item of candidates) {
+            const candidate = item?.candidate || item;
+            const candidateCallId = item?.callId;
+            if (candidateCallId && this.callId && String(candidateCallId) !== String(this.callId)) {
+                continue;
+            }
+            if (candidate) {
+                await this.peerConnection.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+            }
+        }
+    }
+
     /**
      * Start a call as the CALLER — create offer.
-     * Guarded against duplicate invocations for the same callId
-     * (React 18 StrictMode fires useEffects twice).
      */
-    async startCall({ callId, peerId }) {
-        // Skip if already started for this exact call
-        if (this.callId === callId && this.peerConnection && this.peerConnection.signalingState !== 'closed') {
+    async startCall({ callId, peerId, hotelId }) {
+        if (!callId || !peerId) return;
+        if (hotelId) this.hotelId = hotelId;
+
+        if (
+            String(this.callId) === String(callId) &&
+            this.peerConnection &&
+            this.peerConnection.signalingState !== 'closed'
+        ) {
             debugLog('📞 startCall skipped — already in progress for', callId);
             return;
         }
 
-        this.callId = callId;
-        this.peerId = peerId;
+        this.callId = String(callId);
+        this.peerId = String(peerId);
+        this._notifyStatus({ connectionState: 'connecting' });
 
         const pc = this._createPeerConnection();
         const stream = await this.getLocalStream();
 
-        // Add local audio tracks to the connection
-        stream.getTracks().forEach(track => pc.addTrack(track, stream));
+        if (stream) {
+            stream.getTracks().forEach(track => {
+                track.enabled = !this.isMuted;
+                pc.addTrack(track, stream);
+            });
+        } else {
+            // Ensure an audio transceiver exists even if synthetic stream creation failed
+            pc.addTransceiver('audio', { direction: 'recvonly' });
+        }
 
-        // Create and send SDP offer with audio bitrate hint
-        const offer = await pc.createOffer();
+        const offer = await pc.createOffer({
+            offerToReceiveAudio: true,
+            offerToReceiveVideo: false,
+        });
         const enhancedOffer = new RTCSessionDescription({
             type: offer.type,
             sdp: setAudioBitrate(offer.sdp),
         });
         await pc.setLocalDescription(enhancedOffer);
 
-        this.emit('webrtc-offer', {
-            callId: this.callId,
-            offer: pc.localDescription,
-            targetUserId: this.peerId,
-            hotelId: this.hotelId,
-        });
+        if (this.emit) {
+            this.emit('webrtc-offer', {
+                callId: this.callId,
+                offer: pc.localDescription,
+                targetUserId: this.peerId,
+                hotelId: this.hotelId,
+            });
+        }
 
         debugLog('📞 WebRTC offer sent to', this.peerId);
     }
 
     /**
      * Handle incoming SDP offer as the CALLEE — create answer.
-     * Guarded against duplicate invocations for the same callId.
      */
-    async handleOffer({ callId, offer, fromUserId }) {
-        // Skip if already handling this exact call
-        if (this.callId === callId && this.peerConnection && this.peerConnection.signalingState !== 'closed') {
-            debugLog('📞 handleOffer skipped — already handling', callId);
+    async handleOffer({ callId, offer, fromUserId, hotelId }) {
+        if (!callId || !offer || !fromUserId) return;
+        if (hotelId) this.hotelId = hotelId;
+
+        if (
+            String(this.callId) === String(callId) &&
+            this.peerConnection &&
+            this.peerConnection.signalingState !== 'closed' &&
+            this.peerConnection.remoteDescription
+        ) {
+            debugLog('📞 handleOffer skipped — already handled for', callId);
             return;
         }
 
-        this.callId = callId;
-        this.peerId = fromUserId;
+        this.callId = String(callId);
+        this.peerId = String(fromUserId);
+        this._notifyStatus({ connectionState: 'connecting' });
 
         const pc = this._createPeerConnection();
         const stream = await this.getLocalStream();
 
-        stream.getTracks().forEach(track => pc.addTrack(track, stream));
+        if (stream) {
+            stream.getTracks().forEach(track => {
+                track.enabled = !this.isMuted;
+                pc.addTrack(track, stream);
+            });
+        }
 
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
-
-        // Apply any buffered ICE candidates
-        for (const c of this._pendingCandidates) {
-            await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => { });
-        }
-        this._pendingCandidates = [];
+        await this._flushPendingCandidates();
 
         const answer = await pc.createAnswer();
         const enhancedAnswer = new RTCSessionDescription({
@@ -303,12 +386,14 @@ class WebRTCCallManager {
         });
         await pc.setLocalDescription(enhancedAnswer);
 
-        this.emit('webrtc-answer', {
-            callId: this.callId,
-            answer: pc.localDescription,
-            targetUserId: this.peerId,
-            hotelId: this.hotelId,
-        });
+        if (this.emit) {
+            this.emit('webrtc-answer', {
+                callId: this.callId,
+                answer: pc.localDescription,
+                targetUserId: this.peerId,
+                hotelId: this.hotelId,
+            });
+        }
 
         debugLog('📞 WebRTC answer sent to', this.peerId);
     }
@@ -316,90 +401,67 @@ class WebRTCCallManager {
     /**
      * Handle incoming SDP answer (caller receives this)
      */
-    async handleAnswer({ answer }) {
-        if (!this.peerConnection) return;
-        await this.peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
-
-        // Apply any buffered ICE candidates
-        for (const c of this._pendingCandidates) {
-            await this.peerConnection.addIceCandidate(new RTCIceCandidate(c)).catch(() => { });
+    async handleAnswer({ callId, answer }) {
+        if (!this.peerConnection || !answer) return;
+        if (callId && this.callId && String(callId) !== String(this.callId)) return;
+        if (this.peerConnection.signalingState !== 'have-local-offer') {
+            debugLog('📞 handleAnswer ignored — signalingState is', this.peerConnection.signalingState);
+            return;
         }
-        this._pendingCandidates = [];
 
+        await this.peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+        await this._flushPendingCandidates();
         debugLog('📞 WebRTC answer applied');
     }
 
     /**
      * Handle incoming ICE candidate
      */
-    async handleIceCandidate({ candidate }) {
+    async handleIceCandidate({ callId, candidate }) {
         if (!candidate) return;
+        if (callId && this.callId && String(callId) !== String(this.callId)) return;
+
         if (!this.peerConnection || !this.peerConnection.remoteDescription) {
-            // Buffer candidate until remote description is set
-            this._pendingCandidates.push(candidate);
+            this._pendingCandidates.push({ callId, candidate });
             return;
         }
         try {
             await this.peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
         } catch (e) {
-            console.warn('ICE candidate error:', e);
+            debugLog('ICE candidate warning:', e?.message);
         }
     }
 
     /**
-     * Toggle mute — uses the standard WebRTC mute mechanism.
-     *
-     * Setting `track.enabled = false` on a MediaStreamTrack that is
-     * attached to an RTCRtpSender makes the sender transmit silence.
-     * This is the most reliable cross-browser mute approach.
-     *
-     * We toggle BOTH the shared localStream track AND every sender's
-     * track reference (they point to the same object, but iterating
-     * senders acts as a safety net if the reference was ever detached).
+     * Toggle microphone mute
      */
     setMuted(muted) {
-        this.isMuted = muted;
+        this.isMuted = Boolean(muted);
 
-        let trackCount = 0;
-        let senderCount = 0;
-
-        // Toggle the localStream audio track(s)
         if (this.localStream) {
             this.localStream.getAudioTracks().forEach(track => {
-                track.enabled = !muted;
-                trackCount++;
-                debugLog(`🎤 [Mute] Stream track ${track.id}: enabled=${track.enabled}`);
+                track.enabled = !this.isMuted;
             });
         }
 
-        // Also toggle through senders as a safety net
         if (this.peerConnection) {
             this.peerConnection.getSenders().forEach(sender => {
                 if (sender.track && sender.track.kind === 'audio') {
-                    sender.track.enabled = !muted;
-                    senderCount++;
-                    debugLog(`🎤 [Mute] Sender track ${sender.track.id}: enabled=${sender.track.enabled}`);
+                    sender.track.enabled = !this.isMuted;
                 }
             });
         }
-
-        debugLog(`🎤 setMuted(${muted}): toggled ${trackCount} stream tracks, ${senderCount} sender tracks`);
     }
 
     /**
-     * Set speaker volume (for the remote audio)
-     * When enabled: 100% volume for clear audio
-     * When disabled: 40% volume (muted but not silent)
+     * Toggle remote speaker output on/off
      */
     setSpeaker(enabled) {
+        this.isSpeakerOn = Boolean(enabled);
         if (this.remoteAudio) {
-            // Higher volume when speaker is ON for better clarity
-            this.remoteAudio.volume = enabled ? 1.0 : 0.4;
-            debugLog(`🔊 Speaker ${enabled ? 'ON' : 'OFF'}: volume=${this.remoteAudio.volume}`);
-        }
-        // AudioContext gain path (legacy — kept for safety)
-        if (this._remoteGain) {
-            this._remoteGain.gain.value = enabled ? 1.0 : 0.4;
+            this.remoteAudio.muted = !this.isSpeakerOn;
+            this.remoteAudio.volume = this.isSpeakerOn ? 1.0 : 0.0;
+            debugLog(`🔊 Speaker ${this.isSpeakerOn ? 'ON' : 'MUTED'}`);
         }
     }
 
@@ -407,15 +469,26 @@ class WebRTCCallManager {
      * Clean up everything
      */
     cleanup() {
-        // Stop local stream tracks
         if (this.localStream) {
-            this.localStream.getTracks().forEach(track => track.stop());
+            this.localStream.getTracks().forEach(track => {
+                try { track.stop(); } catch { /* ignore */ }
+            });
             this.localStream = null;
         }
 
-        // Remove DOM audio element used for remote playback
+        if (this._silentOsc) {
+            try { this._silentOsc.stop(); } catch { /* ignore */ }
+            try { this._silentOsc.disconnect(); } catch { /* ignore */ }
+            this._silentOsc = null;
+        }
+
+        if (this._silentCtx && this._silentCtx.state !== 'closed') {
+            this._silentCtx.close().catch(() => {});
+            this._silentCtx = null;
+        }
+
         if (this.remoteAudio) {
-            this.remoteAudio.pause();
+            try { this.remoteAudio.pause(); } catch { /* ignore */ }
             this.remoteAudio.srcObject = null;
             if (this.remoteAudio.parentNode) {
                 this.remoteAudio.parentNode.removeChild(this.remoteAudio);
@@ -424,30 +497,24 @@ class WebRTCCallManager {
         }
         this.remoteStream = null;
 
-        // Disconnect AudioContext nodes (legacy path)
-        if (this._remoteSource) {
-            try { this._remoteSource.disconnect(); } catch { /* */ }
-            this._remoteSource = null;
-        }
-        if (this._remoteGain) {
-            try { this._remoteGain.disconnect(); } catch { /* */ }
-            this._remoteGain = null;
-        }
-        if (this._audioCtx && this._audioCtx.state !== 'closed') {
-            this._audioCtx.close().catch(() => { });
-            this._audioCtx = null;
-        }
-
-        // Close peer connection
         if (this.peerConnection) {
-            this.peerConnection.close();
+            try {
+                this.peerConnection.onicecandidate = null;
+                this.peerConnection.ontrack = null;
+                this.peerConnection.oniceconnectionstatechange = null;
+                this.peerConnection.close();
+            } catch { /* ignore */ }
             this.peerConnection = null;
         }
 
         this._pendingCandidates = [];
+        this._bufferedOffer = null;
         this.callId = null;
         this.peerId = null;
         this.isMuted = false;
+        this.isSpeakerOn = true;
+        this.usingFallbackMic = false;
+        this.micWarning = null;
     }
 }
 

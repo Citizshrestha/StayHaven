@@ -14,26 +14,50 @@ export const METHOD_LABELS = {
 
 export const REFERENCE_METHODS = ["esewa", "khalti", "bank"];
 
-export const tabTitle = (s) =>
-  s?.type === "takeaway"
-    ? `Takeaway${s.customerName ? ` · ${s.customerName}` : ""}`
-    : `Table ${s?.tableNumber || "—"}`;
+export const tabTitle = (s) => {
+  if (s?.type === "takeaway") {
+    return `Takeaway${s.customerName ? ` · ${s.customerName}` : ""}`;
+  }
+  if (s?.type === "roomService" || s?.roomNumber) {
+    return `Room ${s.roomNumber || "—"}${s.customerName ? ` · ${s.customerName}` : ""}`;
+  }
+  return `Table ${s?.tableNumber || "—"}${s?.customerName ? ` · ${s.customerName}` : ""}`;
+};
 
 export const timeAgo = (value, now = Date.now()) => {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "";
+  const nowDate = new Date(now);
   const min = Math.max(0, Math.floor((now - d.getTime()) / 60000));
-  if (min < 1) return "just now";
-  if (min < 60) return `${min} min`;
+  if (min < 1) return "Just now";
+  if (min < 60) return `${min}m ago`;
   const h = Math.floor(min / 60);
-  return `${h} h ${min % 60} min`;
+  if (h < 24) {
+    const rem = min % 60;
+    return rem > 0 ? `${h}h ${rem}m ago` : `${h}h ago`;
+  }
+  const days = Math.floor(h / 24);
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days}d ago`;
+  const sameYear = d.getFullYear() === nowDate.getFullYear();
+  return d.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
 };
 
-export const dateTime = (value) => {
+export const dateTime = (value, now = Date.now()) => {
   const d = new Date(value);
-  return Number.isNaN(d.getTime())
-    ? "—"
-    : d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  if (Number.isNaN(d.getTime())) return "—";
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  return d.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 };
 
 export const errorText = (err, fallback = "Something went wrong") =>

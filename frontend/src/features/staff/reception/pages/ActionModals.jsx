@@ -231,7 +231,7 @@ const FormGroup = ({ label, children, isDark, required = false }) => (
 );
 
 const FormRow = ({ children }) => (
-  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
+  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
     {children}
   </div>
 );

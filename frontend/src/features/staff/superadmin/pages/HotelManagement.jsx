@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
@@ -144,9 +145,10 @@ const CountUpValue = ({ value }) => {
 };
 
 const HotelManagement = () => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [searchParams] = useSearchParams();
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => (searchParams.get('search') || '').trim());
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || 'all');
   const [activityFilter, setActivityFilter] = useState('all');
   const [viewMode, setViewMode] = useState('list');
   const [hotels, setHotels] = useState([]);
@@ -164,6 +166,13 @@ const HotelManagement = () => {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    const q = searchParams.get('search');
+    if (q !== null) setSearchTerm(q);
+    const st = searchParams.get('status');
+    if (st !== null) setStatusFilter(st);
+  }, [searchParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 350);
@@ -643,7 +652,7 @@ const HotelThumb = ({ hotel }) => (
   </div>
 );
 
-const HotelCardsGrid = ({ hotels, loading, onView, onEdit, onApprove, onReject, approveTarget, setApproveTarget, onApproveClick, popoverPosition }) => {
+const HotelCardsGrid = ({ hotels, loading, onView, onEdit, onDelete, onApprove, onReject, approveTarget, setApproveTarget, onApproveClick, popoverPosition }) => {
   if (loading) {
     return (
       <div className="hm-cards-grid">
@@ -696,8 +705,17 @@ const HotelCardsGrid = ({ hotels, loading, onView, onEdit, onApprove, onReject, 
                 <div className="hm-card-image-fallback">{getInitials(hotel.name)}</div>
               )}
               <div className="hm-card-overlay">
-                <button className="hm-card-menu-btn" onClick={(e) => { e.stopPropagation(); }}>
-                  <span className="material-symbols-outlined">more_vert</span>
+                <button
+                  type="button"
+                  className="hm-card-menu-btn"
+                  title="Delete Hotel"
+                  aria-label={`Delete ${hotel.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDelete?.(hotel);
+                  }}
+                >
+                  <span className="material-symbols-outlined">delete</span>
                 </button>
               </div>
             </div>

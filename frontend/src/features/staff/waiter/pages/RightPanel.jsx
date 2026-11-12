@@ -1,22 +1,12 @@
 import React, { useState, useMemo } from "react";
-import { Plus, X, Minus, CheckCircle, AlertCircle, Package, Phone, Bell, ChefHat } from "lucide-react";
-import { useNotifications, NOTIFICATION_TYPES } from "../../../../core/context/useNotifications";
+import { Plus, Bell, ArrowRight } from "lucide-react";
+import { useNotifications } from "../../../../core/context/useNotifications";
 import { useTheme } from "../../../../core/hooks/useTheme";
 import OrderFormModal from "./OrderFormModal";
+import { formatNotificationContent } from "./NotificationPanel";
 import "./RightPanel.css";
 
-// Status-based icons and colors for the mini notification feed.
-const STATUS_ICONS = {
-  ready: { Icon: CheckCircle, color: '#16A34A', bg: '#DCFCE7' },
-  preparing: { Icon: ChefHat, color: '#CA8A04', bg: '#FEF9C3' },
-  delivered: { Icon: Package, color: '#00BFA6', bg: '#CCFBF1' },
-  new: { Icon: Bell, color: '#7C3AED', bg: '#EDE9FE' },
-  pending: { Icon: Bell, color: '#7C3AED', bg: '#EDE9FE' },
-  confirmed: { Icon: Bell, color: '#7C3AED', bg: '#EDE9FE' },
-  waiter_call: { Icon: Phone, color: '#DC2626', bg: '#FEE2E2' },
-};
-
-const RightPanel = ({ orders = [] }) => {
+const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications }) => {
   const { isDark } = useTheme();
   const { notifications: contextNotifications } = useNotifications();
   const [showOrderModal, setShowOrderModal] = useState(false);
@@ -25,17 +15,15 @@ const RightPanel = ({ orders = [] }) => {
   const assignedAreas = useMemo(() => {
     const areaMap = new Map();
 
-    orders.forEach(order => {
-      const areaName = order.table || 'Unknown';
+    orders.forEach((order) => {
+      const areaName = order.table || "Unknown";
       if (!areaMap.has(areaName)) {
         areaMap.set(areaName, { id: areaName, name: areaName, orderCount: 0, latestOrderTime: null });
       }
       const area = areaMap.get(areaName);
-      // Only count active orders (not delivered)
-      if (order.status !== 'delivered') {
+      if (order.status !== "delivered" && order.status !== "cancelled") {
         area.orderCount++;
       }
-      // Track the most recent order time for this area
       const orderTime = new Date(order.placedAt);
       if (!area.latestOrderTime || orderTime > area.latestOrderTime) {
         area.latestOrderTime = orderTime;
@@ -43,16 +31,16 @@ const RightPanel = ({ orders = [] }) => {
     });
 
     return Array.from(areaMap.values())
-      .filter(area => area.orderCount > 0)
-      .sort((a, b) => new Date(b.latestOrderTime) - new Date(a.latestOrderTime)) // Sort by latest order time
-      .slice(0, 5); // Show top 5 latest areas
+      .filter((area) => area.orderCount > 0)
+      .sort((a, b) => new Date(b.latestOrderTime) - new Date(a.latestOrderTime))
+      .slice(0, 5);
   }, [orders]);
 
-  // Helper function to get time ago string
   const getTimeAgo = (date) => {
     if (!date) return "Just now";
     const now = new Date();
     const notifDate = date instanceof Date ? date : new Date(date);
+    if (Number.isNaN(notifDate.getTime())) return "Just now";
     const diffMs = now - notifDate;
     const diffMins = Math.floor(diffMs / 60000);
     const diffHours = Math.floor(diffMins / 60);
@@ -61,132 +49,178 @@ const RightPanel = ({ orders = [] }) => {
     if (diffMins < 1) return "Just now";
     if (diffMins < 60) return `${diffMins}m ago`;
     if (diffHours < 24) return `${diffHours}h ago`;
-    return `${diffDays}d ago`;
+    if (diffDays === 1) return "Yesterday";
+    if (diffDays < 7) return `${diffDays}d ago`;
+    const sameYear = notifDate.getFullYear() === now.getFullYear();
+    return notifDate.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      ...(sameYear ? {} : { year: "numeric" }),
+    });
   };
 
-  // Get the top 3 latest notifications from context (mini feed for sidebar)
+  // Top 3 latest notifications with unified green theme and contextual messages
   const notifications = useMemo(() => {
     return [...contextNotifications]
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
       .slice(0, 3)
-      .map(notification => {
-        const status = notification.status || notification.type;
-        const statusStyle = STATUS_ICONS[status] || STATUS_ICONS.new;
+      .map((notification) => {
+        const content = formatNotificationContent(notification);
         return {
           ...notification,
-          IconComponent: statusStyle.Icon,
-          iconColor: statusStyle.color,
-          iconBg: statusStyle.bg,
+          IconComponent: content.Icon,
+          title: content.title,
+          description: content.description,
           time: getTimeAgo(notification.createdAt),
         };
       });
   }, [contextNotifications]);
 
   return (
-    <div className={`rp-container ${isDark ? 'dark' : ''}`}>
+    <div className={`rp-container ${isDark ? "dark" : ""}`}>
       {/* New Order Button */}
       <button onClick={() => setShowOrderModal(true)} className="rp-new-order-btn">
-        <Plus size={20} />
-        New Order
+        <Plus size={18} />
+        <span>New Order</span>
       </button>
 
       {/* Assigned Areas Section */}
       <div className="rp-section">
         <h2 className="rp-section-title">Assigned Areas</h2>
         <div className="rp-card">
-          <div className="rp-assigned-list">
-            {assignedAreas.map((area) => (
-              <div key={area.id} className="rp-assigned-item">
-                <span className="rp-assigned-name">{area.name}</span>
-                <span className="rp-assigned-count">
-                  {area.orderCount} {area.orderCount === 1 ? "Order" : "Orders"}
-                </span>
-              </div>
-            ))}
-          </div>
+          {assignedAreas.length === 0 ? (
+            <p
+              className={`text-xs text-center py-3 m-0 ${
+                isDark ? "text-slate-400" : "text-slate-500"
+              }`}
+            >
+              No active orders by area
+            </p>
+          ) : (
+            <div className="rp-assigned-list">
+              {assignedAreas.map((area) => (
+                <div
+                  key={area.id}
+                  className="rp-assigned-item"
+                  onClick={() => onFilterByArea?.(area.name)}
+                  role={onFilterByArea ? "button" : undefined}
+                  tabIndex={onFilterByArea ? 0 : undefined}
+                  onKeyDown={(e) => {
+                    if (onFilterByArea && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      onFilterByArea(area.name);
+                    }
+                  }}
+                  style={onFilterByArea ? { cursor: "pointer" } : undefined}
+                >
+                  <span className="rp-assigned-name">{area.name}</span>
+                  <span className="rp-assigned-count">
+                    {area.orderCount} {area.orderCount === 1 ? "Order" : "Orders"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Notifications Section - Mini Feed (Last 3 Only) */}
       <div className="rp-section">
-        <h2 className="rp-section-title" style={{
-          fontSize: '0.9rem',
-          fontWeight: '700',
-          color: isDark ? '#F8FAFC' : '#111827',
-          marginBottom: '12px',
-          fontFamily: "'Poppins', sans-serif",
-        }}>
-          Notifications (last 3 only)
-        </h2>
-        <div className="rp-card" style={{
-          background: isDark ? '#1E293B' : '#FFFFFF',
-          borderRadius: '12px',
-          padding: '16px',
-          border: `1px solid ${isDark ? '#334155' : '#E0E7EB'}`,
-        }}>
+        <div className="flex items-center justify-between">
+          <h2 className="rp-section-title">Recent Notifications</h2>
+          <span
+            className={`text-xs font-medium ${
+              isDark ? "text-slate-400" : "text-slate-500"
+            }`}
+          >
+            Latest 3
+          </span>
+        </div>
+
+        <div
+          className={`rounded-xl p-3.5 border ${
+            isDark
+              ? "bg-slate-900/70 border-slate-800"
+              : "bg-white border-slate-200/90"
+          }`}
+        >
           {notifications.length === 0 ? (
-            <div style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '24px 16px',
-              color: isDark ? '#ffffff' : '#000000',
-              textAlign: 'center',
-            }}>
-              <Bell size={32} style={{ marginBottom: '8px', opacity: 0.5 }} />
-              <p style={{ margin: 0, fontSize: '14px' }}>No notifications yet</p>
+            <div
+              className={`flex flex-col items-center justify-center py-6 px-4 text-center ${
+                isDark ? "text-slate-400" : "text-slate-500"
+              }`}
+            >
+              <Bell size={24} className="mb-2 text-[#10B981] opacity-75" />
+              <p className="m-0 text-xs font-medium">No notifications yet</p>
             </div>
           ) : (
             <>
-              <div style={{
-                borderBottom: `1px solid ${isDark ? '#334155' : '#E0E7EB'}`,
-                paddingBottom: '12px',
-                marginBottom: '12px',
-              }}>
-                {notifications.map((notification, index) => {
+              <div
+                className={`divide-y ${
+                  isDark ? "divide-slate-800" : "divide-slate-100"
+                }`}
+              >
+                {notifications.map((notification) => {
                   const IconComponent = notification.IconComponent;
+                  const unread = !notification.isRead;
                   return (
-                    <div key={notification.id} style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '10px',
-                      padding: '8px 0',
-                      borderBottom: index < notifications.length - 1 ? `1px solid ${isDark ? '#334155' : '#F0F0F0'}` : 'none',
-                    }}>
-                      <div style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '8px',
-                        background: notification.iconBg,
-                        display: 'grid',
-                        placeItems: 'center',
-                        flexShrink: 0,
-                      }}>
-                        <IconComponent size={16} color={notification.iconColor} strokeWidth={2.5} />
+                    <div
+                      key={notification.id}
+                      onClick={() => onViewAllNotifications?.()}
+                      role={onViewAllNotifications ? "button" : undefined}
+                      tabIndex={onViewAllNotifications ? 0 : undefined}
+                      onKeyDown={(e) => {
+                        if (onViewAllNotifications && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          onViewAllNotifications();
+                        }
+                      }}
+                      className={`flex items-start gap-2.5 py-3 first:pt-0 last:pb-0 transition-colors ${
+                        onViewAllNotifications ? "cursor-pointer" : ""
+                      }`}
+                    >
+                      <div
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 border ${
+                          isDark
+                            ? "bg-emerald-950/50 border-emerald-800/50 text-emerald-400"
+                            : "bg-emerald-50 border-emerald-200/70 text-[#059669]"
+                        }`}
+                      >
+                        <IconComponent size={15} strokeWidth={2} />
                       </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <p style={{
-                          margin: 0,
-                          fontSize: '0.85rem',
-                          fontWeight: '600',
-                          color: isDark ? '#F8FAFC' : '#111827',
-                          lineHeight: '1.4',
-                          marginBottom: '4px',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                        }}>
-                          {notification.message}
-                        </p>
-                         <p style={{
-                          margin: 0,
-                          fontSize: '0.75rem',
-                          fontWeight: '600',
-                          color: isDark ? '#ffffff' : '#000000',
-                        }}>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <p
+                            className={`m-0 text-xs leading-snug break-words ${
+                              unread
+                                ? isDark
+                                  ? "font-bold text-slate-100"
+                                  : "font-bold text-slate-900"
+                                : isDark
+                                  ? "font-semibold text-slate-200"
+                                  : "font-semibold text-slate-800"
+                            }`}
+                          >
+                            {notification.title}
+                          </p>
+                          {unread && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0 mt-1.5" />
+                          )}
+                        </div>
+                        {notification.description && (
+                          <p
+                            className={`m-0 mt-0.5 text-[11.5px] leading-relaxed line-clamp-2 break-words ${
+                              isDark ? "text-slate-400" : "text-slate-600"
+                            }`}
+                          >
+                            {notification.description}
+                          </p>
+                        )}
+                        <p
+                          className={`m-0 mt-1 text-[11px] font-medium ${
+                            isDark ? "text-slate-500" : "text-slate-400"
+                          }`}
+                        >
                           {notification.time}
                         </p>
                       </div>
@@ -194,33 +228,19 @@ const RightPanel = ({ orders = [] }) => {
                   );
                 })}
               </div>
-              <a
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  // This would trigger navigation to full notifications view
-                  // You can add navigation logic here
-                }}
-                style={{
-                  display: 'block',
-                  textAlign: 'center',
-                  fontSize: '0.85rem',
-                  fontWeight: '600',
-                  color: '#00BFA6',
-                  textDecoration: 'none',
-                  padding: '8px',
-                  borderRadius: '6px',
-                  transition: 'background 0.2s ease',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = isDark ? 'rgba(0, 191, 166, 0.1)' : 'rgba(0, 191, 166, 0.05)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = 'transparent';
-                }}
+
+              <button
+                type="button"
+                onClick={() => onViewAllNotifications?.()}
+                className={`mt-3 pt-2.5 w-full inline-flex items-center justify-center gap-1 text-xs font-semibold border-t transition-colors cursor-pointer ${
+                  isDark
+                    ? "border-slate-800 text-emerald-400 hover:text-emerald-300"
+                    : "border-slate-100 text-[#059669] hover:text-[#047857]"
+                }`}
               >
-                View all →
-              </a>
+                <span>View all notifications</span>
+                <ArrowRight size={13} />
+              </button>
             </>
           )}
         </div>

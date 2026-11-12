@@ -5,10 +5,11 @@ const BASE = "/api/v1/staff";
 /**
  * Send a message to a channel or direct recipient
  */
-export const sendMessage = async ({ channel, recipientId, content, messageType, roomNumber, hotelId }) => {
+export const sendMessage = async ({ channel, recipientId, guestUser, content, messageType, roomNumber, hotelId }) => {
     const { data } = await axiosClient.post(`${BASE}/messages`, {
         channel,
         recipientId,
+        guestUser,
         content,
         messageType: messageType || "text",
         roomNumber,
@@ -20,10 +21,11 @@ export const sendMessage = async ({ channel, recipientId, content, messageType, 
 /**
  * Get messages for a channel
  */
-export const getMessages = async ({ channel, recipientId, limit = 50, before, hotelId }) => {
+export const getMessages = async ({ channel, recipientId, guestUser, limit = 50, before, hotelId }) => {
     const params = new URLSearchParams();
     if (channel) params.append("channel", channel);
     if (recipientId) params.append("recipientId", recipientId);
+    if (guestUser) params.append("guestUser", guestUser);
     if (limit) params.append("limit", limit);
     if (before) params.append("before", before);
     if (hotelId) params.append("hotelId", hotelId);

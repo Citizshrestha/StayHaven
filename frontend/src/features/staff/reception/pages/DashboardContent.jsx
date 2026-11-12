@@ -388,6 +388,7 @@ const DashboardContent = ({ onNavigate }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifTab, setNotifTab] = useState('all');
   const [showCmdPalette, setShowCmdPalette] = useState(false);
+  const [cmdSearch, setCmdSearch] = useState('');
   const [showMessaging, setShowMessaging] = useState(false);
   const [msgRecipient, setMsgRecipient] = useState('guest');
   const [msgText, setMsgText] = useState('');
@@ -558,116 +559,117 @@ const DashboardContent = ({ onNavigate }) => {
   }, []);
 
   // ── Fetch Dashboard Data from API ──
-  useEffect(() => {
+  const fetchDashboard = React.useCallback(async () => {
     if (!hotelId) {
       setDashLoading(false);
       return;
     }
-    const fetchDashboard = async () => {
-      setDashLoading(true);
-      try {
-        const [summaryRes, roomStatusRes, arrivalsRes, deptRes, requestsRes, activityRes, weeklyRes, revenueRes] = await Promise.allSettled([
-          receptionApi.getDashboardSummary(),
-          receptionApi.getLiveRoomStatus(),
-          receptionApi.getTodayArrivals(),
-          receptionApi.getTodayDepartures(),
-          receptionApi.getGuestRequests(),
-          receptionApi.getActivityLog(6),
-          receptionApi.getWeeklyOccupancy(),
-          receptionApi.getRevenueSplit(),
+    setDashLoading(true);
+    try {
+      const [summaryRes, roomStatusRes, arrivalsRes, deptRes, requestsRes, activityRes, weeklyRes, revenueRes] = await Promise.allSettled([
+        receptionApi.getDashboardSummary(),
+        receptionApi.getLiveRoomStatus(),
+        receptionApi.getTodayArrivals(),
+        receptionApi.getTodayDepartures(),
+        receptionApi.getGuestRequests(),
+        receptionApi.getActivityLog(6),
+        receptionApi.getWeeklyOccupancy(),
+        receptionApi.getRevenueSplit(),
+      ]);
+
+      // KPI data
+      if (summaryRes.status === 'fulfilled' && summaryRes.value?.success) {
+        const s = summaryRes.value.data;
+        setKpiData([
+          { title: "Check-ins", value: String(s.checkIns?.value ?? 0), sub: `/${s.checkIns?.total ?? 0}`, trend: s.checkIns?.trend ?? '+0%', up: !String(s.checkIns?.trend).startsWith('-'), icon: CalendarCheck, color: '#6366f1', sparkline: s.checkIns?.sparkline ?? [0,0,0,0,0,0,0] },
+          { title: "Check-outs", value: String(s.checkOuts?.value ?? 0), sub: `/${s.checkOuts?.total ?? 0}`, trend: s.checkOuts?.trend ?? '+0%', up: !String(s.checkOuts?.trend).startsWith('-'), icon: LogOutIcon, color: '#f97316', sparkline: s.checkOuts?.sparkline ?? [0,0,0,0,0,0,0] },
+          { title: "Occupancy", value: String(s.occupancy?.value ?? 0), sub: '%', trend: s.occupancy?.trend ?? '+0%', up: !String(s.occupancy?.trend).startsWith('-'), icon: Building2, color: '#10b981', sparkline: s.occupancy?.sparkline ?? [0,0,0,0,0,0,0] },
+          { title: "Revenue", value: s.revenue?.value ?? 'Rs. 0', sub: '', trend: s.revenue?.trend ?? '+0%', up: !String(s.revenue?.trend).startsWith('-'), icon: DollarSign, color: '#8b5cf6', sparkline: s.revenue?.sparkline ?? [0,0,0,0,0,0,0] },
+          { title: "Pending Pay", value: String(s.pendingPayments?.value ?? 0), sub: '', trend: s.pendingPayments?.trend ?? null, up: false, icon: CreditCard, color: '#f59e0b', sparkline: s.pendingPayments?.sparkline ?? [0,0,0,0,0,0,0] },
+          { title: "Available", value: String(s.availableRooms?.value ?? 0), sub: '', trend: s.availableRooms?.trend ?? null, up: false, icon: Bed, color: '#06b6d4', sparkline: s.availableRooms?.sparkline ?? [0,0,0,0,0,0,0] },
         ]);
-
-        // KPI data
-        if (summaryRes.status === 'fulfilled' && summaryRes.value?.success) {
-          const s = summaryRes.value.data;
-          setKpiData([
-            { title: "Check-ins", value: String(s.checkIns?.value ?? 0), sub: `/${s.checkIns?.total ?? 0}`, trend: s.checkIns?.trend ?? '+0%', up: !String(s.checkIns?.trend).startsWith('-'), icon: CalendarCheck, color: '#6366f1', sparkline: s.checkIns?.sparkline ?? [0,0,0,0,0,0,0] },
-            { title: "Check-outs", value: String(s.checkOuts?.value ?? 0), sub: `/${s.checkOuts?.total ?? 0}`, trend: s.checkOuts?.trend ?? '+0%', up: !String(s.checkOuts?.trend).startsWith('-'), icon: LogOutIcon, color: '#f97316', sparkline: s.checkOuts?.sparkline ?? [0,0,0,0,0,0,0] },
-            { title: "Occupancy", value: String(s.occupancy?.value ?? 0), sub: '%', trend: s.occupancy?.trend ?? '+0%', up: !String(s.occupancy?.trend).startsWith('-'), icon: Building2, color: '#10b981', sparkline: s.occupancy?.sparkline ?? [0,0,0,0,0,0,0] },
-            { title: "Revenue", value: s.revenue?.value ?? 'Rs. 0', sub: '', trend: s.revenue?.trend ?? '+0%', up: !String(s.revenue?.trend).startsWith('-'), icon: DollarSign, color: '#8b5cf6', sparkline: s.revenue?.sparkline ?? [0,0,0,0,0,0,0] },
-            { title: "Pending Pay", value: String(s.pendingPayments?.value ?? 0), sub: '', trend: s.pendingPayments?.trend ?? null, up: false, icon: CreditCard, color: '#f59e0b', sparkline: s.pendingPayments?.sparkline ?? [0,0,0,0,0,0,0] },
-            { title: "Available", value: String(s.availableRooms?.value ?? 0), sub: '', trend: s.availableRooms?.trend ?? null, up: false, icon: Bed, color: '#06b6d4', sparkline: s.availableRooms?.sparkline ?? [0,0,0,0,0,0,0] },
-          ]);
-          setOccupancyPct(s.occupancy?.value ?? 0);
-        }
-
-        // Room status
-        if (roomStatusRes.status === 'fulfilled' && roomStatusRes.value?.success) {
-          const rs = roomStatusRes.value.data;
-          const total = rs.total || ((rs.available || 0) + (rs.occupied || 0) + (rs.cleaning || 0) + (rs.maintenance || 0) + (rs.reserved || 0));
-          setTotalRooms(total);
-          const pct = (v) => total > 0 ? Math.round((v / total) * 100) : 0;
-          setRoomStatus([
-            { label: 'Available', count: rs.available || 0, color: '#10b981', pct: pct(rs.available || 0) },
-            { label: 'Occupied', count: rs.occupied || 0, color: '#6366f1', pct: pct(rs.occupied || 0) },
-            { label: 'Cleaning', count: rs.cleaning || 0, color: '#f59e0b', pct: pct(rs.cleaning || 0) },
-            { label: 'Maintenance', count: rs.maintenance || 0, color: '#ef4444', pct: pct(rs.maintenance || 0) },
-          ]);
-        }
-
-        // Arrivals
-        if (arrivalsRes.status === 'fulfilled' && arrivalsRes.value?.success) {
-          setArrivals((arrivalsRes.value.data || []).slice(0, 5).map((a, i) => ({
-            id: i + 1, guest: a.guest?.name || 'Unknown', room: a.room?.type || '', num: a.room?.number || '',
-            time: a.expectedTime || '', source: a.source || a.bookingSource || '', payment: a.paymentStatus || 'unpaid', vip: a.guest?.vip || a.isVip || false,
-          })));
-        }
-
-        // Departures
-        if (deptRes.status === 'fulfilled' && deptRes.value?.success) {
-          setDepartures((deptRes.value.data || []).slice(0, 5).map((d, i) => ({
-            id: i + 1, guest: d.guest?.name || 'Unknown', room: d.room?.type || '', num: d.room?.number || '',
-            time: d.checkOutTime || '', source: d.source || d.bookingSource || '', payment: d.paymentStatus || 'paid', vip: d.guest?.vip || d.isVip || false,
-          })));
-        }
-
-        // Guest Requests
-        if (requestsRes.status === 'fulfilled' && requestsRes.value?.success) {
-          setGuestRequests(mapGuestRequests(requestsRes.value.data));
-        }
-
-        // Activity Feed
-        if (activityRes.status === 'fulfilled' && activityRes.value?.success) {
-          const iconMap = { CalendarCheck, DollarSign, Sparkles, Users, LogOut: LogOutIcon, Wrench };
-          setActivityFeed((activityRes.value.data || []).slice(0, 6).map((a, i) => ({
-            text: a.text || a.description, time: a.timeAgo || a.time || formatTime(a.createdAt),
-            icon: iconMap[a.icon] || CheckCircle, color: a.color || '#6366f1', live: i === 0,
-          })));
-        }
-
-        // Weekly Occupancy
-        if (weeklyRes.status === 'fulfilled' && weeklyRes.value?.success) {
-          const wData = weeklyRes.value.data;
-          setWeeklyOccupancy(Array.isArray(wData) ? wData : wData?.days || []);
-        }
-
-        // Revenue Split
-        if (revenueRes.status === 'fulfilled' && revenueRes.value?.success) {
-          const rv = revenueRes.value.data;
-          setRevenueSegments([
-            { label: 'Rooms', value: rv.rooms || 0, color: '#6366f1' },
-            { label: 'Food & Bev', value: rv.food || 0, color: '#f59e0b' },
-            { label: 'Services', value: rv.services || 0, color: '#10b981' },
-          ]);
-        }
-
-        // Housekeeping mini-list (top 4 items from the housekeeping endpoint)
-        try {
-          const hkRes = await receptionApi.getHousekeepingTasks({ status: 'in-progress,needs-cleaning', limit: 4 });
-          if (hkRes?.success) {
-            setHousekeepingData((hkRes.data || []).slice(0, 4).map(t => ({
-              room: `Room ${t.roomNumber}`, staff: t.assignedToName || 'Pending',
-              status: t.status === 'in-progress' ? 'assigned' : t.status === 'clean' || t.status === 'inspected' ? 'done' : 'pending',
-            })));
-          }
-        } catch { /* ignore housekeeping errors */ }
-
-      } catch { /* silently ignore */ } finally {
-        setDashLoading(false);
+        setOccupancyPct(s.occupancy?.value ?? 0);
       }
-    };
-    fetchDashboard();
+
+      // Room status
+      if (roomStatusRes.status === 'fulfilled' && roomStatusRes.value?.success) {
+        const rs = roomStatusRes.value.data;
+        const total = rs.total || ((rs.available || 0) + (rs.occupied || 0) + (rs.cleaning || 0) + (rs.maintenance || 0) + (rs.reserved || 0));
+        setTotalRooms(total);
+        const pct = (v) => total > 0 ? Math.round((v / total) * 100) : 0;
+        setRoomStatus([
+          { label: 'Available', count: rs.available || 0, color: '#10b981', pct: pct(rs.available || 0) },
+          { label: 'Occupied', count: rs.occupied || 0, color: '#6366f1', pct: pct(rs.occupied || 0) },
+          { label: 'Cleaning', count: rs.cleaning || 0, color: '#f59e0b', pct: pct(rs.cleaning || 0) },
+          { label: 'Maintenance', count: rs.maintenance || 0, color: '#ef4444', pct: pct(rs.maintenance || 0) },
+        ]);
+      }
+
+      // Arrivals
+      if (arrivalsRes.status === 'fulfilled' && arrivalsRes.value?.success) {
+        setArrivals((arrivalsRes.value.data || []).slice(0, 5).map((a, i) => ({
+          id: i + 1, guest: a.guest?.name || 'Unknown', room: a.room?.type || '', num: a.room?.number || '',
+          time: a.expectedTime || '', source: a.source || a.bookingSource || '', payment: a.paymentStatus || 'unpaid', vip: a.guest?.vip || a.isVip || false,
+        })));
+      }
+
+      // Departures
+      if (deptRes.status === 'fulfilled' && deptRes.value?.success) {
+        setDepartures((deptRes.value.data || []).slice(0, 5).map((d, i) => ({
+          id: i + 1, guest: d.guest?.name || 'Unknown', room: d.room?.type || '', num: d.room?.number || '',
+          time: d.checkOutTime || '', source: d.source || d.bookingSource || '', payment: d.paymentStatus || 'paid', vip: d.guest?.vip || d.isVip || false,
+        })));
+      }
+
+      // Guest Requests
+      if (requestsRes.status === 'fulfilled' && requestsRes.value?.success) {
+        setGuestRequests(mapGuestRequests(requestsRes.value.data));
+      }
+
+      // Activity Feed
+      if (activityRes.status === 'fulfilled' && activityRes.value?.success) {
+        const iconMap = { CalendarCheck, DollarSign, Sparkles, Users, LogOut: LogOutIcon, Wrench };
+        setActivityFeed((activityRes.value.data || []).slice(0, 6).map((a, i) => ({
+          text: a.text || a.description, time: a.timeAgo || a.time || formatTime(a.createdAt),
+          icon: iconMap[a.icon] || CheckCircle, color: a.color || '#6366f1', live: i === 0,
+        })));
+      }
+
+      // Weekly Occupancy
+      if (weeklyRes.status === 'fulfilled' && weeklyRes.value?.success) {
+        const wData = weeklyRes.value.data;
+        setWeeklyOccupancy(Array.isArray(wData) ? wData : wData?.days || []);
+      }
+
+      // Revenue Split
+      if (revenueRes.status === 'fulfilled' && revenueRes.value?.success) {
+        const rv = revenueRes.value.data;
+        setRevenueSegments([
+          { label: 'Rooms', value: rv.rooms || 0, color: '#6366f1' },
+          { label: 'Food & Bev', value: rv.food || 0, color: '#f59e0b' },
+          { label: 'Services', value: rv.services || 0, color: '#10b981' },
+        ]);
+      }
+
+      // Housekeeping mini-list (top 4 items from the housekeeping endpoint)
+      try {
+        const hkRes = await receptionApi.getHousekeepingTasks({ status: 'in-progress,needs-cleaning', limit: 4 });
+        if (hkRes?.success) {
+          setHousekeepingData((hkRes.data || []).slice(0, 4).map(t => ({
+            room: `Room ${t.roomNumber}`, staff: t.assignedToName || 'Pending',
+            status: t.status === 'in-progress' ? 'assigned' : t.status === 'clean' || t.status === 'inspected' ? 'done' : 'pending',
+          })));
+        }
+      } catch { /* ignore housekeeping errors */ }
+
+    } catch { /* silently ignore */ } finally {
+      setDashLoading(false);
+    }
   }, [hotelId]);
+
+  useEffect(() => {
+    fetchDashboard();
+  }, [fetchDashboard]);
 
   // ── Send Message (real API) ──
   const handleSendMessage = async () => {
@@ -818,9 +820,9 @@ const DashboardContent = ({ onNavigate }) => {
     { label: 'New Booking', icon: Plus, shortcut: 'N', primary: true, onClick: () => setShowNewBookingModal(true) },
     { label: 'Walk-in Guest', icon: UserPlus, shortcut: 'W', onClick: () => setShowWalkInModal(true) },
     { label: 'Express Checkout', icon: Zap, shortcut: 'E', onClick: () => setShowCheckOutModal(true) },
-    { label: 'Assign Room', icon: Bed, shortcut: 'A', onClick: () => { } },
+    { label: 'Assign Room', icon: Bed, shortcut: 'A', onClick: () => onNavigate?.('rooms') },
     { label: 'Room Change', icon: ArrowRightLeft, shortcut: 'R', onClick: () => setShowRoomChangeModal(true) },
-    { label: 'Generate Invoice', icon: FileText, shortcut: 'I', onClick: () => { } },
+    { label: 'Generate Invoice', icon: FileText, shortcut: 'I', onClick: () => onNavigate?.('billing') },
   ];
 
   const GuestRow = ({ g }) => (
@@ -1016,7 +1018,9 @@ const DashboardContent = ({ onNavigate }) => {
                   ))}
                 </div>
                 <div className="sh-room-bar-wrap">
-                  {roomStatus.map((s, i) => (
+                  {roomStatus
+                    .filter(s => activeRoomFilter === 'all' || s.label.toLowerCase() === activeRoomFilter)
+                    .map((s, i) => (
                     <div className="sh-room-bar-item" key={i}>
                       <div className="sh-room-bar-meta">
                         <div className="sh-room-bar-label">
@@ -1039,7 +1043,7 @@ const DashboardContent = ({ onNavigate }) => {
               <div className="sh-card" style={{ animationDelay: '0.3s' }}>
                 <div className="sh-card-header">
                   <h3 className="sh-card-title">Today's Arrivals</h3>
-                  <button className="sh-view-all-btn">View All <ChevronRight size={14} style={{ verticalAlign: 'middle' }} /></button>
+                  <button className="sh-view-all-btn" onClick={() => onNavigate?.('checkinout')}>View All <ChevronRight size={14} style={{ verticalAlign: 'middle' }} /></button>
                 </div>
                 <div className="sh-card-body" style={{ padding: 0 }}>
                   <div className="sh-table-wrap">
@@ -1053,7 +1057,7 @@ const DashboardContent = ({ onNavigate }) => {
               <div className="sh-card" style={{ animationDelay: '0.35s' }}>
                 <div className="sh-card-header">
                   <h3 className="sh-card-title">Today's Departures</h3>
-                  <button className="sh-view-all-btn">View All <ChevronRight size={14} style={{ verticalAlign: 'middle' }} /></button>
+                  <button className="sh-view-all-btn" onClick={() => onNavigate?.('checkinout')}>View All <ChevronRight size={14} style={{ verticalAlign: 'middle' }} /></button>
                 </div>
                 <div className="sh-card-body" style={{ padding: 0 }}>
                   <div className="sh-table-wrap">
@@ -1108,11 +1112,13 @@ const DashboardContent = ({ onNavigate }) => {
             <div className="sh-card" style={{ animationDelay: '0.25s' }}>
               <div className="sh-card-header">
                 <h3 className="sh-card-title">Guest Requests</h3>
-                <span className="sh-card-badge" style={{ background: 'var(--accent-red-light)', color: 'var(--accent-red)' }}>3 New</span>
+                <span className="sh-card-badge" style={{ background: 'var(--accent-red-light)', color: 'var(--accent-red)' }}>{guestRequests.length} New</span>
               </div>
               <div className="sh-card-body">
                 <div className="sh-request-list">
-                  {guestRequests.map(r => (
+                  {guestRequests.length === 0 ? (
+                    <div style={{ padding: '16px 0', textAlign: 'center', fontSize: 13, color: 'var(--text-tertiary)' }}>No active guest requests</div>
+                  ) : guestRequests.map(r => (
                     <div key={r.id} className={`sh-request-card ${r.priority} ${r.overdue ? 'overdue' : ''}`}>
                       <div className="sh-request-top">
                         <div className="sh-request-room-row">
@@ -1181,29 +1187,40 @@ const DashboardContent = ({ onNavigate }) => {
       {showCmdPalette && (
         <div className="sh-cmd-overlay" onClick={() => setShowCmdPalette(false)}>
           <div className="sh-cmd-box" onClick={e => e.stopPropagation()}>
-            <input className="sh-cmd-input" placeholder="Search guests, rooms, bookings…" autoFocus />
+            <input
+              className="sh-cmd-input"
+              placeholder="Search guests, rooms, bookings…"
+              value={cmdSearch}
+              onChange={(e) => setCmdSearch(e.target.value)}
+              autoFocus
+            />
             <div className="sh-cmd-results">
               {[
-                { icon: Plus, label: 'New Booking', hint: 'Create a reservation' },
-                { icon: UserPlus, label: 'Walk-in Guest', hint: 'Quick check-in' },
-                { icon: Search, label: 'Search Guest', hint: 'Find by name or ID' },
-                { icon: Bed, label: 'Room Status', hint: 'View room availability' },
-                { icon: FileText, label: 'Generate Invoice', hint: 'Create billing' },
-              ].map((item, i) => (
-                <div className="sh-cmd-item" key={i}>
-                  <item.icon size={18} />
-                  <div><div style={{ fontWeight: 600 }}>{item.label}</div><div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{item.hint}</div></div>
-                </div>
-              ))}
+                { icon: Plus, label: 'New Booking', hint: 'Create a reservation', action: () => setShowNewBookingModal(true) },
+                { icon: UserPlus, label: 'Walk-in Guest', hint: 'Quick check-in', action: () => setShowWalkInModal(true) },
+                { icon: Search, label: 'Search Guest', hint: 'Find by name or ID', action: () => onNavigate?.('guests') },
+                { icon: Bed, label: 'Room Status', hint: 'View room availability', action: () => onNavigate?.('rooms') },
+                { icon: FileText, label: 'Generate Invoice', hint: 'Create billing', action: () => onNavigate?.('billing') },
+              ]
+                .filter(item => !cmdSearch.trim() || item.label.toLowerCase().includes(cmdSearch.toLowerCase()) || item.hint.toLowerCase().includes(cmdSearch.toLowerCase()))
+                .map((item, i) => (
+                  <div
+                    className="sh-cmd-item"
+                    key={i}
+                    role="button"
+                    tabIndex={0}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => { setShowCmdPalette(false); setCmdSearch(''); item.action(); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowCmdPalette(false); setCmdSearch(''); item.action(); } }}
+                  >
+                    <item.icon size={18} />
+                    <div><div style={{ fontWeight: 600 }}>{item.label}</div><div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{item.hint}</div></div>
+                  </div>
+                ))}
             </div>
           </div>
         </div>
       )}
-
-      {/* ── Messaging FAB ── */}
-      <button className="sh-fab-msg" onClick={() => setShowMessaging(true)} title="Send Message">
-        <MessageCircle size={22} />
-      </button>
 
       {/* ── Messaging Panel ── */}
       {showMessaging && (
@@ -1279,10 +1296,10 @@ const DashboardContent = ({ onNavigate }) => {
       )}
 
       {/* ── Modals ── */}
-      <NewBookingModal isOpen={showNewBookingModal} onClose={() => setShowNewBookingModal(false)} isDark={isDark} hotelId={hotelId} />
-      <WalkInGuestModal isOpen={showWalkInModal} onClose={() => setShowWalkInModal(false)} isDark={isDark} hotelId={hotelId} />
-      <ExpressCheckOutModal isOpen={showCheckOutModal} onClose={() => setShowCheckOutModal(false)} isDark={isDark} activeBookingId={activeBookingId} hotelId={hotelId} />
-      <RoomChangeModal isOpen={showRoomChangeModal} onClose={() => setShowRoomChangeModal(false)} isDark={isDark} activeBookingId={activeBookingId} hotelId={hotelId} />
+      <NewBookingModal isOpen={showNewBookingModal} onClose={() => { setShowNewBookingModal(false); fetchDashboard(); }} isDark={isDark} hotelId={hotelId} />
+      <WalkInGuestModal isOpen={showWalkInModal} onClose={() => { setShowWalkInModal(false); fetchDashboard(); }} isDark={isDark} hotelId={hotelId} />
+      <ExpressCheckOutModal isOpen={showCheckOutModal} onClose={() => { setShowCheckOutModal(false); fetchDashboard(); }} isDark={isDark} activeBookingId={activeBookingId} hotelId={hotelId} />
+      <RoomChangeModal isOpen={showRoomChangeModal} onClose={() => { setShowRoomChangeModal(false); fetchDashboard(); }} isDark={isDark} activeBookingId={activeBookingId} hotelId={hotelId} />
     </div>
   );
 };

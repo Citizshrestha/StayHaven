@@ -32,6 +32,7 @@ import useTableControls from '../hooks/useTableControls';
 import { exportToCsv } from '../utils/csv';
 import { escapeHtml } from '../utils/html';
 import { getBillingSummary, getInvoices, getBillingMethods, getBillingTransactions } from '../services/billingApi';
+import useHotelId from '../hooks/useHotelId';
 
 const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN')}`;
 const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('en-IN') : '—');
@@ -67,6 +68,7 @@ function KpiSkeleton() {
 }
 
 export default function BillingManagement() {
+  const hotelId = useHotelId();
   const [tab, setTab] = useState('invoices');
 
   // Invoices
@@ -94,11 +96,12 @@ export default function BillingManagement() {
     setLoading(true);
     setError('');
     try {
+      const hp = hotelId ? { hotelId } : {};
       const [invRes, sumRes, txRes, methRes] = await Promise.all([
-        getInvoices({ page: invoicePage, limit: invoicePageSize, search: debouncedInvoiceSearch || undefined }),
-        getBillingSummary(),
-        getBillingTransactions({ page: 1, limit: 50 }),
-        getBillingMethods(),
+        getInvoices({ ...hp, page: invoicePage, limit: invoicePageSize, search: debouncedInvoiceSearch || undefined }),
+        getBillingSummary(hp),
+        getBillingTransactions({ ...hp, page: 1, limit: 50 }),
+        getBillingMethods(hp),
       ]);
       // getInvoices: { success, data: [], pagination, summary }
       // Normalize to handle both { data: [] } and direct arrays
@@ -118,7 +121,7 @@ export default function BillingManagement() {
     } finally {
       setLoading(false);
     }
-  }, [invoicePage, debouncedInvoiceSearch]);
+  }, [hotelId, invoicePage, debouncedInvoiceSearch]);
 
   useEffect(() => {
     fetchAll();
@@ -133,13 +136,14 @@ export default function BillingManagement() {
     return invoices;
   }, [invoices]);
 
-  const { paged: pagedInvoices, page, setPage, pageSize, totalItems, sortKey, sortDir, toggleSort } = useTableControls(
+  const { paged: pagedInvoices, sortKey, sortDir, toggleSort } = useTableControls(
     invoiceRows,
     {
       pageSize: invoicePageSize,
-      initialSortKey: 'issuedAt',
+      initialSortKey: 'date',
       initialSortDir: 'desc',
       accessors: {
+        id: (r) => r.invoiceId || r._id || '',
         amount: (r) => r.charges?.total ?? r.paid ?? 0,
         guest: (r) => r.guestName || '',
         date: (r) => r.issuedAt || r.createdAt || '',
@@ -333,7 +337,7 @@ export default function BillingManagement() {
                   )}
                 </tbody>
               </Table>
-              <Pagination page={page} pageSize={pageSize} totalItems={totalItems || invoiceTotal} onPageChange={setPage} itemLabel="invoices" />
+              <Pagination page={invoicePage} pageSize={invoicePageSize} totalItems={invoiceTotal} onPageChange={setInvoicePage} itemLabel="invoices" />
             </>
           )}
         </>

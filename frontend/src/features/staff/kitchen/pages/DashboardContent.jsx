@@ -129,13 +129,13 @@ const DashboardContent = ({
         {/* Filter Tabs - Redesigned */}
         <div style={{
           display: "flex",
-          gap: "8px",
+          gap: isMobile ? "6px" : "8px",
           overflowX: "auto",
           paddingBottom: "4px",
-          paddingLeft: "16px",
-          paddingRight: isMobile ? "16px" : "8px",
-          marginLeft: "-16px",
-          marginRight: isMobile ? "-16px" : "0",
+          paddingLeft: isMobile ? "10px" : "16px",
+          paddingRight: isMobile ? "10px" : "8px",
+          marginLeft: isMobile ? "-10px" : "-16px",
+          marginRight: isMobile ? "-10px" : "0",
           WebkitOverflowScrolling: "touch",
           scrollbarWidth: "none",
           msOverflowStyle: "none",

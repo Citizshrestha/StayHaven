@@ -37,6 +37,17 @@ const resolveHotelId = async () => {
   const cached = getActiveProperty();
   if (cached?._id) return cached._id;
   try {
+    const rawUser = sessionStorage.getItem("staffUser");
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      const prop = parsed?.activeProperty || parsed?.assignedProperties?.[0];
+      const propId = prop?._id || (typeof prop === "string" ? prop : null);
+      if (propId) return propId;
+    }
+  } catch {
+    /* ignore */
+  }
+  try {
     const profile = await getStaffProfile();
     const property = profile?.user?.assignedProperties?.[0];
     if (property?._id) {
@@ -762,6 +773,7 @@ const TableBillsPanel = ({ title = "Bills" }) => {
       const res = await getDiningSessions({ hotelId, status: view === "open" ? "open" : "all" });
       const list = view === "open" ? res.data : res.data.filter((s) => s.status !== "open");
       setSessions(list);
+      setSelectedId((prev) => (prev && list.some((s) => s._id === prev) ? prev : list[0]?._id || null));
       setError("");
     } catch (err) {
       setError(errorText(err, "Bills could not be loaded"));
@@ -864,7 +876,7 @@ const TableBillsPanel = ({ title = "Bills" }) => {
         <div className="tb-layout">
           <div>
             <div className="tb-actions" style={{ marginBottom: 10 }}>
-              {[["all", "All"], ["dineIn", "Tables"], ["takeaway", "Takeaway"]].map(([v, label]) => (
+              {[["all", "All"], ["dineIn", "Tables"], ["takeaway", "Takeaway"], ["roomService", "Rooms"]].map(([v, label]) => (
                 <button key={v} type="button" className="tb-chip" aria-pressed={typeFilter === v} onClick={() => setTypeFilter(v)}>{label}</button>
               ))}
             </div>

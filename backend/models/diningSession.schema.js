@@ -72,9 +72,10 @@ const diningSessionSchema = new mongoose.Schema(
   {
     hotel: { type: mongoose.Schema.Types.ObjectId, ref: "Hotel", required: true, index: true },
     company: { type: mongoose.Schema.Types.ObjectId, ref: "Company" },
-    type: { type: String, enum: ["dineIn", "takeaway"], required: true },
+    type: { type: String, enum: ["dineIn", "takeaway", "roomService"], required: true },
     table: { type: mongoose.Schema.Types.ObjectId, ref: "HotelTable" },
     tableNumber: { type: String, trim: true },
+    roomNumber: { type: String, trim: true },
 
     status: { type: String, enum: ["open", "closed", "void"], default: "open" },
     // true exactly while status === "open"; backs the one-open-tab-per-table

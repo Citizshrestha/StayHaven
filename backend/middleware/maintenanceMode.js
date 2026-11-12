@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { PlatformSettings } from "../models/platformSettings.model.js";
 
 const ALWAYS_EXEMPT_PREFIXES = [
@@ -85,7 +86,7 @@ const buildMaintenanceResponse = (settings) =>
 
 export const getMaintenanceStatus = async (req, res) => {
   try {
-    const settings = await PlatformSettings.findById("singleton").lean();
+    const settings = mongoose.connection.readyState === 1 ? await PlatformSettings.findById("singleton").lean() : null;
 
     res.json({
       success: true,
@@ -107,11 +108,11 @@ export const getMaintenanceStatus = async (req, res) => {
 
 export const checkMaintenanceMode = async (req, res, next) => {
   try {
-    if (isAlwaysExempt(req.path)) {
+    if (isAlwaysExempt(req.path) || mongoose.connection.readyState !== 1) {
       return next();
     }
 
-    const settings = await PlatformSettings.findById("singleton").lean();
+    const settings = mongoose.connection.readyState === 1 ? await PlatformSettings.findById("singleton").lean() : null;
 
     if (!settings?.maintenanceMode) {
       return next();
