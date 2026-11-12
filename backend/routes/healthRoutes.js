@@ -39,15 +39,17 @@ router.get("/", async (req, res) => {
     const uptimeSeconds = Math.floor(process.uptime());
     const uptimeFormatted = formatUptime(uptimeSeconds);
 
-    // Overall health status
+    // Overall health status: return 200 so platform liveness/deploy probes
+    // (e.g. Render /health check) do not kill the container while MongoDB is
+    // still connecting/reconnecting in the background. Readiness probes use /health/ready.
     const isHealthy = dbHealthy;
-    const statusCode = isHealthy ? 200 : 503;
+    const statusCode = 200;
 
     // Response time
     const responseTime = Date.now() - startTime;
 
     const healthData = {
-      status: isHealthy ? "healthy" : "unhealthy",
+      status: isHealthy ? "healthy" : "degraded",
       timestamp: new Date().toISOString(),
       database: {
         status: dbStatus,

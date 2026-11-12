@@ -442,33 +442,29 @@ const startServer = async () => {
 let stopWalletReconciliation = null;
 let shuttingDown = false;
 
-// Establish dependencies in order. The previous fire-and-forget startup let
-// Express report itself ready while MongoDB was still failing in the
-// background, and role seeding raced Mongoose's initial connection.
+// Bind the HTTP port first so Render/container health checks detect the open
+// port immediately, then establish the MongoDB connection and seed roles.
 const bootstrapServer = async () => {
+  await startServer();
+  stopWalletReconciliation = startWalletReconciliation();
+
   const databaseConnected = await connectDB();
 
   if (databaseConnected) {
     await seedRoles();
   } else {
-    logger.warn("Skipping role seeding because MongoDB is unavailable");
-    // Keep retrying in the background so the API recovers without a restart.
-    if (process.env.NODE_ENV !== "production") {
-      const retry = setInterval(async () => {
-        if (shuttingDown || mongoose.connection.readyState === 1) return clearInterval(retry);
-        if (mongoose.connection.readyState === 2) return;
-        logger.info("Retrying MongoDB connection...");
-        if (await connectDB()) {
-          clearInterval(retry);
-          await seedRoles().catch(e => logger.error("Role seeding failed", { message: e?.message }));
-        }
-      }, 30000);
-      retry.unref?.();
-    }
+    logger.warn("Skipping initial role seeding because MongoDB is unavailable — will retry in background");
+    const retry = setInterval(async () => {
+      if (shuttingDown || mongoose.connection.readyState === 1) return clearInterval(retry);
+      if (mongoose.connection.readyState === 2) return;
+      logger.info("Retrying MongoDB connection...");
+      if (await connectDB()) {
+        clearInterval(retry);
+        await seedRoles().catch(e => logger.error("Role seeding failed", { message: e?.message }));
+      }
+    }, 15000);
+    retry.unref?.();
   }
-
-  await startServer();
-  stopWalletReconciliation = startWalletReconciliation();
 };
 
 bootstrapServer().catch((err) => {
