@@ -15,8 +15,10 @@ export const transporter = nodemailer.createTransport({
   // ponytail: self-signed cert issue in dev environments, remove in production
   tls: process.env.NODE_ENV === 'production' ? {} : { rejectUnauthorized: false },
   auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
+    // Gmail app passwords are shown with spaces (groups of 4) when created —
+    // strip whitespace so a copy-pasted password doesn't fail auth (535).
+    user: process.env.SMTP_USER?.trim(),
+    pass: process.env.SMTP_PASS?.replace(/\s+/g, ''),
   },
 });
 

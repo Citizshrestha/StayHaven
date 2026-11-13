@@ -533,7 +533,13 @@ export const NotificationProvider = ({ children }) => {
         // Persisted "new order" alert: route through the same path so it's
         // deduped against the socket event (and still alerts if this staff
         // member's socket never joined the hotel room).
-        if (data?.type === NOTIFICATION_TYPES.NEW_ORDER) {
+        const isPersistedNewOrder =
+          data?.type === NOTIFICATION_TYPES.NEW_ORDER ||
+          (data?.type === 'order_status' &&
+            /^New Order\b/i.test(String(data.title || "")) &&
+            data.payload?.orderId);
+
+        if (isPersistedNewOrder) {
           const p = data.payload || {};
           alertNewOrder({
             orderId: p.orderId ? String(p.orderId) : null,

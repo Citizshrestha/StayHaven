@@ -207,6 +207,21 @@ export const initSocket = (httpServer) => {
       }
     });
 
+    // Presence snapshot on demand: chat panels mount after join-role, so the
+    // one-shot snapshot at join time was missed. Panels request this on mount
+    // and after every reconnect so online/offline status is correct.
+    socket.on("get-online-users", ({ hotelId } = {}) => {
+      if (!hotelId) return;
+      const onlineUsersInHotel = Array.from(onlineUsers.entries())
+        .filter(([_, userData]) => userData.hotelId === hotelId)
+        .map(([userId, userData]) => ({
+          userId,
+          fullname: userData.fullname,
+          role: userData.role,
+        }));
+      socket.emit("online-users", onlineUsersInHotel);
+    });
+
     // Handle waiter acknowledging a call
     socket.on("acknowledge-call", (data) => {
       const { callId, hotelId, waiterId, waiterName } = data;
@@ -226,6 +241,8 @@ export const initSocket = (httpServer) => {
         case 'waiter':        return [`hotel-${hotelId}-waiters`, `hotel-${hotelId}-chiefs`, `hotel-${hotelId}-receptionists`];
         case 'chef':          return [`hotel-${hotelId}-chiefs`, `hotel-${hotelId}-waiters`, `hotel-${hotelId}-receptionists`];
         case 'receptionist':  return [`hotel-${hotelId}-receptionists`, `hotel-${hotelId}-managers`];
+        case 'reception':     return [`hotel-${hotelId}-receptionists`, `hotel-${hotelId}-managers`];
+        case 'room-service':  return [`hotel-${hotelId}-waiters`, `hotel-${hotelId}-chiefs`, `hotel-${hotelId}-receptionists`];
         case 'all':           return [`hotel-${hotelId}`];
         default:              return [`hotel-${hotelId}-${channel}s`];
       }

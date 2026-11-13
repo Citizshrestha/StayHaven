@@ -100,6 +100,19 @@ export const SocketProvider = ({ children }) => {
     const isGuestUser = !!(guestToken && guestUserId && guestRole === "guest");
     const isQrGuest = !!qrGuestSessionId && !isStaffUser && !isGuestUser;
 
+    // Staff hotel scope: prefer the active property, but fall back to the first
+    // assigned property (same fallbacks MessagingPanel uses) so the socket joins
+    // the same hotel rooms the chat panel targets. Without this, a missing
+    // activeProperty left every contact stuck on "Offline" and channel typing
+    // messages routed to rooms the user was never in.
+    const firstAssigned = staffUser?.assignedProperties?.[0];
+    const staffHotelId = isStaffUser
+      ? (activeProperty?._id
+        || (typeof activeProperty === 'string' && activeProperty)
+        || (typeof firstAssigned === 'object' ? firstAssigned?._id : firstAssigned)
+        || null)
+      : null;
+
     // Only connect when we have a meaningful identity
     if (!isStaffUser && !isGuestUser && !isQrGuest) {
       setSocket(null);
@@ -120,7 +133,7 @@ export const SocketProvider = ({ children }) => {
           token: staffAccessToken || undefined,
           userId: staffUser._id,
           role: staffUser.role,
-          hotelId: activeProperty?._id || null,
+          hotelId: staffHotelId,
         }
       : isGuestUser
       ? {
@@ -160,13 +173,13 @@ export const SocketProvider = ({ children }) => {
       setIsConnected(true);
 
       if (isStaffUser) {
-        if (activeProperty?._id) {
-          socketInstance.emit("join-hotel", activeProperty._id);
+        if (staffHotelId) {
+          socketInstance.emit("join-hotel", staffHotelId);
         }
         // Without a hotelId the server joins only the personal room
         // (user-<id>), which is all a platform-level admin needs.
         socketInstance.emit("join-role", {
-          hotelId: activeProperty?._id || undefined,
+          hotelId: staffHotelId || undefined,
           role: staffUser.role,
           userId: staffUser._id,
           fullname: staffUser.fullname || staffUser.name || "Unknown",
