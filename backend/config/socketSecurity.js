@@ -49,12 +49,17 @@ export async function authorizeSocketPacket(socket, packet) {
     Object.assign(data, { userId: auth.userId, role: auth.role, fullname: auth.fullname });
     return true;
   }
+  // Presence snapshot request — the join-time snapshot is emitted before chat
+  // panels mount, so panels ask for a fresh one (and after every reconnect).
+  if (event === 'get-online-users') {
+    return Boolean(data?.hotelId) && canJoinHotel(socket, data.hotelId);
+  }
   const relays = new Set(['typing', 'stop-typing', 'acknowledge-call', 'answer-call', 'decline-call', 'end-call', 'webrtc-offer', 'webrtc-answer', 'webrtc-ice-candidate']);
   if (!relays.has(event)) return false;
   Object.assign(data, { userId: auth.userId, fullname: auth.fullname, waiterId: auth.userId, waiterName: auth.fullname });
   if (event === 'typing' || event === 'stop-typing') {
     if (!(await canJoinHotel(socket, data.hotelId))) return false;
-    if (!['waiter', 'chef', 'receptionist', 'all', 'direct'].includes(data.channel)) return false;
+    if (!['waiter', 'chef', 'receptionist', 'all', 'direct', 'reception', 'room-service'].includes(data.channel)) return false;
     if (data.channel !== 'direct') return true;
     if (!isId(data.recipientId)) return false;
     const recipient = await User.findById(data.recipientId).select('company assignedProperties isActive isDeleted');

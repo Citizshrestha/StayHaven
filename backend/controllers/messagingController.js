@@ -141,6 +141,11 @@ export const sendMessage = asyncHandler(async (req, res) => {
             messageType: message.messageType,
             roomNumber: message.roomNumber,
             createdAt: message.createdAt,
+            // Needed by clients to match the message to the open conversation
+            // (sender's other tabs/devices append via msg.recipient).
+            recipient: message.recipient?._id || message.recipient || undefined,
+            guestUser: message.guestUser || undefined,
+            hotel: message.hotel || undefined,
         };
 
         // Broadcast to appropriate rooms based on channel

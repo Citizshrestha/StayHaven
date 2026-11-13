@@ -396,6 +396,7 @@ const MessagingPanel = ({
     const loadConversationsRef = useRef(null);
     const cancelledCallPendingRef = useRef(false); // tracks cancel clicked before initiateCall REST returns
     const pendingOfferRef = useRef(null); // buffers webrtc-offer if it arrives before callee answers
+    const answeringCallRef = useRef(null); // tracks callId currently being answered (double-click guard)
     const currentUserId = staffUser?._id;
     const hotelId = useMemo(() => {
         if (activeProperty?._id) return activeProperty._id;
@@ -548,6 +549,16 @@ const MessagingPanel = ({
             messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
         }
     }, [messages, typingUsers]);
+
+    // Ask the server for a fresh presence snapshot whenever the socket connects
+    // or reconnects. The join-time snapshot is emitted before this panel mounts
+    // (or is missed across reconnects), so without this every contact shows
+    // "Offline" until someone happens to toggle their status.
+    useEffect(() => {
+        if (isConnected && emit && hotelId) {
+            emit('get-online-users', { hotelId });
+        }
+    }, [isConnected, emit, hotelId]);
 
     // Focus input when chat opens
     useEffect(() => {
@@ -851,6 +862,7 @@ const MessagingPanel = ({
         if (!activeCall) {
             webrtcStartedRef.current = null;
             pendingOfferRef.current = null;
+            answeringCallRef.current = null;
         }
     }, [activeCall]);
 
@@ -1056,7 +1068,31 @@ const MessagingPanel = ({
         if (!activeCall?.id) return;
         const callId = activeCall.id;
         const callHotelId = activeCall.hotelId || hotelId;
+        // Re-entry guard: a double-click on Accept must not run this flow twice
+        if (answeringCallRef.current === callId) return;
+        answeringCallRef.current = callId;
         unlockAudio(); // Unlock AudioContext on user gesture so sounds work later
+
+        // Update local state first so incoming webrtc-offer knows call is answered
+        setActiveCall(prev => prev ? {
+            ...prev,
+            status: 'answered',
+            startTime: Date.now(),
+            connectionState: 'connecting',
+        } : null);
+
+        // Notify the caller FIRST — before touching the microphone. getUserMedia
+        // can block for seconds (permission prompt, slow device) and if it throws
+        // the old ordering silently swallowed the accept signal, leaving the
+        // caller stuck on "Calling..." while the callee sat on "Connecting audio...".
+        // Socket emit and REST are two independent paths: the REST call makes the
+        // SERVER emit call-status-update to both rooms, so either one alone is
+        // enough to move the caller out of "Calling...".
+        if (emit) {
+            emit('answer-call', { callId, hotelId: callHotelId });
+        }
+        messagingApi.updateCallStatus(callId, { callStatus: 'answered', hotelId: callHotelId })
+            .catch(err => console.error('Failed to persist answered call status:', err));
 
         try {
             // Pre-initialize WebRTC and pre-acquire local stream on user click gesture
@@ -1068,20 +1104,11 @@ const MessagingPanel = ({
             });
             await webrtcManager.getLocalStream();
 
-            // Update local state first so incoming webrtc-offer knows call is answered
             setActiveCall(prev => prev ? {
                 ...prev,
-                status: 'answered',
-                startTime: Date.now(),
-                connectionState: 'connecting',
                 usingFallbackMic: webrtcManager.usingFallbackMic,
                 micWarning: webrtcManager.micWarning,
             } : null);
-
-            // Emit socket event immediately so caller starts WebRTC offer right away
-            if (emit) {
-                emit('answer-call', { callId, hotelId: callHotelId });
-            }
 
             // If webrtc-offer already arrived before Answer finished, process it now
             if (pendingOfferRef.current && String(pendingOfferRef.current.callId) === String(callId)) {
@@ -1089,11 +1116,11 @@ const MessagingPanel = ({
                 pendingOfferRef.current = null;
                 await webrtcManager.handleOffer({ ...buffered, hotelId: callHotelId });
             }
-
-            // Persist to backend (also triggers call-status-update to both users)
-            await messagingApi.updateCallStatus(callId, { callStatus: 'answered', hotelId: callHotelId });
         } catch (err) {
-            console.error('Failed to answer call:', err);
+            // Mic setup failed, but the call is already accepted and the caller
+            // was notified. The callee's webrtc-offer handler acquires its own
+            // stream (with a silent-fallback on failure), so keep the modal up.
+            console.error('Failed to set up audio after answering:', err);
         }
     };
 

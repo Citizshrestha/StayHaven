@@ -345,7 +345,7 @@ export const createOrder = asyncHandler(async (req, res) => {
       createNotificationInternal({
         userId: staff._id,
         senderId: req.user._id,
-        type: 'order_status',
+        type: 'new_order',
         title: `New Order #${order.orderNumber}`,
         message: `New order #${order.orderNumber} for ${location}`,
         priority: order.priority === 'high' ? 'high' : 'medium',

@@ -121,18 +121,16 @@ const PaymentDialog = ({ session, onClose, onPaid }) => {
     return "";
   };
 
-  const submit = async (e) => {
-    e.preventDefault();
-    const problem = validate();
-    if (problem) { setError(problem); return; }
+  // Shared payment recording — used by both the one-tap cash button and the form
+  const savePayment = async ({ payMethod, payAmount, payTendered, payRef }) => {
     setBusy(true);
     setError("");
     try {
       const res = await recordDiningPayment(session._id, {
-        method,
-        amount: Math.round(amt * 100) / 100,
-        tendered: method === "cash" ? Math.round(handed * 100) / 100 : undefined,
-        reference: reference.trim() || undefined,
+        method: payMethod,
+        amount: Math.round(payAmount * 100) / 100,
+        tendered: payMethod === "cash" ? Math.round(payTendered * 100) / 100 : undefined,
+        reference: payRef || undefined,
         idempotencyKey: keyRef.current,
       });
       keyRef.current = newIdempotencyKey("pay");
@@ -146,10 +144,33 @@ const PaymentDialog = ({ session, onClose, onPaid }) => {
     }
   };
 
+  const submit = async (e) => {
+    e.preventDefault();
+    const problem = validate();
+    if (problem) { setError(problem); return; }
+    await savePayment({ payMethod: method, payAmount: amt, payTendered: handed, payRef: reference.trim() });
+  };
+
+  // One-tap path for the 95% case: guest handed exact cash for the full balance
+  const quickCash = () => {
+    if (busy || !(balance > 0)) return;
+    savePayment({ payMethod: "cash", payAmount: balance, payTendered: balance, payRef: "" });
+  };
+
   return (
     <Modal title={`Take payment · ${tabTitle(session)}`} onClose={onClose} busy={busy}>
       <form className="tb-form" onSubmit={submit} noValidate>
         <div className="tb-alert info">Balance due <strong>{money(balance)}</strong></div>
+
+        {/* One-tap path: the common "guest handed exact cash" case */}
+        <button type="button" className="tb-btn primary block" onClick={quickCash} disabled={busy || !(balance > 0)}>
+          <Receipt size={16} aria-hidden="true" />
+          {busy ? "Recording…" : `Cash · ${money(balance)} — full payment`}
+        </button>
+        <p style={{ margin: "8px 0 0", textAlign: "center", fontSize: 12, opacity: 0.65 }}>
+          Paid a different way, or splitting the bill? Enter the details below.
+        </p>
+
         <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
           <legend className="tb-field" style={{ padding: 0 }}><span style={{ fontSize: 12, fontWeight: 700 }}>Method</span></legend>
           <div className="tb-methods">
@@ -161,8 +182,9 @@ const PaymentDialog = ({ session, onClose, onPaid }) => {
           </div>
         </fieldset>
         <div className="tb-field">
-          <label htmlFor="tb-amount">Amount (split the bill by entering less than the balance)</label>
+          <label htmlFor="tb-amount">Amount</label>
           <input id="tb-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-describedby="tb-pay-error" />
+          <p style={{ margin: "6px 0 0", fontSize: 12, opacity: 0.65 }}>Leave as {money(balance)} to take the full amount — enter less to split the bill.</p>
         </div>
         {method === "cash" && (
           <div className="tb-field">
@@ -179,7 +201,7 @@ const PaymentDialog = ({ session, onClose, onPaid }) => {
         )}
         {error && <div id="tb-pay-error" className="tb-alert error" role="alert">{error}</div>}
         <button type="submit" className="tb-btn primary block" disabled={busy}>
-          <CreditCard size={16} aria-hidden="true" /> {busy ? "Recording…" : `Record ${Number.isFinite(amt) ? money(amt) : "payment"}`}
+          <CreditCard size={16} aria-hidden="true" /> {busy ? "Recording…" : "Record payment"}
         </button>
       </form>
     </Modal>
