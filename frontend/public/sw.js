@@ -1,19 +1,31 @@
 /* StayHaven service worker — minimal PWA support.
  *
  * Strategy:
- *  - App shell + manifest: precached at install.
+ *  - App shell + manifest: precached at install (each asset cached
+ *    individually so one failed asset can't break the whole precache).
  *  - Navigation requests: network-first (always try fresh HTML), fall back to
- *    the cached shell when offline.
- *  - Same-origin static assets (js/css/img/fonts): stale-while-revalidate.
+ *    the cached shell when offline, and finally to a minimal offline page —
+ *    respondWith() must NEVER resolve with undefined.
+ *  - Same-origin static assets (js/css/img/fonts): cache-first, refresh in
+ *    the background.
  *  - Cross-origin requests (REST API, Socket.io, Stripe): NEVER intercepted.
  */
-const CACHE_NAME = 'stayhaven-v1';
+const CACHE_NAME = 'stayhaven-v2';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/logo.png'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      // Cache individually — addAll() is all-or-nothing and a single failed
+      // asset would leave the shell empty (causing undefined respondWith).
+      await Promise.all(
+        SHELL_ASSETS.map((asset) =>
+          cache.add(new Request(asset, { cache: 'reload' })).catch(() => {})
+        )
+      );
+    })()
   );
 });
 
@@ -29,6 +41,21 @@ self.addEventListener('activate', (event) => {
     })()
   );
 });
+
+/** Offline page so respondWith always gets a valid Response */
+const OFFLINE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+<title>StayHaven — Offline</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;background:#0f172a;color:#fff}
+div{text-align:center;padding:24px}h1{font-size:20px}p{opacity:.7;font-size:14px}</style></head>
+<body><div><h1>You're offline</h1><p>Reconnect and reload to use StayHaven.</p></div></body></html>`;
+
+function offlineResponse() {
+  return new Response(OFFLINE_HTML, {
+    status: 503,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -49,28 +76,56 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put('/index.html', copy))
+              .catch(() => {});
+          }
           return response;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(async () => {
+          const cached =
+            (await caches.match('/index.html')) || (await caches.match('/'));
+          return cached || offlineResponse();
+        })
     );
     return;
   }
 
   // Same-origin static assets: cache-first, refresh in the background
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const fetchPromise = fetch(request)
-        .then((response) => {
-          if (response && response.ok && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached);
-      return cached || fetchPromise;
-    })
+    (async () => {
+      const cached = await caches.match(request);
+      if (cached) {
+        // Refresh in the background
+        fetch(request)
+          .then((response) => {
+            if (response && response.ok && response.type === 'basic') {
+              const copy = response.clone();
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(request, copy))
+                .catch(() => {});
+            }
+          })
+          .catch(() => {});
+        return cached;
+      }
+      try {
+        const response = await fetch(request);
+        if (response && response.ok && response.type === 'basic') {
+          const copy = response.clone();
+          caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.put(request, copy))
+            .catch(() => {});
+        }
+        return response;
+      } catch (err) {
+        return new Response('', { status: 504, statusText: 'Offline' });
+      }
+    })()
   );
 });
