@@ -9,7 +9,7 @@ import { fetchCsrfToken } from "../core/utils/csrf";
 // ERROR BOUNDARY (Must be imported first)
 // ============================================
 import ErrorBoundary from "../shared/components/ErrorBoundary";
-
+import InstallAppPrompt from "../shared/components/InstallAppPrompt";
 // ============================================
 // CORE - Context Providers (Global State)
 // ============================================
@@ -429,6 +429,9 @@ const App = () => {
             </NotificationProvider>
           </SocketProvider>
         </StaffAuthProvider>
+
+        {/* PWA install prompt ("Install StayHaven" as a standalone app) */}
+        <InstallAppPrompt />
 
         {/* Toast Container */}
         <ToastContainer

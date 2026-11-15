@@ -72,6 +72,18 @@ console.warn = (...args) => {
   originalWarn.apply(console, args);
 };
 
+// ── PWA: register service worker (enables "Install StayHaven" app) ──
+// Only on https (or localhost) so dev over plain IP doesn't spam errors.
+if ('serviceWorker' in navigator) {
+    const swOk = window.location.protocol === 'https:' ||
+        ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    if (swOk) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('/sw.js').catch(() => { /* SW is best-effort */ });
+        });
+    }
+}
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ThemeProvider>

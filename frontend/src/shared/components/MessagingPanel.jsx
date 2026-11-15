@@ -194,10 +194,11 @@ const MessageBubble = ({ message, isSent, isChannel = false }) => {
 /**
  * CallModal - Voice call UI with sound effects
  */
-const CallModal = ({ call, onAnswer, onDecline, onEnd }) => {
+const CallModal = ({ call, onAnswer, onDecline, onEnd, onRetryMic }) => {
     const [duration, setDuration] = useState(0);
     const [isMuted, setIsMuted] = useState(false);
     const [isSpeaker, setIsSpeaker] = useState(true);
+    const [isRetryingMic, setIsRetryingMic] = useState(false);
     const timerRef = useRef(null);
 
     // Sound management based on call status.
@@ -272,19 +273,49 @@ const CallModal = ({ call, onAnswer, onDecline, onEnd }) => {
                 </p>
 
                 {call.status === 'answered' && call.micWarning && (
-                    <p style={{
+                    <div style={{
                         fontSize: 11,
                         color: '#fcd34d',
                         background: 'rgba(245, 158, 11, 0.16)',
                         border: '1px solid rgba(251, 191, 36, 0.3)',
                         borderRadius: 8,
-                        padding: '4px 10px',
+                        padding: '6px 10px 8px',
                         margin: '6px auto 2px',
                         maxWidth: 240,
                         lineHeight: 1.35,
                     }}>
-                        {call.micWarning}
-                    </p>
+                        <p style={{ margin: 0 }}>{call.micWarning}</p>
+                        {typeof onRetryMic === 'function' && (
+                            <button
+                                type="button"
+                                disabled={isRetryingMic}
+                                onClick={async () => {
+                                    setIsRetryingMic(true);
+                                    try { await onRetryMic(); } finally { setIsRetryingMic(false); }
+                                }}
+                                style={{
+                                    marginTop: 6,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 5,
+                                    padding: '4px 12px',
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    color: '#fff',
+                                    background: '#f59e0b',
+                                    border: 'none',
+                                    borderRadius: 999,
+                                    cursor: 'pointer',
+                                    opacity: isRetryingMic ? 0.6 : 1,
+                                }}
+                            >
+                                {isRetryingMic
+                                    ? <Loader2 size={12} className="msg-spin" />
+                                    : <Mic size={12} />}
+                                {isRetryingMic ? 'Retrying…' : 'Retry Mic'}
+                            </button>
+                        )}
+                    </div>
                 )}
 
                 {call.status === 'answered' && (
@@ -1124,6 +1155,16 @@ const MessagingPanel = ({
         }
     };
 
+    // Retry microphone after permission was granted in browser settings mid-call
+    const handleRetryMic = async () => {
+        const ok = await webrtcManager.retryMicrophone();
+        if (ok) {
+            setActiveCall(prev => prev
+                ? { ...prev, usingFallbackMic: false, micWarning: null }
+                : null);
+        }
+    };
+
     // Decline call
     const handleDeclineCall = async () => {
         if (!activeCall) return;
@@ -1942,6 +1983,7 @@ const MessagingPanel = ({
                     onAnswer={handleAnswerCall}
                     onDecline={handleDeclineCall}
                     onEnd={handleEndCall}
+                    onRetryMic={handleRetryMic}
                 />
             )}
         </>
