@@ -24,7 +24,25 @@ const ICE_SERVERS = [
     { urls: 'stun:stun2.l.google.com:19302' },
     { urls: 'stun:stun3.l.google.com:19302' },
     { urls: 'stun:stun4.l.google.com:19302' },
-    { urls: 'stun:stun.stunprotocol.org:3478' },
+    // TURN relay — REQUIRED for calls between different networks (e.g. a phone
+    // on mobile data calling a laptop on home/office WiFi). STUN alone cannot
+    // punch through carrier/symmetric NATs, which made every cross-network
+    // call hang on "Connecting audio...". Open Relay (openrelay.metered.ca)
+    // is a free public TURN service. For production, set VITE_TURN_URL /
+    // VITE_TURN_USERNAME / VITE_TURN_CREDENTIAL env vars to use your own
+    // TURN server instead.
+    ...(import.meta.env?.VITE_TURN_URL ? [
+        {
+            urls: import.meta.env.VITE_TURN_URL,
+            ...(import.meta.env.VITE_TURN_USERNAME ? { username: import.meta.env.VITE_TURN_USERNAME } : {}),
+            ...(import.meta.env.VITE_TURN_CREDENTIAL ? { credential: import.meta.env.VITE_TURN_CREDENTIAL } : {}),
+        },
+    ] : [
+        { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+        { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+        { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
+        { urls: 'turns:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
+    ]),
 ];
 
 /**
@@ -163,7 +181,7 @@ class WebRTCCallManager {
                 const errName = fallbackErr?.name || '';
                 let warning = 'Microphone unavailable — connected in listen-only mode';
                 if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
-                    warning = 'Microphone permission denied — connected in listen-only mode';
+                    warning = 'Microphone blocked — tap 🔒 in the address bar → Microphone → Allow, then tap "Retry Mic"';
                 } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
                     warning = 'No microphone detected — connected in listen-only mode';
                 } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
@@ -173,6 +191,51 @@ class WebRTCCallManager {
                 this.localStream = this._createSilentFallbackStream(warning);
                 return this.localStream;
             }
+        }
+    }
+
+    /**
+     * Retry acquiring a real microphone after the call already started in
+     * listen-only mode (e.g. the user just enabled the mic in browser site
+     * settings). Hot-swaps the new track into the live peer connection via
+     * replaceTrack — no renegotiation required.
+     * @returns {Promise<boolean>} true if a real mic track is now live
+     */
+    async retryMicrophone() {
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') return false;
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            // Stop the silent fallback tracks (they are synthetic oscillator output)
+            if (this.localStream && this.localStream !== stream) {
+                this.localStream.getTracks().forEach(track => {
+                    if (!stream.getTracks().includes(track)) {
+                        try { track.stop(); } catch { /* ignore */ }
+                    }
+                });
+            }
+            this.localStream = stream;
+            this.usingFallbackMic = false;
+            this.micWarning = null;
+            this._notifyStatus({ usingFallbackMic: false, micWarning: null });
+
+            if (this.peerConnection) {
+                const newTrack = stream.getAudioTracks()[0];
+                if (newTrack) {
+                    newTrack.enabled = !this.isMuted;
+                    const audioSender = this.peerConnection.getSenders()
+                        .find(s => s.track && s.track.kind === 'audio');
+                    if (audioSender) {
+                        await audioSender.replaceTrack(newTrack);
+                    } else {
+                        this.peerConnection.addTrack(newTrack, stream);
+                    }
+                }
+            }
+            debugLog('🎤 Microphone retry succeeded — real mic track is live');
+            return true;
+        } catch (err) {
+            debugLog('🎤 Microphone retry failed:', err?.name, err?.message);
+            return false;
         }
     }
 
