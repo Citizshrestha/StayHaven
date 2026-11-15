@@ -105,7 +105,8 @@ const DashboardContent = ({
   ).sort((a, b) => {
     if (a.isReal && !b.isReal) return -1;
     if (!a.isReal && b.isReal) return 1;
-    return new Date(a.placedAt || a.createdAt) - new Date(b.placedAt || b.createdAt);
+    // Newest first — latest orders must be at the top of the list
+    return new Date(b.placedAt || b.createdAt) - new Date(a.placedAt || a.createdAt);
   });
 
   // Dynamic styles based on dark mode

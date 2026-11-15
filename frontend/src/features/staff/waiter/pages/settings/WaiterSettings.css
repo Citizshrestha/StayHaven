@@ -222,11 +222,16 @@
     margin-left: auto;
     background: none;
     border: none;
-    color: #10B981;
+    color: #047857;
     font-size: 11px;
     font-weight: 700;
     cursor: pointer;
     letter-spacing: 0.5px;
+}
+
+.ws-manage-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.75;
 }
 
 /* Setting Row */
@@ -330,17 +335,29 @@
     color: white;
 }
 
+/* Disabled chips (Quick Actions are "coming soon") stay readable in light
+   mode — dark green on the pale mint fill instead of washed-out mid green. */
 .ws-chip.action-chip {
-    border-color: #10B981;
-    color: #10B981;
+    border-color: #6EE7B7;
+    color: #047857;
     background: #D1FAE5;
+}
+
+.ws-chip.action-chip:disabled {
+    cursor: not-allowed;
+    opacity: 0.75;
 }
 
 .ws-chip.add-chip {
     border-style: dashed;
     border-color: #10B981;
-    color: #10B981;
+    color: #047857;
     background: transparent;
+}
+
+.ws-chip.add-chip:disabled {
+    cursor: not-allowed;
+    opacity: 0.75;
 }
 
 /* Theme Toggle */
@@ -359,7 +376,7 @@
     background: white;
     font-size: 13px;
     font-weight: 600;
-    color: #6B7280;
+    color: #4B5563;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -371,6 +388,12 @@
 .ws-theme-btn.active {
     background: #10B981;
     color: white;
+}
+
+/* Disabled option (Auto) stays readable instead of fading to near-white */
+.ws-theme-btn:disabled {
+    color: #6B7280;
+    cursor: not-allowed;
 }
 
 .ws-theme-btn:hover:not(.active) {

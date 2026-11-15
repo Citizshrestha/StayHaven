@@ -1076,7 +1076,10 @@
     inset: 0;
     background: rgba(0, 0, 0, 0.7);
     backdrop-filter: blur(8px);
-    z-index: 1100;
+    /* Must sit ABOVE the messaging panel, which goes fullscreen with
+       z-index 1200 on phones — at 1100 the call modal rendered behind
+       it and incoming/calling UI appeared to never show up on mobile. */
+    z-index: 1300;
     display: flex;
     align-items: center;
     justify-content: center;
