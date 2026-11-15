@@ -422,7 +422,7 @@ const StaffSettings = ({ onClose, variant = "waiter" }) => {
               className={`ws-theme-btn ${settings.theme === "auto" ? "active" : ""}`}
               onClick={() => updateSetting("theme", "auto")}
               disabled
-              style={{ opacity: 0.5, cursor: "not-allowed" }}
+              style={{ cursor: "not-allowed" }}
             >
               Auto
             </button>
@@ -454,7 +454,7 @@ const StaffSettings = ({ onClose, variant = "waiter" }) => {
                 className="ws-manage-btn"
                 disabled
                 title="Coming soon"
-                style={{ opacity: 0.5, cursor: "not-allowed" }}
+                style={{ cursor: "not-allowed" }}
               >
                 MANAGE
               </button>
@@ -465,7 +465,7 @@ const StaffSettings = ({ onClose, variant = "waiter" }) => {
                 className="ws-chip action-chip"
                 disabled
                 title="Coming soon — use the order's own Print Bill action for now"
-                style={{ opacity: 0.5, cursor: "not-allowed" }}
+                style={{ cursor: "not-allowed" }}
               >
                 🖨️ Print Bill
               </button>
@@ -473,7 +473,7 @@ const StaffSettings = ({ onClose, variant = "waiter" }) => {
                 className="ws-chip action-chip"
                 disabled
                 title="Coming soon"
-                style={{ opacity: 0.5, cursor: "not-allowed" }}
+                style={{ cursor: "not-allowed" }}
               >
                 🍴 Split Table
               </button>
@@ -481,7 +481,7 @@ const StaffSettings = ({ onClose, variant = "waiter" }) => {
                 className="ws-chip add-chip"
                 disabled
                 title="Coming soon"
-                style={{ opacity: 0.5, cursor: "not-allowed" }}
+                style={{ cursor: "not-allowed" }}
               >
                 + Add New
               </button>
