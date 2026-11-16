@@ -40,6 +40,35 @@ yarn-error.log*
 # vercel
 .vercel
 
+# AI/agent tooling — local working files, never in the repo
+.agents/
+.claude/
+.claudeignore
+.claude.json
+.claude.json.backup
+.clinerules
+.copilot*
+.githooks/
+.kilo/
+.kiro/
+.kombai/
+.openclaude/
+.opencode/
+.orchids/
+.qodo/
+.sixth/
+.cursor/
+CLAUDE.md
+AGENTS.md
+KIRO.md
+GEMINI.md
+opencode.jsonc
+
+# Credentials / sensitive local notes
+credentials.md
+PAYMENT_TEST_CREDENTIALS.md
+*credentials*.md
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
