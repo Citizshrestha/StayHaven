@@ -292,7 +292,7 @@ const HousekeepingView = () => {
       {/* Filter Bar */}
       <div className="hk-filter-bar flex items-center gap-4 mb-6 flex-wrap">
         <div className="hk-search-wrapper relative flex-1 min-w-[280px]">
-          <Search className="hk-search-icon absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+          <Search className="hk-search-icon" size={18} aria-hidden="true" />
           <input
             type="text"
             className="hk-search-input w-full h-11 pl-11 pr-4 rounded-xl text-sm"

@@ -31,41 +31,15 @@ import { toast } from 'react-toastify';
 import './GuestsView.css';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 
-const DUMMY_UNSPLASH_AVATARS = [
-  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80', // Man with glasses
-  'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=200&q=80', // Woman with curly hair
-  'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&q=80', // Man in suit
-  'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80', // Woman with straight hair
-  'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&q=80', // Man in casual
-  'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?auto=format&fit=crop&w=200&q=80', // Woman blonde
-  'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80', // Man beard
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80', // Woman brunette
-  'https://images.unsplash.com/photo-1566492031773-4f4e44671d66?auto=format&fit=crop&w=200&q=80', // Man young
-  'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=200&q=80'  // Woman professional
-];
-
-const getGuestAvatarUrl = (guest) => {
-  if (guest.avatarUrl) return guest.avatarUrl;
-
-  // Use guest ID or email to get consistent image assignment
-  const identifier = guest._id || guest.email || guest.fullName;
-  let hash = 0;
-  for (let i = 0; i < identifier.length; i++) {
-    const char = identifier.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash; // Convert to 32bit integer
-  }
-  const index = Math.abs(hash) % DUMMY_UNSPLASH_AVATARS.length;
-  return DUMMY_UNSPLASH_AVATARS[index];
-};
-
+// Avatars come only from guest.avatarUrl in the database; no hardcoded
+// placeholder images. Guests without an avatar show their initials.
 const GuestAvatar = ({ guest, className = '', modal = false }) => {
   const [imageFailed, setImageFailed] = useState(false);
-  const avatarUrl = getGuestAvatarUrl(guest);
+  const avatarUrl = guest.avatarUrl || null;
 
   return (
     <div className={className}>
-      {!imageFailed ? (
+      {avatarUrl && !imageFailed ? (
         <img
           src={avatarUrl}
           alt={guest.fullName}
@@ -100,7 +74,55 @@ const GuestsView = ({ onMessageGuest }) => {
   const [blacklistModal, setBlacklistModal] = useState({ open: false, guest: null });
   const [blacklistReason, setBlacklistReason] = useState('');
   const [actionLoading, setActionLoading] = useState(null);
+  const [stats, setStats] = useState({ total: 0, current: 0, vip: 0, newThisMonth: 0 });
   const [loadError, setLoadError] = useState('');
+
+  const mapGuest = (g) => ({
+    id: g.guestId || g._id,
+    _id: g._id,
+    firstName: g.fullName?.split(' ')[0] || '',
+    lastName: g.fullName?.split(' ').slice(1).join(' ') || '',
+    fullName: g.fullName || '',
+    initials: g.initials || (g.fullName || 'U').split(' ').map(n => n[0]).join(''),
+    email: g.email || '',
+    phone: g.phone || '',
+    country: g.country || '',
+    membershipTier: g.membershipTier || 'Bronze',
+    loyaltyPoints: g.loyaltyPoints || 0,
+    totalStays: g.totalStays || 0,
+    totalSpent: g.totalSpent || 0,
+    avatarUrl: g.avatarUrl || null,
+    lastVisit: g.lastVisit || g.updatedAt || new Date().toISOString(),
+    isCurrentGuest: g.status === 'In-House',
+    isActive: g.isActive !== false,
+    blacklisted: g.blacklisted || false,
+    blacklistReason: g.blacklistReason || '',
+    currentRoom: g.currentRoom || null,
+    checkInDate: g.currentBooking?.checkIn || g.checkInDate || null,
+    checkOutDate: g.currentBooking?.checkOut || g.checkOutDate || null,
+    preferences: g.preferences || {
+      roomType: 'Standard', bedType: 'Queen', smoking: false, floor: 'Low', specialRequests: null
+    },
+    vipStatus: g.vipStatus || false,
+  });
+
+  const applyGuestsResponse = (res) => {
+    const mapped = res.data.map(mapGuest);
+    setGuests(mapped.sort((a, b) => {
+      if (a.isCurrentGuest && !b.isCurrentGuest) return -1;
+      if (!a.isCurrentGuest && b.isCurrentGuest) return 1;
+      return 0;
+    }));
+    // Real stats computed by the backend from the database
+    if (res.stats) {
+      setStats({
+        total: res.stats.total ?? 0,
+        current: res.stats.inHouse ?? 0,
+        vip: res.stats.vip ?? 0,
+        newThisMonth: res.stats.newThisMonth ?? 0,
+      });
+    }
+  };
 
   const loadGuests = async () => {
     setIsLoading(true);
@@ -108,39 +130,7 @@ const GuestsView = ({ onMessageGuest }) => {
     try {
       const res = await receptionApi.getGuestsList({ limit: 200 });
       if (res?.success && res.data) {
-        const mapped = res.data.map(g => ({
-          id: g.guestId || g._id,
-          _id: g._id,
-          firstName: g.fullName?.split(' ')[0] || '',
-          lastName: g.fullName?.split(' ').slice(1).join(' ') || '',
-          fullName: g.fullName || '',
-          initials: (g.fullName || 'U').split(' ').map(n => n[0]).join(''),
-          email: g.email || '',
-          phone: g.phone || '',
-          country: g.country || '',
-          membershipTier: g.membershipTier || 'Bronze',
-          loyaltyPoints: g.loyaltyPoints || 0,
-          totalStays: g.totalStays || 0,
-          totalSpent: g.totalSpent || 0,
-          avatarUrl: g.avatarUrl || null,
-          lastVisit: g.lastVisit || g.updatedAt || new Date().toISOString(),
-          isCurrentGuest: g.status === 'In-House',
-          isActive: g.isActive !== false,
-          blacklisted: g.blacklisted || false,
-          blacklistReason: g.blacklistReason || '',
-          currentRoom: g.currentRoom || null,
-          checkInDate: g.checkInDate || null,
-          checkOutDate: g.checkOutDate || null,
-          preferences: g.preferences || {
-            roomType: 'Standard', bedType: 'Queen', smoking: false, floor: 'Low', specialRequests: null
-          },
-          vipStatus: g.vipStatus || false,
-        }));
-        setGuests(mapped.sort((a, b) => {
-          if (a.isCurrentGuest && !b.isCurrentGuest) return -1;
-          if (!a.isCurrentGuest && b.isCurrentGuest) return 1;
-          return 0;
-        }));
+        applyGuestsResponse(res);
       } else {
         setLoadError('Unable to load guests. Please try again.');
       }
@@ -159,39 +149,7 @@ const GuestsView = ({ onMessageGuest }) => {
     try {
       const res = await receptionApi.getGuestsList({ limit: 200 });
       if (res?.success && res.data) {
-        const mapped = res.data.map(g => ({
-          id: g.guestId || g._id,
-          _id: g._id,
-          firstName: g.fullName?.split(' ')[0] || '',
-          lastName: g.fullName?.split(' ').slice(1).join(' ') || '',
-          fullName: g.fullName || '',
-          initials: (g.fullName || 'U').split(' ').map(n => n[0]).join(''),
-          email: g.email || '',
-          phone: g.phone || '',
-          country: g.country || '',
-          membershipTier: g.membershipTier || 'Bronze',
-          loyaltyPoints: g.loyaltyPoints || 0,
-          totalStays: g.totalStays || 0,
-          totalSpent: g.totalSpent || 0,
-          avatarUrl: g.avatarUrl || null,
-          lastVisit: g.lastVisit || g.updatedAt || new Date().toISOString(),
-          isCurrentGuest: g.status === 'In-House',
-          isActive: g.isActive !== false,
-          blacklisted: g.blacklisted || false,
-          blacklistReason: g.blacklistReason || '',
-          currentRoom: g.currentRoom || null,
-          checkInDate: g.checkInDate || null,
-          checkOutDate: g.checkOutDate || null,
-          preferences: g.preferences || {
-            roomType: 'Standard', bedType: 'Queen', smoking: false, floor: 'Low', specialRequests: null
-          },
-          vipStatus: g.vipStatus || false,
-        }));
-        setGuests(mapped.sort((a, b) => {
-          if (a.isCurrentGuest && !b.isCurrentGuest) return -1;
-          if (!a.isCurrentGuest && b.isCurrentGuest) return 1;
-          return 0;
-        }));
+        applyGuestsResponse(res);
       }
     } catch {
       /* silently ignore */
@@ -281,13 +239,6 @@ const GuestsView = ({ onMessageGuest }) => {
       return true;
     });
   }, [guests, searchQuery, statusFilter, tierFilter]);
-
-  const stats = useMemo(() => ({
-    total: guests.length,
-    current: guests.filter(g => g.isCurrentGuest).length,
-    vip: guests.filter(g => g.vipStatus).length,
-    newThisMonth: Math.floor(guests.length * 0.15)
-  }), [guests]);
 
   const totalPages = Math.ceil(filteredGuests.length / itemsPerPage);
   const paginatedGuests = useMemo(() => {
