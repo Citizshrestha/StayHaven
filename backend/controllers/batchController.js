@@ -7,6 +7,7 @@ import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { ActivityLog } from "../models/activityLog.schema.js";
 import { emitToHotel } from "../config/socket.js";
 import { getReceptionScope, scopeFilter } from "./receptionScope.js";
+import { escapeHtml } from "../utils/html.js";
 
 // Helper: the caller's property scope (see receptionScope.js). Company comes
 // from the authenticated user only; hotel is the selected hotel or null when
@@ -624,7 +625,8 @@ export const bulkUpdateRoomStatus = async (req, res) => {
         entityType: "batch",
         entityId: "bulk-room-update",
         action: "bulk-room-status-update",
-        description: `Bulk room update: <strong>${results.success.length}</strong> rooms marked as ${newStatus}`,
+        description: `Bulk room update: <strong>${results.success.length}</strong> rooms marked as ${newStatus}`
+          + (typeof reason === "string" && reason.trim() ? ` (reason: ${escapeHtml(reason.trim().slice(0, 200))})` : ""),
         icon: "Home",
         color: "#8b5cf6",
         actor: userId,

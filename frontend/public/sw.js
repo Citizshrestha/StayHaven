@@ -123,7 +123,7 @@ self.addEventListener('fetch', (event) => {
             .catch(() => {});
         }
         return response;
-      } catch (err) {
+      } catch {
         return new Response('', { status: 504, statusText: 'Offline' });
       }
     })()

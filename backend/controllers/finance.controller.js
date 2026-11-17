@@ -411,6 +411,11 @@ export const updatePayoutStatus = async (req, res) => {
     const payout = await Payout.findById(id).lean();
     if (!payout) return res.status(404).json({ success: false, message: "Payout not found" });
 
+    // Someone else already moved it to this status (e.g. two admins clicking
+    // "mark paid" together): that is a conflict, not a bad request.
+    if (payout.status === status) {
+      return res.status(409).json({ success: false, message: `This payout is already ${status}. Refresh to see the latest state.` });
+    }
     if (!PAYOUT_TRANSITIONS[payout.status]?.includes(status)) {
       return badRequest(res, `Cannot transition from ${payout.status} to ${status}`);
     }

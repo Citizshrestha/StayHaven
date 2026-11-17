@@ -17,7 +17,9 @@ export class AppError extends Error {
 }
 
 // Error handler middleware
-export const errorHandler = (err, req, res, next) => {
+// Express identifies error handlers by their 4-argument signature, so `_next`
+// must stay even though it is unused.
+export const errorHandler = (err, req, res, _next) => {
   let error = { ...err };
   error.message = err.message;
   error.statusCode = err.statusCode || (Number.isInteger(err.status) ? err.status : 500);

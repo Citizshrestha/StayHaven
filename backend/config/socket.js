@@ -188,7 +188,7 @@ export const initSocket = (httpServer) => {
 
         // Send list of currently online users to the newly connected user
         const onlineUsersInHotel = Array.from(onlineUsers.entries())
-          .filter(([_, userData]) => userData.hotelId === hotelId)
+          .filter(([, userData]) => userData.hotelId === hotelId)
           .map(([userId, userData]) => ({
             userId,
             fullname: userData.fullname,
@@ -213,7 +213,7 @@ export const initSocket = (httpServer) => {
     socket.on("get-online-users", ({ hotelId } = {}) => {
       if (!hotelId) return;
       const onlineUsersInHotel = Array.from(onlineUsers.entries())
-        .filter(([_, userData]) => userData.hotelId === hotelId)
+        .filter(([, userData]) => userData.hotelId === hotelId)
         .map(([userId, userData]) => ({
           userId,
           fullname: userData.fullname,

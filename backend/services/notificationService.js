@@ -213,7 +213,7 @@ const sendSMSViaTwilio = async ({ to, message }) => {
     let twilio;
     try {
       twilio = await import('twilio');
-    } catch (importError) {
+    } catch {
       throw new Error('Twilio package not installed. Run: npm install twilio');
     }
 

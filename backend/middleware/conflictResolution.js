@@ -134,7 +134,7 @@ export const optimisticLock = (modelName) => {
       // Attach current version to request
       req.documentVersion = doc.__v;
       next();
-    } catch (err) {
+    } catch {
       return res.status(500).json({
         success: false,
         message: "Error checking document version",
@@ -357,7 +357,7 @@ export const checkOverbookingTolerance = async (req, res, next) => {
     };
 
     next();
-  } catch (err) {
+  } catch {
     return res.status(500).json({
       success: false,
       message: "Error checking availability",

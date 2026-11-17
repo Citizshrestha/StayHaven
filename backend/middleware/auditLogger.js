@@ -52,7 +52,7 @@ export const logAudit = async (adminId, action, resource, resourceId, before, af
     });
 
     await auditLog.save();
-  } catch (error) {
+  } catch {
     // Silent fail - don't block operations if audit logging fails
   }
 };

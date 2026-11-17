@@ -12,7 +12,6 @@ import { Booking } from "../models/booking.schema.js";
 import { Room } from "../models/room.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { User } from "../models/user.schema.js";
-import { Role } from "../models/role.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { createLogger } from "../utils/logger.js";
@@ -40,15 +39,6 @@ const validateDates = validateStayDates;
 
 const checkRoomAvailability = async (roomId, checkIn, checkOut, session) =>
   !(await findReservationConflict({ room: roomId, checkIn, checkOut, session }));
-
-// Get or create guest role
-const getOrCreateGuestRole = async () => {
-  let guestRole = await Role.findOne({ name: "guest" });
-  if (!guestRole) {
-    guestRole = await Role.create({ name: "guest" });
-  }
-  return guestRole;
-};
 
 /**
  * Create booking with payment

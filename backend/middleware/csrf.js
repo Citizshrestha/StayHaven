@@ -157,7 +157,7 @@ export const validateOrigin = (req, res, next) => {
       const allowedUrl = new URL(allowed);
       const requestUrl = new URL(origin);
       return allowedUrl.origin === requestUrl.origin;
-    } catch (err) {
+    } catch {
       return false;
     }
   });
