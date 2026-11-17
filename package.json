@@ -8,16 +8,18 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build --mode production",
+    "build:verify": "vite build --mode verify",
     "lint": "npm --prefix frontend run lint",
     "preview": "vite preview",
     "backend": "cd backend && npm run dev",
+    "seed": "cd backend && npm run seed --",
     "frontend": "vite",
     "install:all": "npm install && cd frontend && npm install && cd ../backend && npm install",
     "test:backend": "cd backend && npm test",
     "test:frontend": "node --test frontend/tests/*.test.mjs",
     "test:deployment": "node --test tests/*.test.mjs",
     "test": "npm run test:deployment && npm run test:frontend && npm run test:backend",
-    "check": "npm run lint && npm test && npm run build",
+    "check": "npm run lint && npm run lint:backend && npm test && npm run build:verify",
     "lint:backend": "eslint backend"
   },
   "dependencies": {

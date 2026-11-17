@@ -16,6 +16,7 @@ import { validatePasswordStrength } from "../utils/passwordValidation.js";
 import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import mongoose from "mongoose";
+import { authCookieBase } from "../utils/cookies.js";
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 const validId = value => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
@@ -86,9 +87,7 @@ export const loginUser = asyncHandler(async (req, res) => {
     await user.save();
 
   res.cookie("refreshToken", refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "Strict",
+    ...authCookieBase(),
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   });
 
@@ -193,9 +192,7 @@ export const googleLogin = asyncHandler(async (req, res) => {
     await user.save();
 
     res.cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "Strict",
+      ...authCookieBase(),
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 
@@ -311,7 +308,7 @@ The StayHaven Team 🌱
     user.refreshToken = refreshToken;
     await user.save();
 
-    res.cookie("refreshToken", refreshToken, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'Strict', maxAge: 7 * 24 * 60 * 60 * 1000 });
+    res.cookie("refreshToken", refreshToken, { ...authCookieBase(), maxAge: 7 * 24 * 60 * 60 * 1000 });
     return res.status(201).json({
       success: true,
       message: "User registered successfully",
@@ -833,9 +830,7 @@ export const logoutUser = asyncHandler(async (req, res) => {
     await User.updateOne({ _id: req.user._id }, { $set: { refreshToken: null } });
     // Clear refresh token cookie if it exists
     res.cookie("refreshToken", "", {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "Strict",
+      ...authCookieBase(),
       expires: new Date(0),
     });
 
@@ -901,7 +896,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
     if (rotated.modifiedCount !== 1) {
       return res.status(401).json({ success: false, message: 'Refresh token already used. Please sign in again.' });
     }
-    res.cookie("refreshToken", nextRefreshToken, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'Strict', maxAge: 7 * 24 * 60 * 60 * 1000 });
+    res.cookie("refreshToken", nextRefreshToken, { ...authCookieBase(), maxAge: 7 * 24 * 60 * 60 * 1000 });
     const newAccessToken = generateAccessToken(user._id);
 
     return res.status(200).json({
@@ -1077,9 +1072,7 @@ The StayHaven Team 🌱
     await user.save();
 
     res.cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "Strict",
+      ...authCookieBase(),
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 

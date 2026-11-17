@@ -19,3 +19,20 @@ test('rejects missing, insecure, local and malformed API origins', () => {
  }
  assert.doesNotThrow(() => validateProductionBuild({ VITE_API_BASE_URL: 'http://localhost:3000' }, { allowLocalApi: true }));
 });
+
+test('vite production builds are validated unless an override is explicitly set', async () => {
+ const saved = { ...process.env };
+ delete process.env.ALLOW_TEST_PAYMENT_KEYS_IN_PROD_BUILD;
+ delete process.env.ALLOW_LOCAL_API_IN_PROD_BUILD;
+ delete process.env.LIVE_BUILD;
+ process.env.VITE_API_BASE_URL = 'http://localhost:3000';
+ try {
+   const { default: config } = await import('../vite.config.js');
+   assert.throws(() => config({ mode: 'production', command: 'build' }), /VITE_API_BASE_URL/);
+   process.env.ALLOW_LOCAL_API_IN_PROD_BUILD = 'true';
+   assert.doesNotThrow(() => config({ mode: 'production', command: 'build' }));
+ } finally {
+   for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+   Object.assign(process.env, saved);
+ }
+});
