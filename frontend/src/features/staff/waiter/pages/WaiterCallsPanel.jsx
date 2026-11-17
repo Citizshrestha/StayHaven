@@ -32,6 +32,7 @@ import axiosClient from "../../../../core/api/client";
 import { useSocket } from "../../../../core/context/SocketContext";
 import { useTheme } from "../../../../core/hooks/useTheme";
 
+import { normalizeRole } from "../../../../core/utils/roles";
 const WaiterCallsPanel = ({ onClose, onCallCountChange }) => {
   const [calls, setCalls] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -386,7 +387,7 @@ const WaiterCallsPanel = ({ onClose, onCallCountChange }) => {
             const takerName = call.acknowledgedBy || call.assignedTo?.fullname || 'another waiter';
             // A call another waiter is handling can only be closed by them or a supervisor (the server enforces it too).
             const takenByOther = call.status !== 'open' && (assigneeId ? String(assigneeId) !== String(myId) : !!call.acknowledgedBy && call.acknowledgedBy !== getCurrentStaffUser()?.fullname);
-            const canResolve = !takenByOther || ['manager', 'owner', 'admin'].includes(myRole);
+            const canResolve = !takenByOther || ['manager', 'owner', 'hoteladmin'].includes(normalizeRole(myRole));
 
             return (
               <div key={call._id} style={callCardStyle(call.priority)}>

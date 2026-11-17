@@ -6,8 +6,8 @@ import { Hotel } from "../models/hotel.schema.js";
 // signed-in user actually works there. `req.user` comes from protect() and has
 // no `activeProperty` field; that only exists on the login response.
 
-export const STAFF_ROLES = ["waiter", "chief", "receptionist", "manager", "owner", "admin", "hoteladmin"];
-const COMPANY_WIDE_ROLES = ["owner", "manager", "admin", "hoteladmin"];
+export const STAFF_ROLES = ["waiter", "chief", "receptionist", "manager", "owner", "hoteladmin"];
+const COMPANY_WIDE_ROLES = ["owner", "manager"];
 
 export const roleOf = (req) => req.user?.role?.name || req.user?.companyRole;
 

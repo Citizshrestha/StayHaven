@@ -5,6 +5,7 @@ import { getUserById, updateUser, resetUserPassword } from '../../../../core/api
 import { formatRs } from '../utils/format';
 import './UserActionModals.css';
 
+import { normalizeRole } from '../../../../core/utils/roles';
 // Role color mapping
 const roleColors = {
   superadmin: '#8B5CF6',
@@ -42,7 +43,7 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
           fullname: response.data.user.fullname || '',
           email: response.data.user.email || '',
           contact: response.data.user.contact || '',
-          companyRole: response.data.user.companyRole || response.data.user.role?.name || 'guest',
+          companyRole: normalizeRole(response.data.user.companyRole || response.data.user.role?.name) || 'guest',
           isActive: response.data.user.isActive,
         });
       }
@@ -371,9 +372,13 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
                 >
                   <option value="guest">Guest</option>
                   <option value="owner">Owner</option>
+                  <option value="hoteladmin">Hotel Admin</option>
+                  <option value="manager">Manager</option>
+                  <option value="receptionist">Receptionist</option>
                   <option value="waiter">Waiter</option>
-                  <option value="kitchen">Kitchen</option>
-                  <option value="admin">Admin</option>
+                  <option value="chief">Kitchen</option>
+                  <option value="housekeeping">Housekeeping</option>
+                  <option value="maintenance">Maintenance</option>
                   <option value="superadmin">SuperAdmin</option>
                 </select>
               </div>

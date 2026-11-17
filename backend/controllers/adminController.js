@@ -81,10 +81,12 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
   }
 
   if (typeof role === "string" && role && role !== "all") {
-    const roleDoc = await Role.findOne({ name: role });
-    const roleConditions = [{ companyRole: role }];
-    if (roleDoc) {
-      roleConditions.push({ role: roleDoc._id });
+    // Legacy `admin` accounts are hotel admins: include them when filtering by hoteladmin.
+    const names = role === "hoteladmin" ? ["hoteladmin", "admin"] : [role];
+    const roleDocs = await Role.find({ name: { $in: names } }).select("_id");
+    const roleConditions = [{ companyRole: { $in: names } }];
+    if (roleDocs.length) {
+      roleConditions.push({ role: { $in: roleDocs.map((r) => r._id) } });
     }
     filters.push({ $or: roleConditions });
   }

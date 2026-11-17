@@ -7,7 +7,7 @@ import { resolveHotelId, roleOf } from '../services/waiterScope.js';
 const REQUEST_TYPES = WaiterCall.schema.path('requestType').enumValues;
 const PRIORITIES = WaiterCall.schema.path('priority').enumValues;
 const PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
-const SUPERVISORS = ['manager', 'owner', 'admin', 'hoteladmin', 'superadmin'];
+const SUPERVISORS = ['manager', 'owner', 'hoteladmin', 'superadmin'];
 
 const bad = (res, message, status = 400) => res.status(status).json({ success: false, message });
 const validCallId = (id) => typeof id === 'string' && mongoose.isValidObjectId(id);

@@ -158,25 +158,25 @@ router.use(csrfProtection);
 
 router.get(
   "/dashboard/summary",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getDashboardSummary
 );
 
 router.get(
   "/dashboard/room-status",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getLiveRoomStatus
 );
 
 router.get(
   "/dashboard/occupancy-weekly",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getWeeklyOccupancy
 );
 
 router.get(
   "/dashboard/revenue-split",
-  authorize("receptionist", "manager", "admin", "owner", "hoteladmin"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getRevenueSplit
 );
 
@@ -186,13 +186,13 @@ router.get(
 
 router.get(
   "/arrivals/today",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getTodayArrivals
 );
 
 router.get(
   "/departures/today",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getTodayDepartures
 );
 
@@ -200,7 +200,7 @@ router.get(
 router.post(
   "/bookings/:bookingId/check-in",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   bookingValidation.checkIn,
   validateCheckIn,
@@ -212,7 +212,7 @@ router.post(
 router.post(
   "/bookings/:bookingId/check-out",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   performCheckOut
 );
@@ -225,7 +225,7 @@ router.post(
 router.post(
   "/batch/check-in",
   batchLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   batchValidation.checkIn,
   bulkCheckIn
@@ -235,7 +235,7 @@ router.post(
 router.post(
   "/batch/check-out",
   batchLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   batchValidation.checkOut,
   bulkCheckOut
@@ -245,7 +245,7 @@ router.post(
 router.post(
   "/batch/payments",
   batchLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   batchValidation.payment,
   bulkMarkPayment
@@ -255,7 +255,7 @@ router.post(
 router.post(
   "/batch/status-update",
   batchLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   bulkUpdateStatus
 );
@@ -264,7 +264,7 @@ router.post(
 router.post(
   "/batch/room-status",
   batchLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   batchValidation.roomStatus,
   bulkUpdateRoomStatus
@@ -273,7 +273,7 @@ router.post(
 // Bulk operation status
 router.get(
   "/batch/status",
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   getBulkOperationStatus
 );
 
@@ -283,14 +283,14 @@ router.get(
 
 router.get(
   "/communications/templates",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getGuestCommunicationTemplates
 );
 
 router.post(
   "/communications/send",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   sanitizeAll(),
   sendGuestCommunication
@@ -302,7 +302,7 @@ router.post(
 
 router.get(
   "/reservations",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   queryValidation.pagination,
   getReservations
 );
@@ -313,14 +313,14 @@ router.get(
 
 router.get(
   "/rooms",
-  authorize("receptionist", "manager", "admin", "owner", "housekeeping"),
+  authorize("receptionist", "manager", "hoteladmin", "owner", "housekeeping"),
   getRoomsList
 );
 
 router.patch(
   "/rooms/:id/status",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner", "housekeeping"),
+  authorize("receptionist", "manager", "hoteladmin", "owner", "housekeeping"),
   idempotencyGuard,
   updateRoomStatus
 );
@@ -331,28 +331,28 @@ router.patch(
 
 router.get(
   "/guests",
-  authorize("receptionist", "manager", "admin", "owner", "hoteladmin"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   queryValidation.pagination,
   getGuestsList
 );
 
 router.get(
   "/guests/:id",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getGuestById
 );
 
 router.patch(
   "/guests/:id/status",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   updateGuestStatus
 );
 
 router.patch(
   "/guests/:id/blacklist",
   receptionWriteLimiter,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   flagGuestBlacklist
 );
 
@@ -362,14 +362,14 @@ router.patch(
 
 router.get(
   "/housekeeping",
-  authorize("receptionist", "manager", "admin", "owner", "housekeeping"),
+  authorize("receptionist", "manager", "hoteladmin", "owner", "housekeeping"),
   getHousekeepingTasks
 );
 
 router.patch(
   "/housekeeping/:id",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner", "housekeeping"),
+  authorize("receptionist", "manager", "hoteladmin", "owner", "housekeeping"),
   updateHousekeepingTask
 );
 
@@ -379,28 +379,28 @@ router.patch(
 
 router.get(
   "/guest-requests",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getGuestRequests
 );
 
 router.patch(
   "/guest-requests/:id/assign",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   assignGuestRequest
 );
 
 router.patch(
   "/guest-requests/:id/ignore",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   ignoreGuestRequest
 );
 
 router.patch(
   "/guest-requests/:id/resolve",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   resolveGuestRequest
 );
 
@@ -410,26 +410,26 @@ router.patch(
 
 router.get(
   "/billing/invoices",
-  authorize("receptionist", "manager", "admin", "owner", "hoteladmin"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   queryValidation.pagination,
   getInvoices
 );
 
 router.get(
   "/billing/summary",
-  authorize("manager", "admin", "owner", "hoteladmin"),
+  authorize("manager", "hoteladmin", "owner"),
   getBillingSummary
 );
 
 router.get(
   "/billing/methods",
-  authorize("manager", "admin", "owner", "hoteladmin"),
+  authorize("manager", "hoteladmin", "owner"),
   getBillingMethods
 );
 
 router.get(
   "/billing/transactions",
-  authorize("manager", "admin", "owner", "hoteladmin"),
+  authorize("manager", "hoteladmin", "owner"),
   queryValidation.pagination,
   getBillingTransactions
 );
@@ -441,28 +441,28 @@ router.get(
 // Get maintenance schedules with filters
 router.get(
   "/maintenance",
-  authorize("receptionist", "manager", "admin", "owner", "maintenance"),
+  authorize("receptionist", "manager", "hoteladmin", "owner", "maintenance"),
   getMaintenanceSchedules
 );
 
 // Get maintenance calendar view
 router.get(
   "/maintenance/calendar",
-  authorize("manager", "admin", "owner", "maintenance"),
+  authorize("manager", "hoteladmin", "owner", "maintenance"),
   getMaintenanceCalendar
 );
 
 // Get single maintenance schedule
 router.get(
   "/maintenance/:id",
-  authorize("receptionist", "manager", "admin", "owner", "maintenance"),
+  authorize("receptionist", "manager", "hoteladmin", "owner", "maintenance"),
   getMaintenanceScheduleById
 );
 
 // Get room maintenance history
 router.get(
   "/maintenance/room/:roomId/history",
-  authorize("manager", "admin", "owner", "maintenance"),
+  authorize("manager", "hoteladmin", "owner", "maintenance"),
   getRoomMaintenanceHistory
 );
 
@@ -470,7 +470,7 @@ router.get(
 router.post(
   "/maintenance",
   receptionWriteLimiter,
-  authorize("manager", "admin", "owner", "maintenance"),
+  authorize("manager", "hoteladmin", "owner", "maintenance"),
   idempotencyGuard,
   maintenanceValidation.create,
   createMaintenanceSchedule
@@ -480,7 +480,7 @@ router.post(
 router.patch(
   "/maintenance/:id",
   receptionWriteLimiter,
-  authorize("manager", "admin", "owner", "maintenance"),
+  authorize("manager", "hoteladmin", "owner", "maintenance"),
   updateMaintenanceSchedule
 );
 
@@ -488,7 +488,7 @@ router.patch(
 router.post(
   "/maintenance/:id/start",
   receptionWriteLimiter,
-  authorize("manager", "admin", "owner", "maintenance"),
+  authorize("manager", "hoteladmin", "owner", "maintenance"),
   startMaintenance
 );
 
@@ -496,7 +496,7 @@ router.post(
 router.post(
   "/maintenance/:id/complete",
   receptionWriteLimiter,
-  authorize("manager", "admin", "owner", "maintenance"),
+  authorize("manager", "hoteladmin", "owner", "maintenance"),
   idempotencyGuard,
   completeMaintenance
 );
@@ -505,7 +505,7 @@ router.post(
 router.post(
   "/maintenance/:id/cancel",
   receptionWriteLimiter,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   cancelMaintenance
 );
 
@@ -517,7 +517,7 @@ router.post(
 router.post(
   "/payments/intent",
   paymentLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   paymentValidation.createIntent,
   createPaymentIntent
 );
@@ -526,7 +526,7 @@ router.post(
 router.post(
   "/payments/confirm",
   paymentLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   confirmPayment
 );
@@ -535,7 +535,7 @@ router.post(
 router.post(
   "/payments/capture",
   paymentLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   paymentValidation.capture,
   paymentSanitization.capture,
@@ -545,14 +545,14 @@ router.post(
 // Get payment summary for booking
 router.get(
   "/payments/booking/:bookingId/summary",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getPaymentSummary
 );
 
 // Get all transactions for a booking
 router.get(
   "/payments/booking/:bookingId",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getBookingPayments
 );
 
@@ -560,7 +560,7 @@ router.get(
 router.post(
   "/payments/:id/refund",
   paymentLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   paymentValidation.refund,
   paymentSanitization.refund,
@@ -571,7 +571,7 @@ router.post(
 router.post(
   "/payments/refunds/approve",
   paymentLimiter,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   idempotencyGuard,
   processRefund
 );
@@ -579,7 +579,7 @@ router.post(
 // Get pending refund requests
 router.get(
   "/payments/refunds/pending",
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   getPendingRefunds
 );
 
@@ -587,7 +587,7 @@ router.get(
 router.post(
   "/payments/:id/dispute",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   disputePayment
 );
@@ -601,7 +601,7 @@ router.post(
 // List bank transfers awaiting manual verification
 router.get(
   "/payments/bank-transfers/pending",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getPendingBankTransfers
 );
 
@@ -609,7 +609,7 @@ router.get(
 router.post(
   "/payments/bank-transfers/:id/approve",
   paymentLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   approveBankTransferPayment
 );
@@ -618,7 +618,7 @@ router.post(
 router.post(
   "/payments/bank-transfers/:id/reject",
   paymentLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   rejectBankTransferPayment
 );
@@ -630,7 +630,7 @@ router.post(
 // Get available export options
 router.get(
   "/exports/options",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getExportOptions
 );
 
@@ -638,7 +638,7 @@ router.get(
 router.get(
   "/exports/bookings",
   exportLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   queryValidation.dateRange,
   exportBookingsCSV
 );
@@ -647,7 +647,7 @@ router.get(
 router.get(
   "/exports/invoices",
   exportLimiter,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   queryValidation.dateRange,
   exportInvoicesCSV
 );
@@ -656,7 +656,7 @@ router.get(
 router.get(
   "/exports/guests",
   exportLimiter,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   exportGuestsCSV
 );
 
@@ -664,7 +664,7 @@ router.get(
 router.get(
   "/exports/revenue",
   exportLimiter,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   queryValidation.dateRange,
   exportRevenueCSV
 );
@@ -673,7 +673,7 @@ router.get(
 router.get(
   "/exports/invoices/:invoiceId/pdf",
   exportLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   generateInvoicePDF
 );
 
@@ -681,7 +681,7 @@ router.get(
 router.get(
   "/exports/occupancy-report",
   exportLimiter,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   generateOccupancyReportPDF
 );
 
@@ -693,7 +693,7 @@ router.get(
 router.post(
   "/operations/enqueue",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   enqueueOperation
 );
 
@@ -701,14 +701,14 @@ router.post(
 router.post(
   "/operations/sync",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   syncOperations
 );
 
 // List pending/failed operations for audit
 router.get(
   "/operations/pending",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getPendingOperations
 );
 
@@ -718,14 +718,14 @@ router.get(
 
 router.get(
   "/staff",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getStaffList
 );
 
 router.post(
   "/staff/:staffId/notify-manager",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   notifyManagerAboutStaff
 );
 
@@ -738,13 +738,13 @@ router.post(
 // hoteladmin = session 02's hotel-admin console role (assignment-scoped).
 router.get(
   "/reports/overview",
-  authorize("receptionist", "manager", "admin", "owner", "hoteladmin"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getReportsOverview
 );
 
 router.get(
   "/activity",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getActivityLog
 );
 
@@ -756,7 +756,7 @@ router.get(
 router.post(
   "/shifts/close",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   closeShift
 );
@@ -764,14 +764,14 @@ router.post(
 // Live summary of the current shift (auto-aggregated)
 router.get(
   "/shifts/current",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getCurrentShiftSummary
 );
 
 // Paginated history of past shift reports
 router.get(
   "/shifts/history",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   queryValidation.pagination,
   getShiftHistory
 );
@@ -779,7 +779,7 @@ router.get(
 // Single shift report
 router.get(
   "/shifts/:id",
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   getShiftById
 );
 
@@ -787,7 +787,7 @@ router.get(
 router.patch(
   "/shifts/:id/acknowledge",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   acknowledgeShift
 );
 

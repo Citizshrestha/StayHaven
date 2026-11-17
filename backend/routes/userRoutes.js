@@ -13,12 +13,12 @@ router.use(sanitizeAll());
 router.use(protect);
 
 // Admin user management routes
-router.get("/admin/all", authorize("admin"), getAdminUsers);
-router.get("/admin/:id", authorize("admin"), getUserById);
-router.patch("/admin/:id", authorize("admin"), writeOperationLimiter, updateUser);
-router.put("/admin/:id/status", authorize("admin"), writeOperationLimiter, updateUserStatus);
-router.post("/admin/:id/reset-password", authorize("admin"), writeOperationLimiter, resetUserPassword);
-router.delete("/admin/:id", authorize("admin"), writeOperationLimiter, deleteUser);
+router.get("/admin/all", authorize("hoteladmin"), getAdminUsers);
+router.get("/admin/:id", authorize("hoteladmin"), getUserById);
+router.patch("/admin/:id", authorize("hoteladmin"), writeOperationLimiter, updateUser);
+router.put("/admin/:id/status", authorize("hoteladmin"), writeOperationLimiter, updateUserStatus);
+router.post("/admin/:id/reset-password", authorize("hoteladmin"), writeOperationLimiter, resetUserPassword);
+router.delete("/admin/:id", authorize("hoteladmin"), writeOperationLimiter, deleteUser);
 
 // wishList Routes
 router.get("/wishlist", getWishList);

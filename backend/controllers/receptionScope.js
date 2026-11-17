@@ -18,7 +18,8 @@ import mongoose from "mongoose";
 import { Hotel } from "../models/hotel.schema.js";
 import { Company } from "../models/company.schema.js";
 
-const COMPANY_WIDE_ROLES = new Set(["owner", "admin"]);
+// Hotel admins and managers are scoped to their assigned hotels.
+const COMPANY_WIDE_ROLES = new Set(["owner"]);
 export const DEFAULT_TIMEZONE = "Asia/Kathmandu";
 
 const roleOf = (user) => user?.companyRole || user?.role?.name;

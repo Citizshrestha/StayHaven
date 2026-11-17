@@ -16,6 +16,7 @@ import MessagingPanel from "../../../../shared/components/MessagingPanel";
 import useNotificationSound from "../../../../core/hooks/useNotificationSound";
 import useSettingsAutoRefresh from "../../../../core/hooks/useSettingsAutoRefresh";
 
+import { roleOfUser } from "../../../../core/utils/roles";
 const KitchenDashboard = () => {
   const navigate = useNavigate();
   const { staffUser } = useStaffAuth();
@@ -30,7 +31,7 @@ const KitchenDashboard = () => {
   useEffect(() => {
     if (!staffUser) return;
     const roleName = String(
-      typeof staffUser.role === 'string' ? staffUser.role : staffUser.role?.name || staffUser.companyRole || ''
+      roleOfUser(staffUser)
     ).toLowerCase();
     if (!DASHBOARD_ROLES.kitchen.includes(roleName)) {
       navigate(staffHomeRoute(roleName) || '/staff/login', { replace: true });

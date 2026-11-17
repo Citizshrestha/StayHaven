@@ -14,9 +14,13 @@ const roleOptions = [
   { label: 'All Roles', value: 'all' },
   { label: 'Guest', value: 'guest' },
   { label: 'Owner', value: 'owner' },
+  { label: 'Hotel Admin', value: 'hoteladmin' },
+  { label: 'Manager', value: 'manager' },
+  { label: 'Receptionist', value: 'receptionist' },
   { label: 'Waiter', value: 'waiter' },
-  { label: 'Kitchen', value: 'kitchen' },
-  { label: 'Admin', value: 'admin' },
+  { label: 'Kitchen', value: 'chief' },
+  { label: 'Housekeeping', value: 'housekeeping' },
+  { label: 'Maintenance', value: 'maintenance' },
   { label: 'SuperAdmin', value: 'superadmin' },
 ];
 

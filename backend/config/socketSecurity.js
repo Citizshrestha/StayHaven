@@ -3,9 +3,10 @@ import { User } from '../models/user.schema.js';
 import { Hotel } from '../models/hotel.schema.js';
 import { Message } from '../models/message.schema.js';
 import { getAccessTokenSecret } from '../utils/tokenUtils.js';
+import { effectiveRole } from '../utils/roles.js';
 
 const isId = value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
-const staffRoles = new Set(['owner', 'admin', 'manager', 'hoteladmin', 'chief', 'kitchen', 'waiter', 'receptionist', 'housekeeping', 'maintenance']);
+const staffRoles = new Set(['owner', 'hoteladmin', 'manager', 'chief', 'kitchen', 'waiter', 'receptionist', 'housekeeping', 'maintenance']);
 
 export async function authenticateSocket(socket) {
   const token = socket.handshake.auth?.token;
@@ -16,7 +17,7 @@ export async function authenticateSocket(socket) {
   if (!user || user.isActive === false || user.isDeleted || user.accountStatus === 'deactivated' ||
       (user.passwordChangedAt && decoded.iat < Math.floor(user.passwordChangedAt.getTime() / 1000))) throw new Error('Account unavailable');
   socket.authUser = {
-    userId: String(user._id), role: user.role?.name || user.companyRole || 'guest',
+    userId: String(user._id), role: effectiveRole(user) || 'guest',
     fullname: user.fullname, companyId: user.company ? String(user.company) : null,
     hotelIds: (user.assignedProperties || []).map(id => String(id._id || id)),
     expiresAt: decoded.exp * 1000,
@@ -32,7 +33,7 @@ export async function canJoinHotel(socket, hotelId) {
   if (!hotel) return false;
   if (auth.role === 'owner' && String(hotel.owner) === auth.userId) return true;
   if (!auth.companyId || String(hotel.company) !== auth.companyId) return false;
-  return ['owner', 'admin'].includes(auth.role) || auth.hotelIds.includes(hotelId);
+  return auth.role === 'owner' || auth.hotelIds.includes(hotelId);
 }
 
 // Validate every client-originated event before a relay or room subscription.
@@ -69,7 +70,7 @@ export async function authorizeSocketPacket(socket, packet) {
   if (!isId(data.callId)) return false;
   if (event === 'acknowledge-call') {
     if (!(await canJoinHotel(socket, data.hotelId))) return false;
-    return ['waiter', 'manager', 'owner', 'admin', 'hoteladmin', 'superadmin'].includes(auth.role);
+    return ['waiter', 'manager', 'owner', 'hoteladmin', 'superadmin'].includes(auth.role);
   }
   // Authorize direct voice call & WebRTC events by call participant membership
   // rather than strict hotelId equality (staff may have multiple properties or

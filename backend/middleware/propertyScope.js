@@ -9,7 +9,7 @@
  *         — or per-route: router.get("/...", protect, enforcePropertyScope, handler);
  */
 
-const BYPASS_ROLES = new Set(["owner", "admin", "manager"]);
+const BYPASS_ROLES = new Set(["owner", "manager"]);
 
 /**
  * Resolve the hotel ID the request is targeting.
@@ -31,7 +31,7 @@ const resolveRequestedHotel = (req) => {
  *   strict = false → allow fall-through when no hotel is specified
  *                     (for company-wide read endpoints)
  */
-export const enforcePropertyScope = (opts = { strict: false }) => {
+export const enforcePropertyScope = () => {
   return (req, res, next) => {
     const user = req.user;
     if (!user) {
@@ -83,9 +83,5 @@ export const enforcePropertyScope = (opts = { strict: false }) => {
   };
 };
 
-/**
- * Strict variant — use for mutating operations where a hotel MUST be known.
- */
-export const enforcePropertyScopeStrict = enforcePropertyScope({ strict: true });
 
 export default enforcePropertyScope;

@@ -1332,7 +1332,8 @@ const MessagingPanel = ({
         if (r === 'waiter') return 'Waiter';
         if (r === 'receptionist') return 'Receptionist';
         if (r === 'manager') return 'Manager';
-        if (r === 'owner' || r === 'admin' || r === 'hoteladmin') return 'Hotel Admin';
+        if (r === 'owner') return 'Owner';
+        if (r === 'admin' || r === 'hoteladmin') return 'Hotel Admin';
         if (r === 'guest') return 'Guest';
         if (!r || r === 'other' || r === 'staff') return 'Staff';
         return r.charAt(0).toUpperCase() + r.slice(1);

@@ -4,7 +4,6 @@
 export const STAFF_HOME_ROUTES = Object.freeze({
   owner: '/hoteladmin-dashboard',
   hoteladmin: '/hoteladmin-dashboard',
-  admin: '/hoteladmin-dashboard',
   manager: '/hoteladmin-dashboard',
   receptionist: '/reception-dashboard',
   waiter: '/waiter-dashboard',

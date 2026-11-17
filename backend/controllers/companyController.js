@@ -36,7 +36,7 @@ export const createCompany = async (req, res) => {
     try {
         const userId = req.user._id;
         const userRole = (req.user?.role?.name || req.user?.companyRole || '').toLowerCase();
-        if (!['owner', 'admin'].includes(userRole)) {
+        if (!['owner', 'hoteladmin'].includes(userRole)) {
             return res.status(403).json({
                 success: false,
                 message: 'Only hotel owners can register a company'
@@ -106,7 +106,7 @@ export const getCompany = async (req, res) => {
             success: true,
             data: company
         });
-    } catch (error) {
+    } catch {
         res.status(500).json({
             success: false,
             message: 'Failed to fetch company details'
@@ -131,7 +131,7 @@ export const getMyCompany = async (req, res) => {
             success: true,
             data: company
         });
-    } catch (error) {
+    } catch {
         res.status(500).json({
             success: false,
             message: 'Failed to fetch company details'
@@ -212,7 +212,7 @@ export const getCompanyProperties = async (req, res) => {
             count: properties.length,
             data: properties
         });
-    } catch (error) {
+    } catch {
         res.status(500).json({
             success: false,
             message: 'Failed to fetch company properties'
@@ -250,7 +250,7 @@ export const getCompanyUsers = async (req, res) => {
             count: users.length,
             data: users
         });
-    } catch (error) {
+    } catch {
         res.status(500).json({
             success: false,
             message: 'Failed to fetch company users'

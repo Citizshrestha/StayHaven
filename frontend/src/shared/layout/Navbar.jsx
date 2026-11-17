@@ -7,6 +7,8 @@ import { Button } from "../ui/button";
 import NoBookingsModal from "../components/NoBookingsModal";
 import './Navbar.css';
 
+import { normalizeRole } from '../../core/utils/roles';
+import { staffHomeRoute } from '../../core/routes/staffRoleRoutes';
 const Navbar = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [user, setUser] = useState(null);
@@ -190,36 +192,19 @@ const Navbar = () => {
   const handleDashboardClick = async () => {
     try {
       // Get user role from state or localStorage
-      const userRole = user?.role || localStorage.getItem("userRole") || 'guest';
+      const userRole = normalizeRole(user?.role || localStorage.getItem("userRole")) || 'guest';
 
       // Route based on user role
-      if (userRole === 'admin' || userRole === 'superadmin') {
+      if (userRole === 'superadmin') {
         // Superadmin dashboard
         navigate('/superadmindashboard');
         return;
       }
 
-      if (userRole === 'owner') {
-        // Hotel owner dashboard
-        navigate('/hoteladmin-dashboard');
-        return;
-      }
-
-      if (userRole === 'waiter') {
-        // Waiter dashboard
-        navigate('/waiter-dashboard');
-        return;
-      }
-
-      if (userRole === 'chief' || userRole === 'kitchen') {
-        // Kitchen dashboard
-        navigate('/kitchen-dashboard');
-        return;
-      }
-
-      if (['manager', 'receptionist', 'housekeeping', 'maintenance'].includes(userRole)) {
-        // Reception/Staff dashboard
-        navigate('/reception-dashboard');
+      // Every staff role goes to the same dashboard the staff login sends it to.
+      const staffHome = staffHomeRoute(userRole);
+      if (staffHome) {
+        navigate(staffHome);
         return;
       }
 

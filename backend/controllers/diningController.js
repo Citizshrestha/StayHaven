@@ -40,7 +40,7 @@ const idOf = (value) => (value?._id || value)?.toString();
 export const assertDiningAccess = async (req, hotelId) => {
   if (!hotelId || !mongoose.isValidObjectId(hotelId)) throw new AppError("A valid hotelId is required", 400);
   const role = roleOf(req);
-  if (role === "admin" || role === "superadmin") {
+  if (role === "superadmin") {
     throw new AppError("Platform admins cannot access hotel billing", 403);
   }
 

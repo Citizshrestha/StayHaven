@@ -4,7 +4,7 @@ import { Hotel } from "../models/hotel.schema.js";
 // Hotel-admin console roles. `admin` is a company-scoped hotel admin here;
 // superadmin is a platform role and is deliberately excluded from hotel
 // operational data.
-export const HOTEL_ADMIN_ROLES = ["owner", "hoteladmin", "admin", "manager"];
+export const HOTEL_ADMIN_ROLES = ["owner", "hoteladmin", "manager"];
 
 export const getUserRole = (req) => req.user?.role?.name || req.user?.companyRole;
 

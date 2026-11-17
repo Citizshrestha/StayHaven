@@ -8,6 +8,7 @@ import GoogleConfirmModal from '../../../../shared/ui/GoogleConfirmModal';
 import styles from './AuthPage.module.css';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 
+import { normalizeRole } from '../../../../core/utils/roles';
 const AuthPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -149,8 +150,8 @@ const AuthPage = () => {
         }
 
         // Redirect based on user role
-        const staffRoles = ['superadmin', 'admin', 'owner', 'hoteladmin', 'manager', 'receptionist', 'waiter', 'chief'];
-        if (staffRoles.includes(response.role)) {
+        const staffRoles = ['superadmin', 'owner', 'hoteladmin', 'manager', 'receptionist', 'waiter', 'chief'];
+        if (staffRoles.includes(normalizeRole(response.role))) {
           // Build staff user data
           const staffUserData = {
             _id: response._id,
@@ -331,7 +332,7 @@ const AuthPage = () => {
           }
 
           // Redirect based on user role
-          const staffRoles = ['superadmin', 'admin', 'owner', 'hoteladmin', 'manager', 'receptionist', 'waiter', 'chief'];
+          const staffRoles = ['superadmin', 'owner', 'hoteladmin', 'manager', 'receptionist', 'waiter', 'chief'];
           if (staffRoles.includes(result.role)) {
             // Build staff user data
             const staffUserData = {

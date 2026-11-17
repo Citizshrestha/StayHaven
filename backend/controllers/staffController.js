@@ -16,6 +16,8 @@ import { validatePasswordStrength } from "../utils/passwordValidation.js";
 import { transporter } from "../config/nodemailer.js";
 import { uploadToCloudinary } from "../middleware/upload.js";
 import { STAFF_ROLES, staffHomeRoute } from "../utils/staffRoleRoutes.js";
+import { authCookieBase } from "../utils/cookies.js";
+import { applyCanonicalRole, effectiveRole } from "../utils/roles.js";
 // import { JWT } from "google-auth-library";
 
 // How long a just-rotated staff refresh token may still mint an access token
@@ -178,7 +180,8 @@ export const staffLogin = asyncHandler(async (req, res) => {
   // Check if user has a staff role
   // Use companyRole as fallback if role.name is not available
   const allowedRoles = STAFF_ROLES;
-  const userRoleName = user.role?.name || user.companyRole;
+  applyCanonicalRole(user);
+  const userRoleName = effectiveRole(user);
 
   // Make role check case-insensitive
   const isAllowedRole =
@@ -228,12 +231,7 @@ export const staffLogin = asyncHandler(async (req, res) => {
   const refreshToken = generateRefreshToken(user._id);
 
   // Cookie options for cross-origin compatibility
-  const isProduction = process.env.NODE_ENV === "production";
-  const cookieOptions = {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? "None" : "Lax", // "None" for cross-origin in prod, "Lax" for dev
-  };
+  const cookieOptions = authCookieBase();
 
   // Set access token cookie (1 hour for better UX)
   res.cookie("accessToken", accessToken, {
@@ -369,7 +367,7 @@ export const registerStaff = asyncHandler(async (req, res) => {
   }
 
   // Check if registering user has permission (must be manager, admin, or owner)
-  const allowedToRegister = ["manager", "hoteladmin", "admin", "owner"];
+  const allowedToRegister = ["manager", "hoteladmin", "owner"];
   if (!allowedToRegister.includes(req.user.role.name)) {
     return res.status(403).json({
       success: false,
@@ -457,7 +455,7 @@ export const getPropertyStaff = asyncHandler(async (req, res) => {
   const { propertyId } = req.params;
 
   // Check if user has permission
-  const allowedRoles = ["manager", "hoteladmin", "admin", "owner"];
+  const allowedRoles = ["manager", "hoteladmin", "owner"];
   if (!allowedRoles.includes(req.user.role.name)) {
     return res.status(403).json({
       success: false,
@@ -509,7 +507,7 @@ export const updateStaffStatus = asyncHandler(async (req, res) => {
   const { isActive } = req.body;
 
   // Check if user has permission
-  const allowedRoles = ["manager", "hoteladmin", "admin", "owner"];
+  const allowedRoles = ["manager", "hoteladmin", "owner"];
   if (!allowedRoles.includes(req.user.role.name)) {
     return res.status(403).json({
       success: false,
@@ -583,13 +581,7 @@ export const staffLogout = asyncHandler(async (req, res) => {
   }
 
   // Cookie options matching login for proper clearing
-  const isProduction = process.env.NODE_ENV === "production";
-  const cookieOptions = {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? "None" : "Lax",
-    expires: new Date(0),
-  };
+  const cookieOptions = { ...authCookieBase(), expires: new Date(0) };
 
   res.cookie("refreshToken", "", cookieOptions);
   res.cookie("accessToken", "", cookieOptions);
@@ -675,12 +667,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
   }
 
   // Cookie options for cross-origin compatibility
-  const isProduction = process.env.NODE_ENV === "production";
-  const cookieOptions = {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? "None" : "Lax",
-  };
+  const cookieOptions = authCookieBase();
 
   // set new cookies
   res.cookie("accessToken", newAccessToken, {
@@ -715,7 +702,7 @@ export const inviteStaff = asyncHandler(async (req, res) => {
     });
   }
 
-  const allowedToInvite = ["manager", "hoteladmin", "admin", "owner"];
+  const allowedToInvite = ["manager", "hoteladmin", "owner"];
   if (!req.user.role || !allowedToInvite.includes(req.user.role.name)) {
     return res.status(403).json({
       success: false,
@@ -744,7 +731,7 @@ export const inviteStaff = asyncHandler(async (req, res) => {
 
   // only allow valid staff roles
   const allowedRoles = ["chief", "waiter", "receptionist", "housekeeping", "maintenance"];
-  if (["owner", "admin"].includes(req.user.role.name)) allowedRoles.push('manager');
+  if (["owner", "hoteladmin"].includes(req.user.role.name)) allowedRoles.push('manager');
   if (!allowedRoles.includes(role)) {
     return res.status(400).json({
       success: false,
@@ -1038,7 +1025,7 @@ export const resendInvite = asyncHandler(async (req, res) => {
   const { staffId } = req.params;
 
   // Only managers/admins/owners can resend invites
-  const allowedRoles = ["manager", "hoteladmin", "admin", "owner"];
+  const allowedRoles = ["manager", "hoteladmin", "owner"];
   if (!req.user.role || !allowedRoles.includes(req.user.role.name)) {
     return res.status(403).json({
       success: false,
@@ -1133,7 +1120,7 @@ export const resendInvite = asyncHandler(async (req, res) => {
 //  Get all pending invitations for manager's company
 export const getPendingInvites = asyncHandler(async (req, res) => {
   //  Authorization check
-  const allowedRoles = ["manager", "hoteladmin", "admin", "owner"];
+  const allowedRoles = ["manager", "hoteladmin", "owner"];
   if (!req.user.role || !allowedRoles.includes(req.user.role.name)) {
     return res.status(403).json({
       success: false,
@@ -1181,7 +1168,7 @@ export const deleteInvite = asyncHandler(async (req, res) => {
   const { staffId } = req.params;
 
   // Check permissions - consistent with other functions
-  const allowedRoles = ["manager", "hoteladmin", "admin", "owner"];
+  const allowedRoles = ["manager", "hoteladmin", "owner"];
   if (!req.user.role || !allowedRoles.includes(req.user.role.name)) {
     return res.status(403).json({
       success: false,

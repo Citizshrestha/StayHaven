@@ -29,19 +29,19 @@ router.use(protect);
 // ============================================
 
 // Create a new booking
-router.post('/new', bookingLimiter, authorize('receptionist', 'owner', 'admin', 'manager'), createNewBooking);
+router.post('/new', bookingLimiter, authorize('receptionist', 'owner', 'hoteladmin', 'manager'), createNewBooking);
 
 // Batch create multiple bookings atomically with conflict detection
-router.post('/batch', batchLimiter, authorize('receptionist', 'owner', 'admin', 'manager'), batchCreateBookings);
+router.post('/batch', batchLimiter, authorize('receptionist', 'owner', 'hoteladmin', 'manager'), batchCreateBookings);
 
 // Check in walk-in guest
-router.post('/walk-in/check-in', bookingLimiter, authorize('receptionist', 'owner', 'admin', 'manager'), checkInWalkInGuest);
+router.post('/walk-in/check-in', bookingLimiter, authorize('receptionist', 'owner', 'hoteladmin', 'manager'), checkInWalkInGuest);
 
 // Express check-out
-router.post('/check-out/express', bookingLimiter, authorize('receptionist', 'owner', 'admin', 'manager'), expressCheckOut);
+router.post('/check-out/express', bookingLimiter, authorize('receptionist', 'owner', 'hoteladmin', 'manager'), expressCheckOut);
 
 // Change guest room
-router.post('/room-change', bookingLimiter, authorize('receptionist', 'owner', 'admin', 'manager'), changeGuestRoom);
+router.post('/room-change', bookingLimiter, authorize('receptionist', 'owner', 'hoteladmin', 'manager'), changeGuestRoom);
 
 // ============================================
 // GUEST BOOKING MANAGEMENT (guests can modify/cancel their own bookings)
@@ -64,7 +64,7 @@ router.post('/:id/refund', bookingLimiter, requestRefund);
 router.get('/available/rooms/:hotelId', getAvailableRooms);
 
 // Get all bookings for a hotel
-router.get('/hotel/:hotelId', authorize('receptionist', 'owner', 'admin', 'manager'), getHotelBookings);
+router.get('/hotel/:hotelId', authorize('receptionist', 'owner', 'hoteladmin', 'manager'), getHotelBookings);
 
 // Get single booking details (must be last to avoid matching other routes)
 router.get('/:id', getBookingById);
