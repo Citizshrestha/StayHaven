@@ -104,10 +104,10 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
 
     setLoading(true);
     try {
-      await resetUserPassword(selectedUser._id);
-      toast.success('Password reset email sent successfully');
+      const result = await resetUserPassword(selectedUser._id);
+      toast.success(result?.message || 'Password reset email sent');
     } catch (error) {
-      toast.error(error?.message || 'Failed to send reset email');
+      toast.error(error?.response?.data?.message || error?.message || 'Failed to send reset email');
     } finally {
       setLoading(false);
     }

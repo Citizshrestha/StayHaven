@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { sendResetPasswordOtp } from '../../../../core/api/services/auth.service';
 import { toast } from 'react-toastify';
 import { useBannerImageCss } from '../../../../core/hooks/usePageBanner';
@@ -7,7 +7,12 @@ import { useBannerImageCss } from '../../../../core/hooks/usePageBanner';
 const ForgotPassword = () => {
   // Banner from Content → Hero banners ("Sign-in pages"), else the brand gradient.
   const authBg = useBannerImageCss('auth');
-  const [email, setEmail] = useState('');
+  const [searchParams] = useSearchParams();
+  // A reset email from support links here with the address filled in.
+  const [email, setEmail] = useState(() => {
+    const fromLink = searchParams.get('email') || '';
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromLink) && fromLink.length <= 254 ? fromLink : '';
+  });
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 

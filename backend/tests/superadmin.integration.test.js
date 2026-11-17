@@ -103,9 +103,22 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
       assert.equal(after.company, null, 'company is not mass-assignable');
       assert.equal(await after.matchPassword('Hacked@1234'), false, 'password is not mass-assignable');
       assert.ok(await AuditLog.exists({ action: 'update_user', admin: sa._id }));
-      const reset = await api(sa, 'POST', `/api/v1/users/admin/${guest._id}/reset-password`, {});
-      assert.equal(reset.status, 200);
-      assert.equal(reset.data.debug, undefined, 'reset OTP is never echoed');
+      // Mail is stubbed: a test must never reach a real SMTP server.
+      const { transporter } = await import('../config/nodemailer.js');
+      const realSend = transporter.sendMail;
+      const mails = [];
+      transporter.sendMail = async (options) => { mails.push(options); return { messageId: 'stub' }; };
+      try {
+        const reset = await api(sa, 'POST', `/api/v1/users/admin/${guest._id}/reset-password`, {});
+        assert.equal(reset.status, 200);
+        assert.equal(reset.data.debug, undefined, 'reset OTP is never echoed');
+        assert.equal(mails.length, 1, 'the reset email is really sent');
+        transporter.sendMail = async () => { throw new Error('SMTP down'); };
+        const failed = await api(sa, 'POST', `/api/v1/users/admin/${guest._id}/reset-password`, {});
+        assert.equal(failed.status, 502, 'a failed email is never reported as sent');
+      } finally {
+        transporter.sendMail = realSend;
+      }
 
       // Booking list never leaks credentials.
       const list = await api(sa, 'GET', '/api/v1/superadmin/bookings?limit=5');
@@ -146,7 +159,7 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
       // Settings: whitelist, ranges, audit trail.
       assert.equal((await api(sa, 'PUT', '/api/v1/superadmin/system/settings', { globalCommissionRate: 500 })).status, 400);
       assert.equal((await api(sa, 'PUT', '/api/v1/superadmin/system/maintenance', { enabled: 'yes' })).status, 400);
-      await api(sa, 'PUT', '/api/v1/superadmin/system/settings', { currency: 'NRS', maintenanceMode: true, khaltiConfig: { secretKey: 'pwned' } });
+      await api(sa, 'PUT', '/api/v1/superadmin/system/settings', { currency: 'NPR', maintenanceMode: true, khaltiConfig: { secretKey: 'pwned' } });
       const settings = await api(sa, 'GET', '/api/v1/superadmin/system/settings');
       assert.equal(settings.data.data.maintenanceMode, false, 'maintenance only via its own endpoint');
       assert.equal(settings.data.data.khaltiConfig?.secretKey, undefined);

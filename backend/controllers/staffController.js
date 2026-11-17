@@ -1275,30 +1275,13 @@ export const changePassword = asyncHandler(async (req, res) => {
   });
 });
 
-export const forgotPassword = asyncHandler(async (req, res) => {
-  const { email } = req.body;
-
-  if (typeof email !== "string" || !email.trim()) {
-    return res.status(400).json({
-      success: false,
-      message: "Email is required!",
-    });
-  }
-
-  const user = await User.findOne({ email: email.toLowerCase().trim() })
-    .populate("role")
-    .populate("assignedProperties", "name");
-
-  const userRole = String(user?.role?.name || user?.companyRole || "").toLowerCase();
-
-  // Always return a generic 200 response to prevent staff email/role enumeration
-  if (!user || !userRole || !STAFF_ROLES.includes(userRole)) {
-    return res.status(200).json({
-      success: true,
-      message: "If this email exists, a reset link has been sent",
-    });
-  }
-
+/**
+ * Emails a staff member a one-hour link to set a new password
+ * (/staff/reset-password/:token). Used by "Forgot password" and by the
+ * superadmin's "Reset password". Returns true when the email was handed to
+ * the mail server; the token is saved either way.
+ */
+export async function sendStaffResetLink(user) {
   // generate a secure random token
   const resetToken = generateSecureToken();
 
@@ -1400,9 +1383,6 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     </html>
   `;
 
-  // Audit log password reset request
-  req.audit?.passwordResetRequested(user.email);
-
   try {
     const cleanHeaderName = String(rawPropertyName).replace(/["\r\n]/g, "").slice(0, 80) || "StayHaven";
     await transporter.sendMail({
@@ -1411,9 +1391,40 @@ export const forgotPassword = asyncHandler(async (req, res) => {
       subject: "Password Reset Request",
       html: emailHtml,
     });
+    return true;
   } catch (emailError) {
-    console.error("Failed to send reset email:", emailError);
+    console.error("Failed to send reset email:", emailError?.message);
+    return false;
   }
+}
+
+export const forgotPassword = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+
+  if (typeof email !== "string" || !email.trim()) {
+    return res.status(400).json({
+      success: false,
+      message: "Email is required!",
+    });
+  }
+
+  const user = await User.findOne({ email: email.toLowerCase().trim() })
+    .populate("role")
+    .populate("assignedProperties", "name");
+
+  const userRole = String(user?.role?.name || user?.companyRole || "").toLowerCase();
+
+  // Always return a generic 200 response to prevent staff email/role enumeration
+  if (!user || !userRole || !STAFF_ROLES.includes(userRole)) {
+    return res.status(200).json({
+      success: true,
+      message: "If this email exists, a reset link has been sent",
+    });
+  }
+
+  // Audit log password reset request
+  req.audit?.passwordResetRequested(user.email);
+  await sendStaffResetLink(user);
 
   return res.status(200).json({
     success: true,
