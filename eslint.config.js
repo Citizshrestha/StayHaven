@@ -5,7 +5,16 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores([
+    'dist',
+    'backend/_legacy/**',
+    // backend/scripts/ is git-ignored (local one-off scripts); lint only the tracked tools.
+    'backend/scripts/**',
+    '!backend/scripts/generateSecrets.js',
+    '!backend/scripts/testMongoConnection.js',
+    '!backend/scripts/verifyIndexes.js',
+    '!backend/scripts/dropDuplicateIndexes.js',
+  ]),
   {
     files: ['**/*.{js,jsx}'],
     extends: [
@@ -59,7 +68,7 @@ export default defineConfig([
       },
     },
     rules: {
-      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]', argsIgnorePattern: '^_' }],
       // Server code is not a React tree; these React-specific rules are
       // inherited from the shared config above and cannot apply here.
       'react-hooks/rules-of-hooks': 'off',

@@ -22,7 +22,7 @@ const companySchema = new mongoose.Schema({
   description: {
     type: String,
     trim: true,
-    maxlength: 20
+    maxlength: 1000
   },
   
   // Branding

@@ -6,7 +6,6 @@ import {
   getPendingReviews,
   moderateReview,
   getModerationMetrics,
-  seedReviewData,
   toggleFeaturedReview,
 } from '../../../../core/api/services/reviewModeration.service';
 import ReasonModal from '../components/ReasonModal';
@@ -22,7 +21,6 @@ const ReviewModeration = () => {
   const [reviews, setReviews] = useState([]);
   const [metrics, setMetrics] = useState(null);
   const [filterStatus, setFilterStatus] = useState('pending');
-  const [seeding, setSeeding] = useState(false);
 
   useEffect(() => {
     if (activeTab === 'queue') loadReviews();
@@ -53,19 +51,6 @@ const ReviewModeration = () => {
     }
   };
 
-  const handleSeedData = async () => {
-    setSeeding(true);
-    try {
-      await seedReviewData();
-      toast.success('Review demo data seeded');
-      if (activeTab === 'queue') loadReviews();
-      else loadMetrics();
-    } catch (error) {
-      toast.error(apiError(error, 'Failed to seed reviews. Run superadmin-data seed first.'));
-    } finally {
-      setSeeding(false);
-    }
-  };
 
   const handleModerate = async (reviewId, action, reason = '') => {
     if (moderatingId) return false; // one moderation at a time (no double submit)
@@ -141,10 +126,6 @@ const ReviewModeration = () => {
                 </select>
               </div>
             )}
-            <button className="btn-seed" onClick={handleSeedData} disabled={seeding}>
-              <span className="material-symbols-outlined">database</span>
-              {seeding ? 'Seeding...' : 'Seed Demo Data'}
-            </button>
           </div>
         </div>
 

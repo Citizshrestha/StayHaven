@@ -29,7 +29,8 @@ class Logger {
   constructor(context = 'App') {
     this.context = context;
     this.isDevelopment = process.env.NODE_ENV !== 'production';
-    this.logLevel = this.isDevelopment ? 'debug' : 'info';
+    const configured = String(process.env.LOG_LEVEL || '').toLowerCase();
+    this.logLevel = configured in LOG_LEVELS ? configured : (this.isDevelopment ? 'debug' : 'info');
   }
 
   _shouldLog(level) {
@@ -86,7 +87,9 @@ class Logger {
             tags: { context: this.context },
           });
         }).catch(() => {});
-      } catch {}
+      } catch {
+        // Sentry is optional; a reporting failure must never break logging.
+      }
     }
   }
 

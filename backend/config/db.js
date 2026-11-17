@@ -148,15 +148,8 @@ const connectDB = async () => {
 
         logger.info("MongoDB Connected Successfully");
 
-        // Intentionally not awaited: seeding must not delay server startup.
-        // It therefore needs its own catch, otherwise any rejection becomes an
-        // unhandled promise rejection that can terminate the process on Node 15+.
-        // Seeding is strict opt-in via ENABLE_DEMO_SEED and always refuses in
-        // production -- see utils/bootstrapDemoData.js.
-        const { bootstrapDemoData } = await import("../utils/bootstrapDemoData.js");
-        bootstrapDemoData().catch(error => {
-            logger.error("Demo data bootstrap rejected", { message: error?.message });
-        });
+        // Demo data is never written on boot. Use `npm run seed` against a
+        // disposable database instead (see backend/seed/).
 
         return true;
     } catch (error) {

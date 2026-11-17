@@ -8,14 +8,12 @@ import {
   Activity,
   ClipboardList,
 } from 'lucide-react';
-import { toast } from 'react-toastify';
 import { Database } from 'lucide-react';
 import {
   getReportsOverview,
   getBillingSummary,
   getRevenueSplit,
 } from '../../../../core/api/services/reception.service';
-import { seedHotelAdminData } from '../../../../core/api/services/seed.service';
 import {
   StatCard,
   StatCardSkeleton,
@@ -28,9 +26,6 @@ import useHotelId from '../hooks/useHotelId';
 
 const stripHtml = (str = '') => String(str).replace(/<[^>]*>/g, '');
 const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN')}`;
-// Sample-data seeding is a dev tool: never shown in production builds
-// (the API also refuses it when NODE_ENV=production).
-const SEED_ENABLED = !import.meta.env.PROD;
 
 /**
  * Hotel-admin dashboard home.
@@ -46,7 +41,6 @@ export default function DashboardHome({ onNavigate, onStats }) {
   const [revenue, setRevenue] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [seeding, setSeeding] = useState(false);
 
   const load = useCallback(() => {
     setError(null);
@@ -64,31 +58,12 @@ export default function DashboardHome({ onNavigate, onStats }) {
       );
   }, [onStats]);
 
+  // Reload when the active property changes (the reception endpoints read it).
   useEffect(() => {
+    setLoading(true);
     load().finally(() => setLoading(false));
-  }, [load]);
+  }, [load, hotelId]);
 
-  // Populate this property with real DB records (rooms, tables, menu, staff,
-  // orders, bookings, invoices) when it's empty. Idempotent server-side —
-  // only creates records for collections that have none.
-  const handleSeed = async () => {
-    if (seeding) return; // double-click guard
-    if (!hotelId) {
-      toast.error('No hotel selected — cannot seed data.');
-      return;
-    }
-    setSeeding(true);
-    try {
-      const res = await seedHotelAdminData(hotelId);
-      toast.success(res?.message || 'Sample data created in the database.');
-      setLoading(true);
-      await load().finally(() => setLoading(false));
-    } catch (e) {
-      toast.error(e.response?.data?.message || 'Failed to seed data.');
-    } finally {
-      setSeeding(false);
-    }
-  };
 
   if (loading) {
     return (
@@ -150,18 +125,11 @@ export default function DashboardHome({ onNavigate, onStats }) {
               Welcome back — here's what's happening across your property today.
             </p>
           </div>
-          {SEED_ENABLED && (
-            <div className="ha-page-header__actions">
-              <Button variant="secondary" onClick={handleSeed} loading={seeding} disabled={!hotelId}>
-                {!seeding && <Database size={16} aria-hidden="true" />} {seeding ? 'Seeding…' : 'Seed sample data'}
-              </Button>
-            </div>
-          )}
         </div>
       </div>
 
       {/* Empty-property helper — shown when this hotel has no rooms yet */}
-      {SEED_ENABLED && totalRooms === 0 && (
+      {totalRooms === 0 && (
         <div
           className="ha-card"
           role="note"
@@ -169,13 +137,13 @@ export default function DashboardHome({ onNavigate, onStats }) {
         >
           <Database size={18} aria-hidden="true" style={{ color: 'var(--ha-primary)', flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 200 }}>
-            <div className="ha-body-strong" style={{ color: 'var(--ha-text)' }}>This property has no data yet</div>
+            <div className="ha-body-strong" style={{ color: 'var(--ha-text)' }}>Set up your property</div>
             <div className="ha-small" style={{ color: 'var(--ha-text-subtle)' }}>
-              Seed real sample records (rooms, tables, menu, staff, orders, invoices) into the database to get started.
+              Add your rooms first. Bookings, QR codes and reports appear here once rooms exist.
             </div>
           </div>
-          <Button variant="primary" size="sm" onClick={handleSeed} loading={seeding} disabled={!hotelId}>
-            {seeding ? 'Seeding…' : 'Seed now'}
+          <Button variant="primary" size="sm" onClick={() => onNavigate?.('rooms')}>
+            Add rooms
           </Button>
         </div>
       )}
