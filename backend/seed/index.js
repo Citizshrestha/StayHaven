@@ -79,6 +79,7 @@ const { AboutContent } = await import("../models/AboutContent.model.js");
 const { FooterContent } = await import("../models/FooterContent.model.js");
 const { SiteSettings } = await import("../models/SiteSettings.model.js");
 const { FeaturedHotel } = await import("../models/FeaturedHotel.model.js");
+const { NewsletterSubscriber } = await import("../models/newsletterSubscriber.model.js");
 const { generateTableQRCode, generateRoomQRCode } = await import("../utils/qrGenerator.js");
 const { bookingQuote } = await import("../utils/paymentMoney.js");
 const { recomputeHotelRating } = await import("../services/reviewService.js");
@@ -846,13 +847,15 @@ const run = async () => {
 
   // ── Website content ──
   for (const [i, b] of D.HERO_BANNERS.entries()) {
-    await HeroBanner.create({ ...b, displayOrder: i, status: "published", publishedAt: dayAt(-30), isActive: true, createdBy: superadmin._id });
+    await HeroBanner.create({ ...b, placement: "home", displayOrder: i, status: "published", publishedAt: dayAt(-30), isActive: true, createdBy: superadmin._id });
+  }
+  for (const b of D.PAGE_BANNERS) {
+    await HeroBanner.create({ ...b, displayOrder: 0, status: "published", publishedAt: dayAt(-30), isActive: true, createdBy: superadmin._id });
   }
   const approvedHotels = Object.values(hotels).filter((x) => x.def.status === "approved");
-  for (const [i, [name, province, type, description, images, bestTime, weather, activities, isPopular, city]] of D.DESTINATIONS.entries()) {
+  for (const [i, [name, province, type, description, images, bestTime, weather, activities, isPopular]] of D.DESTINATIONS.entries()) {
     await Destination.create({
       name, province, type, description, images, bestTime, weather, activities, isPopular,
-      hotelsCount: approvedHotels.filter((x) => x.def.city === city).length,
       displayOrder: i, status: "published", isActive: true,
     });
   }
@@ -863,26 +866,19 @@ const run = async () => {
   for (const [i, m] of D.MEMBERSHIPS.entries()) {
     await Membership.create({ ...m, displayOrder: i, status: "published", isActive: true });
   }
-  const totalGuests = await User.countDocuments({ role: roles.guest._id });
-  const approvedReviews = await Review.find({ moderationStatus: "approved" }).select("rating").lean();
-  const avgRating = approvedReviews.length ? approvedReviews.reduce((s, r) => s + r.rating, 0) / approvedReviews.length : 0;
-  await AboutContent.create({
-    ...D.ABOUT,
-    stats: [
-      { label: "Partner hotels", value: String(approvedHotels.length) },
-      { label: "Destinations", value: String(D.DESTINATIONS.length) },
-      { label: "Registered guests", value: String(totalGuests) },
-      { label: "Average guest rating", value: avgRating ? avgRating.toFixed(1) : "—" },
-    ],
-    teamMembers: [], testimonials: [],
-    status: "published", isActive: true,
-  });
-  await FooterContent.create({ ...D.FOOTER, copyrightText: `© ${new Date().getFullYear()} StayHaven`, newsletterEnabled: false, status: "published", isActive: true });
-  await SiteSettings.create({
-    trustBadges: [{ icon: "🔒", text: "Secure checkout" }, { icon: "✅", text: "Verified hotels" }, { icon: "💳", text: "eSewa, Khalti & bank transfer" }],
-    totalTravelers: String(totalGuests), avgRating: avgRating ? avgRating.toFixed(1) : "0", liveViewers: 0,
-    secureBooking: true, status: "published", publishedAt: dayAt(-30), isActive: true,
-  });
+  // Figures (hotels, guests, rating) are computed live by GET /content/stats.
+  await AboutContent.create({ ...D.ABOUT, status: "published", isActive: true });
+  await FooterContent.create({ ...D.FOOTER, copyrightText: `© ${new Date().getFullYear()} StayHaven`, newsletterEnabled: true, status: "published", isActive: true });
+  // No trust badges: the home page then shows the live figures instead.
+  await SiteSettings.create({ trustBadges: [], secureBooking: true, status: "published", publishedAt: dayAt(-30), isActive: true });
+  for (const [i, email] of D.NEWSLETTER_EMAILS.entries()) {
+    const unsubscribed = i % 6 === 5;
+    await NewsletterSubscriber.create({
+      email, source: i % 3 === 0 ? "home" : "footer", subscribedAt: dayAt(-60 + i * 4),
+      status: unsubscribed ? "unsubscribed" : "subscribed", unsubscribedAt: unsubscribed ? dayAt(-3) : undefined,
+    });
+  }
+  tally("newsletter", D.NEWSLETTER_EMAILS.length);
   for (const [i, x] of approvedHotels.filter((h) => h.def.featured).entries()) {
     await FeaturedHotel.create({ hotelId: x.doc._id, displayOrder: i, status: "published", isActive: true, badge: i === 0 ? "Guest favourite" : undefined });
   }
@@ -906,14 +902,15 @@ const ROLE_HOME = {
   waiter: "/waiter-dashboard", chief: "/kitchen-dashboard", housekeeping: "(no dashboard yet)", maintenance: "(no dashboard yet)",
 };
 function D_ROOM_IMAGES(set) {
+  const P = D.SITE_PHOTOS;
   const ROOM_IMAGES = {
-    standard: ["1611892440504-42a792e24d32", "1505691938895-1758d7feb511"],
-    deluxe: ["1598928636135-d146006ff4be", "1566665797739-1674de7a421a"],
-    suite: ["1590490360182-c33d57733427", "1582719478250-c89cae4dc85b"],
-    cottage: ["1501117716987-c8e1ecb2100b", "1445991842772-097fea258e7b"],
-    budget: ["1505691938895-1758d7feb511"],
+    standard: [P.bedroom],
+    deluxe: [P.bedroom, P.poolSunset],
+    suite: [P.bedroom, P.lobby, P.rooftopBar],
+    cottage: [P.lakeVilla, P.bedroom],
+    budget: [P.bedroom],
   };
-  return (ROOM_IMAGES[set] || ROOM_IMAGES.standard).map((id) => `https://images.unsplash.com/photo-${id}?w=1200&q=80`);
+  return ROOM_IMAGES[set] || ROOM_IMAGES.standard;
 }
 
 const started = Date.now();

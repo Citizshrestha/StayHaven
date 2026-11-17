@@ -2,7 +2,7 @@ import express from 'express';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 import { writeOperationLimiter } from '../middleware/rateLimiter.js';
 import { sanitizeAll } from '../middleware/sanitization.js';
-import { addToCart, clearCart, getCart, getWishList, removeFromCart, toggleWishList, updateCart } from '../controllers/userController.js';
+import { addToCart, clearCart, getCart, getWishList, getWishListHotels, removeFromCart, toggleWishList, updateCart } from '../controllers/userController.js';
 import { deleteUser, getAdminUsers, getUserById, resetUserPassword, updateUser, updateUserStatus } from '../controllers/adminController.js';
 
 const router = express.Router();
@@ -22,6 +22,7 @@ router.delete("/admin/:id", authorize("hoteladmin"), writeOperationLimiter, dele
 
 // wishList Routes
 router.get("/wishlist", getWishList);
+router.get("/wishlist/hotels", getWishListHotels);
 router.post("/wishlist/:hotelId", writeOperationLimiter, toggleWishList);
 
 //cart

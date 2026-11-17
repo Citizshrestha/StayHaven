@@ -136,6 +136,19 @@ export const signupLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Newsletter sign-up — a public form, so keep it tight per IP
+export const newsletterLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: isDev ? 200 : 10,
+  store: redisStore("newsletter"),
+  message: {
+    success: false,
+    message: "Too many sign-up attempts. Please try again later.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Reception dashboard — generous for polling but protect against abuse
 // Reception staff need frequent updates for bookings, check-ins, orders
 export const receptionLimiter = rateLimit({

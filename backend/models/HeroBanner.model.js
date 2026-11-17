@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+export const BANNER_PLACEMENTS = ["home", "hotels", "destinations", "offers", "memberships", "about", "contact", "auth"];
+
 const heroBannerSchema = new mongoose.Schema(
   {
     title: {
@@ -12,9 +14,9 @@ const heroBannerSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    // Page headers (placement other than "home") don't need a button.
     ctaText: {
       type: String,
-      required: true,
       trim: true,
     },
     ctaLink: {
@@ -29,6 +31,16 @@ const heroBannerSchema = new mongoose.Schema(
     eyebrowText: {
       type: String,
       trim: true,
+    },
+    // Which public page shows this banner. The home page rotates its banners;
+    // every other page uses its first published banner as the page header.
+    placement: {
+      type: String,
+      enum: BANNER_PLACEMENTS,
+      default: "home",
+      // An empty choice in the editor means the home page.
+      set: (v) => (typeof v === "string" && v.trim() ? v.trim() : "home"),
+      index: true,
     },
     isActive: {
       type: Boolean,

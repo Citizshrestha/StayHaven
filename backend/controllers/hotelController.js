@@ -145,7 +145,7 @@ export const createHotel = asyncHandler(async (req, res) => {
 // company ids + PII, payout bank details, restaurant billing config, revenue
 // counters, and room QR tokens (a room QR token grants in-room guest access).
 // ---------------------------------------------------------------------------
-const PUBLIC_HOTEL_EXCLUDE = '-owner -company -propertyManager -bankTransferAccount -restaurantBilling -totalRevenue -totalBookings -totalRooms -availableRooms -__v';
+export const PUBLIC_HOTEL_EXCLUDE = '-owner -company -propertyManager -bankTransferAccount -restaurantBilling -totalRevenue -totalBookings -totalRooms -availableRooms -__v';
 const PUBLIC_ROOM_EXCLUDE = '-uniqueToken -qrCodeData -qrCodeImage -QR -isQrActive -reservationVersion -company -lastCleaned -status -__v';
 const PUBLIC_SORTS = new Map([
   ['-rating', { rating: -1, _id: 1 }], ['rating', { rating: 1, _id: 1 }],

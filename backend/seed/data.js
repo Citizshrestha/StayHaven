@@ -11,8 +11,6 @@
 // It passes the app's password policy. Seeding refuses production databases.
 export const DEMO_PASSWORD = "Stayhaven@2026";
 
-const img = (id, w = 1600) => `https://images.unsplash.com/photo-${id}?w=${w}&q=80`;
-
 // ─────────────────────────────────────────────────────────────
 // Companies, hotels, rooms
 // ─────────────────────────────────────────────────────────────
@@ -68,12 +66,30 @@ export const COMPANIES = [
   },
 ];
 
-const KTM_IMAGES = ["1566073771259-6a8506099945", "1551882547-ff40c63fe5fa", "1542314831-068cd1dbfeeb", "1520250497591-112f2f40a3f4"];
-const NAGARKOT_IMAGES = ["1571003123894-1f0594d2b5d9", "1613490493576-7fde63acd811", "1512917774080-9991f1c4c750", "1596436889106-be35e843f974"];
-const PHEWA_IMAGES = ["1564501049412-61c2a3083791", "1501117716987-c8e1ecb2100b", "1445991842772-097fea258e7b", "1541971875076-8f970d573be6"];
-const SARANGKOT_IMAGES = ["1502672260266-1c1ef2d93688", "1505691938895-1758d7feb511", "1549294413-26f195200c16"];
-const CHITWAN_IMAGES = ["1582719478250-c89cae4dc85b", "1611892440504-42a792e24d32", "1598928636135-d146006ff4be", "1575429198097-0414ec08e8cd"];
-const LUMBINI_IMAGES = ["1571896349842-33c89424de2d", "1566665797739-1674de7a421a", "1600047509807-ba8f99d2cdde"];
+// Photos bundled with the website (frontend/public), so the demo never depends
+// on an outside image host. Paths are relative to the site.
+const PHOTO = {
+  lobby: "/images/hotel-1.jpg", poolSunset: "/images/hotel-2.jpg", bedroom: "/images/hotel-3.jpg",
+  rooftopBar: "/images/hotel-4.jpg", indoorPool: "/images/hotel-5.jpg", restaurant: "/images/hotel-6.jpg",
+  lakeVilla: "/images/insp-beachfront.jpg", reception: "/images/panel-managers.jpg", arrival: "/images/panel-travelers.jpg",
+  ktmDurbar: "/source/Kathmandu/KathmanduDurbarSquare.jpg", boudha: "/source/Kathmandu/BoudhanathStupa.jpg",
+  pashupati: "/source/Kathmandu/Pashupatinath.jpg",
+  nagarkot: "/source/Nagarkot/Nagarkot%20and%20Changu%20Narayan%20Hiking%20Tour%20from%20Kathmandu.jpg",
+  phewa: "/source/Pokhara/PhewaLake.jpg", sarangkot: "/source/Pokhara/Sarangkot.jpg",
+  peacePagoda: "/source/Pokhara/WorldPeacePagoda.jpg", devisFall: "/source/Pokhara/Devi%27sFall.jpg",
+  chitwan: "/source/Chitwan/Chitwannationalpark.jpg", elephants: "/source/Chitwan/ElephantBreeding.jpg",
+  rapti: "/source/Chitwan/RaptiRiver.jpg", tharu: "/source/Chitwan/TharuCulturalDance.jpg",
+  mayaDevi: "/source/Lumbini/MayaDeviTemple.jpg", lumbiniGarden: "/source/Lumbini/LumbiniSacredGarden.jpg",
+  ashoka: "/source/Lumbini/AshokaPillar.jpg",
+};
+export const SITE_PHOTOS = PHOTO;
+
+const KTM_IMAGES = [PHOTO.lobby, PHOTO.rooftopBar, PHOTO.bedroom, PHOTO.ktmDurbar];
+const NAGARKOT_IMAGES = [PHOTO.poolSunset, PHOTO.bedroom, PHOTO.restaurant, PHOTO.nagarkot];
+const PHEWA_IMAGES = [PHOTO.lakeVilla, PHOTO.bedroom, PHOTO.indoorPool, PHOTO.phewa];
+const SARANGKOT_IMAGES = [PHOTO.poolSunset, PHOTO.lobby, PHOTO.sarangkot];
+const CHITWAN_IMAGES = [PHOTO.indoorPool, PHOTO.restaurant, PHOTO.bedroom, PHOTO.chitwan];
+const LUMBINI_IMAGES = [PHOTO.restaurant, PHOTO.lobby, PHOTO.mayaDevi];
 
 
 
@@ -99,7 +115,7 @@ export const HOTELS = [
     amenities: ["Free Wi-Fi", "Rooftop restaurant", "Airport pickup", "24-hour front desk", "Laundry", "Tour desk", "Parking"],
     phone: "+977-1-4412346",
     email: "frontdesk.thamel@himalayan-hospitality.example.com",
-    images: KTM_IMAGES.map((id) => img(id)),
+    images: KTM_IMAGES,
     bank: { accountName: "Himalayan Hospitality Group Pvt. Ltd.", bankName: "Nabil Bank", accountNumber: "0101017501234", branch: "Thamel" },
     serviceChargeRate: 10,
     rooms: [
@@ -128,7 +144,7 @@ export const HOTELS = [
     amenities: ["Mountain view", "Free Wi-Fi", "Restaurant", "Bonfire area", "Hiking guides", "Parking", "Room heaters"],
     phone: "+977-1-6680123",
     email: "reservations.nagarkot@himalayan-hospitality.example.com",
-    images: NAGARKOT_IMAGES.map((id) => img(id)),
+    images: NAGARKOT_IMAGES,
     bank: { accountName: "Himalayan Hospitality Group Pvt. Ltd.", bankName: "Nabil Bank", accountNumber: "0101017505678", branch: "Bhaktapur" },
     serviceChargeRate: 10,
     rooms: [
@@ -156,7 +172,7 @@ export const HOTELS = [
     amenities: ["Lake view", "Swimming pool", "Free Wi-Fi", "Restaurant", "Boat jetty", "Spa", "Airport pickup"],
     phone: "+977-61-465433",
     email: "frontdesk@phewa-retreats.example.com",
-    images: PHEWA_IMAGES.map((id) => img(id)),
+    images: PHEWA_IMAGES,
     bank: { accountName: "Phewa Lakeside Retreats Pvt. Ltd.", bankName: "Global IME Bank", accountNumber: "2201010004567", branch: "Lakeside" },
     serviceChargeRate: 10,
     rooms: [
@@ -184,7 +200,7 @@ export const HOTELS = [
     amenities: ["Mountain view", "Free Wi-Fi", "Home-cooked meals", "Rooftop terrace", "Parking"],
     phone: "+977-61-430987",
     email: "sarangkot@phewa-retreats.example.com",
-    images: SARANGKOT_IMAGES.map((id) => img(id)),
+    images: SARANGKOT_IMAGES,
     bank: null,
     serviceChargeRate: 0,
     rooms: [
@@ -211,7 +227,7 @@ export const HOTELS = [
     amenities: ["River view", "Free Wi-Fi", "Restaurant", "Jungle safari desk", "Garden", "Bicycle hire", "Parking"],
     phone: "+977-56-580124",
     email: "lodge@terai-wild.example.com",
-    images: CHITWAN_IMAGES.map((id) => img(id)),
+    images: CHITWAN_IMAGES,
     bank: { accountName: "Terai Wild Resorts Pvt. Ltd.", bankName: "NIC Asia Bank", accountNumber: "3801010006789", branch: "Sauraha" },
     serviceChargeRate: 10,
     rooms: [
@@ -238,7 +254,7 @@ export const HOTELS = [
     amenities: ["Garden", "Free Wi-Fi", "Vegetarian kitchen", "Bicycle hire"],
     phone: "+977-71-404322",
     email: "stay@lumbini-peace.example.com",
-    images: LUMBINI_IMAGES.map((id) => img(id)),
+    images: LUMBINI_IMAGES,
     bank: null,
     serviceChargeRate: 0,
     rooms: [[4, "double", "Garden Double Room", 2800, "Double", 2, "budget", 1]],
@@ -405,36 +421,48 @@ export const HERO_BANNERS = [
     ctaText: "Find a stay",
     ctaLink: "/hotels",
     eyebrowText: "Hotels across Nepal",
-    backgroundImage: img("1571003123894-1f0594d2b5d9", 1920),
+    backgroundImage: PHOTO.phewa,
   },
   {
     title: "Wake up to the Himalaya",
-    subtitle: "Mountain-view rooms in Nagarkot and Sarangkot, with sunrise from your balcony.",
+    subtitle: "Mountain-view rooms in Sarangkot, above Pokhara, with sunrise over the Annapurnas from your balcony.",
     ctaText: "See mountain stays",
-    ctaLink: "/hotels?city=Nagarkot",
+    ctaLink: "/hotels?destination=Pokhara",
     eyebrowText: "Mountain views",
-    backgroundImage: img("1566073771259-6a8506099945", 1920),
+    backgroundImage: PHOTO.sarangkot,
   },
 ];
 
-// [name, province, type, description, images, bestTime, weather, activities, isPopular, cityMatch]
+// Page headers for the other public pages (Content → Hero banners → "Shown on").
+export const PAGE_BANNERS = [
+  { placement: "hotels", title: "Find your stay", subtitle: "Compare approved hotels across Nepal and book directly.", backgroundImage: PHOTO.lobby },
+  { placement: "destinations", title: "Destinations", subtitle: "Where to go in Nepal, and where to stay when you get there.", backgroundImage: PHOTO.boudha },
+  { placement: "offers", title: "Offers and deals", subtitle: "Current discounts from hotels on StayHaven.", backgroundImage: PHOTO.sarangkot },
+  { placement: "memberships", title: "Membership", subtitle: "Member rates and perks at partner hotels.", backgroundImage: PHOTO.rooftopBar },
+  { placement: "about", title: "About StayHaven", subtitle: "Booking and hotel operations, built in Kathmandu.", backgroundImage: PHOTO.ktmDurbar },
+  { placement: "contact", title: "Contact us", subtitle: "Questions about a booking or listing your hotel? We'll get back to you.", backgroundImage: PHOTO.reception },
+  { placement: "auth", title: "Welcome to StayHaven", subtitle: "Sign in to manage your bookings.", backgroundImage: PHOTO.phewa },
+];
+
+// [name, province, type, description, images, bestTime, weather, activities, isPopular, city]
+// Hotel counts per destination are computed live from hotels in the city of the same name.
 export const DESTINATIONS = [
   ["Kathmandu", "Bagmati", "cultural", "Durbar squares, stupas and the lanes of Thamel and Asan, with the valley's best Newari food.",
-    [img("1605640840605-14ac1855827b", 900), img("1533130061792-64b345e4a833", 900)], "October to April", "Mild, dry winters", ["Heritage walks", "Swayambhunath at dawn", "Newari food tours"], true, "Kathmandu"],
+    [PHOTO.ktmDurbar, PHOTO.boudha, PHOTO.pashupati], "October to April", "Mild, dry winters", ["Heritage walks", "Swayambhunath at dawn", "Newari food tours"], true, "Kathmandu"],
   ["Pokhara", "Gandaki", "nature", "Phewa Lake, Annapurna views and the starting point for treks and paragliding.",
-    [img("1544735716-392fe2489ffa", 900), img("1558618666-fcd25c85cd64", 900)], "September to November", "Warm days, cool nights", ["Paragliding", "Boating to Tal Barahi", "Sarangkot sunrise"], true, "Pokhara"],
+    [PHOTO.phewa, PHOTO.sarangkot, PHOTO.peacePagoda, PHOTO.devisFall], "September to November", "Warm days, cool nights", ["Paragliding", "Boating to Tal Barahi", "Sarangkot sunrise"], true, "Pokhara"],
   ["Chitwan", "Bagmati", "adventure", "Jungle safaris, one-horned rhinos and Tharu villages along the Rapti river.",
-    [img("1535338454770-8be927b5a00b", 900)], "October to March", "Warm and humid", ["Jeep safari", "Canoe ride", "Tharu cultural dance"], true, "Chitwan"],
+    [PHOTO.chitwan, PHOTO.elephants, PHOTO.rapti, PHOTO.tharu], "October to March", "Warm and humid", ["Jeep safari", "Canoe ride", "Tharu cultural dance"], true, "Chitwan"],
   ["Nagarkot", "Bagmati", "nature", "A ridge east of Kathmandu with one of the widest Himalayan panoramas near the valley.",
-    [img("1548013146-72479768bada", 900)], "October to December", "Cold, clear mornings", ["Sunrise viewpoint", "Hike to Changunarayan", "Village walks"], false, "Nagarkot"],
+    [PHOTO.nagarkot], "October to December", "Cold, clear mornings", ["Sunrise viewpoint", "Hike to Changunarayan", "Village walks"], false, "Nagarkot"],
   ["Lumbini", "Lumbini", "spiritual", "Birthplace of the Buddha, with the Maya Devi Temple and monasteries from around the world.",
-    [img("1518509562904-e7ef99cdcc86", 900)], "October to March", "Hot summers, mild winters", ["Maya Devi Temple", "Monastic zone by bicycle", "Peace Pagoda"], false, "Lumbini"],
+    [PHOTO.mayaDevi, PHOTO.lumbiniGarden, PHOTO.ashoka], "October to March", "Hot summers, mild winters", ["Maya Devi Temple", "Monastic zone by bicycle", "Peace Pagoda"], false, "Lumbini"],
 ];
 
 export const OFFERS = [
-  { title: "Stay 3 nights, pay for 2 in Nagarkot", description: "Book three nights at Nagarkot Sunrise Resort and the third night is on us. Valid on Garden View and Deluxe rooms.", discountPercent: 33, code: "NAGARKOT3", applicableTo: "rooms", image: img("1571003123894-1f0594d2b5d9", 900), days: 60 },
-  { title: "15% off lake-view rooms", description: "Monsoon-season rate for Deluxe Lake View rooms at Phewa Lakeside Retreat.", discountPercent: 15, code: "PHEWA15", applicableTo: "rooms", image: img("1564501049412-61c2a3083791", 900), days: 45 },
-  { title: "Rs 500 off your dinner", description: "Rs 500 off any dinner bill of Rs 2,000 or more at participating hotel restaurants.", discountFlat: 500, code: "DINE500", applicableTo: "food", image: img("1414235077428-338989a2e8c0", 900), days: 30 },
+  { title: "Stay 3 nights, pay for 2 in Nagarkot", description: "Book three nights at Nagarkot Sunrise Resort and the third night is on us. Valid on Garden View and Deluxe rooms.", discountPercent: 33, code: "NAGARKOT3", applicableTo: "rooms", image: PHOTO.nagarkot, days: 60 },
+  { title: "15% off lake-view rooms", description: "Monsoon-season rate for Deluxe Lake View rooms at Phewa Lakeside Retreat.", discountPercent: 15, code: "PHEWA15", applicableTo: "rooms", image: PHOTO.phewa, days: 45 },
+  { title: "Rs 500 off your dinner", description: "Rs 500 off any dinner bill of Rs 2,000 or more at participating hotel restaurants.", discountFlat: 500, code: "DINE500", applicableTo: "food", image: PHOTO.restaurant, days: 30 },
 ];
 
 export const MEMBERSHIPS = [
@@ -448,6 +476,18 @@ export const ABOUT = {
     "StayHaven started in Kathmandu as a booking and front-desk system for small, owner-run hotels. Today it connects travellers directly with hotels across Nepal, and the same platform runs each hotel's rooms, restaurant, QR ordering and payments.",
   mission: "Make it easy to book a good stay anywhere in Nepal, and give the people who run those hotels simple tools that work on a phone.",
   vision: "Every independent hotel in Nepal able to take direct bookings and run its day-to-day operations from one place.",
+  // Demo history and team for the About page. Replace in Content → About.
+  milestones: [
+    { year: "2023", title: "First hotels in Thamel", description: "Front desk, rooms and billing for three owner-run hotels in Kathmandu." },
+    { year: "2024", title: "Restaurant and QR ordering", description: "Guests order from their table or room by scanning a QR code; the kitchen sees it instantly." },
+    { year: "2025", title: "Pokhara, Nagarkot and Chitwan", description: "Partner hotels outside the valley, with Khalti and eSewa payments." },
+    { year: "2026", title: "Direct booking for travellers", description: "Travellers book partner hotels on StayHaven and manage their stay from one guest portal." },
+  ],
+  teamMembers: [
+    { name: "Anisha Shrestha", role: "Co-founder, operations", bio: "Ran front desk at a Thamel guesthouse for six years before StayHaven." },
+    { name: "Bikash Tamang", role: "Co-founder, engineering", bio: "Builds the booking engine and the staff apps." },
+    { name: "Sabina Gurung", role: "Hotel partnerships", bio: "Works with hotels in Pokhara and Nagarkot to get them set up." },
+  ],
 };
 
 export const FOOTER = {
@@ -461,9 +501,15 @@ export const FOOTER = {
     { label: "Contact", href: "/contactus" },
     { label: "Feedback", href: "/feedback" },
   ],
-  contactInfo: { address: "Tridevi Marg, Thamel, Kathmandu 44600", phone: "+977-1-4412345", email: "support@stayhaven.test" },
+  contactInfo: { address: "Tridevi Marg, Thamel, Kathmandu 44600", phone: "+977-1-4412345", email: "support@stayhaven.test", hours: "Sunday to Friday, 9 am to 6 pm (Nepal time)" },
   socialLinks: [],
 };
+
+export const NEWSLETTER_EMAILS = [
+  "pemba.sherpa@example.com", "rina.karki@example.com", "suman.adhikari@example.com", "olivia.hart@example.com",
+  "kiran.joshi@example.com", "maya.lama@example.com", "dev.bhattarai@example.com", "lena.fischer@example.com",
+  "aarati.pandey@example.com", "rohan.mehta@example.com", "nisha.rai@example.com", "tom.becker@example.com",
+];
 
 export const FEEDBACK = [
   ["Bimala Thapa", "9841567890", "bimala.thapa@example.com", "Kathmandu", "The booking confirmation e-mail arrived instantly and the hotel already had my details at check-in. Very smooth.", "reviewed"],
