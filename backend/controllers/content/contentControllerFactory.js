@@ -234,20 +234,24 @@ const createDefaultDoc = async (Model, defaultContent) => {
   return toJson(doc);
 };
 
-export const createContentController = ({ Model, type, populate = null, singleton = false, defaultContent = null }) => {
+/**
+ * Options:
+ * - publicFilter(req): extra filter for the public GET, built from validated query params.
+ * - transformPublic(docs, req): async post-processing of public docs (e.g. live counts).
+ */
+export const createContentController = ({
+  Model, type, populate = null, singleton = false, defaultContent = null,
+  publicFilter = null, transformPublic = null,
+}) => {
   const getPublicContent = async (req, res) => {
     try {
       assertMongoConnected();
 
-      const filter = getPublicFilter(Model);
+      // Only published, active content is public. Drafts never leak, even for singletons.
+      const filter = { ...getPublicFilter(Model), ...(publicFilter ? publicFilter(req) : {}) };
       let query = withQueryTimeout(Model.find(filter).sort(getSort(Model))).lean();
       query = maybePopulate(query, populate);
       let docs = await query;
-
-      if (singleton && docs.length === 0) {
-        const existing = await withQueryTimeout(Model.findOne().sort(getSort(Model))).lean();
-        if (existing) docs = [existing];
-      }
 
       if (singleton && docs.length === 0 && defaultContent) {
         // Attempt to seed default content; if this write fails, degrade gracefully
@@ -264,7 +268,8 @@ export const createContentController = ({ Model, type, populate = null, singleto
         }
       }
 
-      const data = singleton ? docs.slice(0, 1) : docs;
+      let data = singleton ? docs.slice(0, 1) : docs;
+      if (transformPublic) data = await transformPublic(data, req);
       return res.json({ success: true, data });
     } catch (error) {
       return serializeError(res, error, error.statusCode || 500);

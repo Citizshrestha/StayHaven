@@ -32,6 +32,8 @@ const footerContentSchema = new mongoose.Schema(
       address: { type: String, trim: true },
       phone: { type: String, trim: true },
       email: { type: String, trim: true },
+      // Shown on the Contact page, e.g. "Sunday to Friday, 9 am to 6 pm (Nepal time)".
+      hours: { type: String, trim: true, maxlength: 120 },
     },
     socialLinks: {
       type: [socialLinkSchema],

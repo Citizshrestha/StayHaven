@@ -7,9 +7,12 @@ import membershipRoutes from "./membership.routes.js";
 import aboutRoutes from "./about.routes.js";
 import footerRoutes from "./footer.routes.js";
 import siteSettingsRoutes from "./siteSettings.routes.js";
+import { getStats } from "../../controllers/content/stats.controller.js";
 
 const router = express.Router();
 
+// Live figures for the public site (hotel, city and guest counts, average rating).
+router.get("/stats", getStats);
 router.use("/hero-banners", heroBannerRoutes);
 router.use("/featured-hotels", featuredHotelRoutes);
 router.use("/destinations", destinationRoutes);

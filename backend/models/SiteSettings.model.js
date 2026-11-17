@@ -2,8 +2,10 @@ import mongoose from "mongoose";
 
 const trustBadgeSchema = new mongoose.Schema(
   {
-    icon: { type: String, trim: true },
-    text: { type: String, trim: true },
+    // An emoji, or one of the icon names the site understands
+    // (shield, clock, star, check, card, lock, support, map).
+    icon: { type: String, trim: true, maxlength: 40 },
+    text: { type: String, trim: true, maxlength: 80 },
     order: { type: Number, default: 0 },
   },
   { _id: false }
@@ -15,20 +17,7 @@ const siteSettingsSchema = new mongoose.Schema(
       type: [trustBadgeSchema],
       default: [],
     },
-    liveViewers: {
-      type: Number,
-      default: 23,
-    },
-    totalTravelers: {
-      type: String,
-      default: "50,000+",
-      trim: true,
-    },
-    avgRating: {
-      type: String,
-      default: "4.8",
-      trim: true,
-    },
+    // Guest counts and ratings are computed live by GET /content/stats.
     secureBooking: {
       type: Boolean,
       default: true,

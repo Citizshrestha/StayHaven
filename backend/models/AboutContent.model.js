@@ -1,9 +1,11 @@
 import mongoose from "mongoose";
 
-const statSchema = new mongoose.Schema(
+// Company history shown as a timeline on the About page.
+const milestoneSchema = new mongoose.Schema(
   {
-    label: { type: String, trim: true },
-    value: { type: String, trim: true },
+    year: { type: String, trim: true, maxlength: 20 },
+    title: { type: String, trim: true, maxlength: 120 },
+    description: { type: String, trim: true, maxlength: 500 },
   },
   { _id: false }
 );
@@ -18,17 +20,6 @@ const teamMemberSchema = new mongoose.Schema(
   { _id: false }
 );
 
-const testimonialSchema = new mongoose.Schema(
-  {
-    guestName: { type: String, trim: true },
-    location: { type: String, trim: true },
-    rating: { type: Number, min: 1, max: 5 },
-    review: { type: String, trim: true },
-    avatar: { type: String, trim: true },
-    date: { type: Date },
-  },
-  { _id: false }
-);
 
 const aboutContentSchema = new mongoose.Schema(
   {
@@ -44,16 +35,14 @@ const aboutContentSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
-    stats: {
-      type: [statSchema],
+    // Figures (hotels, guests, rating) are computed live by GET /content/stats,
+    // so they are not stored here where they could drift or be made up.
+    milestones: {
+      type: [milestoneSchema],
       default: [],
     },
     teamMembers: {
       type: [teamMemberSchema],
-      default: [],
-    },
-    testimonials: {
-      type: [testimonialSchema],
       default: [],
     },
     isActive: {

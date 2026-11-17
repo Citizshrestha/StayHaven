@@ -635,33 +635,42 @@ export const getFeaturedTestimonials = async (req, res) => {
       moderationStatus: "approved",
       isFeatured: true,
     })
-      .populate("guest", "fullname email")
-      .populate("hotel", "name location")
+      .populate("guest", "fullname profilePicture")
+      .populate("hotel", "name location status isActive")
       .sort({ featuredOrder: 1, createdAt: -1 })
       .limit(limit)
       .lean();
 
-    const formatted = testimonials.map((review) => ({
-      _id: review._id,
-      quote: review.comment,
-      author: review.guest?.fullname || "Anonymous",
-      role: review.hotel?.location?.city
-        ? `Guest from ${review.hotel.location.city}`
-        : "Verified guest",
-      rating: review.rating,
-      hotelName: review.hotel?.name,
-      createdAt: review.createdAt,
-    }));
+    // Public page: first name and last initial only ("Sita G."), never e-mail.
+    const publicName = (fullname) => {
+      const parts = String(fullname || "").trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return "Verified guest";
+      return parts.length === 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
+    };
+
+    const formatted = testimonials
+      .filter((review) => review.comment && review.hotel?.status === "approved" && review.hotel?.isActive !== false)
+      .map((review) => ({
+        _id: review._id,
+        quote: review.comment,
+        author: publicName(review.guest?.fullname),
+        avatar: review.guest?.profilePicture || null,
+        role: review.hotel?.location?.city ? `Stayed in ${review.hotel.location.city}` : "Verified guest",
+        rating: review.rating,
+        hotelName: review.hotel?.name,
+        hotelId: review.hotel?._id,
+        createdAt: review.createdAt,
+      }));
 
     res.json({
       success: true,
       data: formatted,
     });
   } catch (error) {
+    console.error("[Testimonials] fetch failed:", error.message);
     res.status(500).json({
       success: false,
       message: "Failed to fetch featured testimonials",
-      error: error.message,
     });
   }
 };
