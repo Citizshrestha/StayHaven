@@ -1,10 +1,5 @@
 import apiClient from "../client";
 
-export const seedReviewData = async () => {
-  const response = await apiClient.post("/api/v1/seed/review-data");
-  return response.data;
-};
-
 export const getPendingReviews = async (params = {}) => {
   const queryParams = new URLSearchParams(params);
   const response = await apiClient.get(`/api/v1/superadmin/reviews?${queryParams.toString()}`);

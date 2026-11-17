@@ -25,7 +25,6 @@ import guestRoutes from "./routes/guestRoutes.js";
 import guestDashboardRoutes from "./routes/guestDashboardRoutes.js";
 import bookingRoutes from "./routes/bookingRoutes.js";
 import publicBookingRoutes from "./routes/publicBookingRoutes.js";
-import seedRoutes from "./routes/seedRoutes.js";
 import receptionRoutes from "./routes/receptionRoutes.js";
 import webhookRoutes from "./routes/webhookRoutes.js";
 import healthRoutes from "./routes/healthRoutes.js";
@@ -79,8 +78,9 @@ const io = initSocket(httpServer);
 
 // Seed roles
 const seedRoles = async () => {
+  // `admin` is no longer created: hotel admins use `hoteladmin`
+  // (see utils/roles.js and migrations/migrateRoles.js).
   const roles = [
-    "admin",
     "staff",
     "guest",
     "owner",
@@ -375,7 +375,6 @@ app.use("/api/v1/rooms", roomRoutes);        // Room QR management (authenticate
 app.use("/api/v1/stock", stockRoutes);        // Stock / inventory (authenticated)
 app.use("/api/v1/bookings", bookingRoutes);  // Booking management (authenticated)
 app.use("/api/v1/public/bookings", publicBookingRoutes); // Public booking with payment (no auth)
-app.use("/api/v1/seed", seedRoutes);         // Seed test data (admin only)
 app.use("/api/v1/guest", guestRoutes);       // Guest QR scanning (public)
 app.use("/api/v1/guest/portal", guestDashboardRoutes); // Guest dashboard (authenticated)
 app.use("/api/v1/reception", receptionRoutes); // Reception dashboard APIs (authenticated)

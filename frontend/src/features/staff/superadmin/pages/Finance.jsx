@@ -16,7 +16,6 @@ import {
   getCommissionRules,
   deleteCommissionRule,
   getFinancialReport,
-  seedFinanceData,
 } from '../../../../core/api/services/finance.service';
 import { formatRs, formatDayKey } from '../utils/format';
 import './Finance.css';
@@ -42,7 +41,6 @@ const METHOD_LABELS = {
 const Finance = () => {
   const [activeTab, setActiveTab] = useState('revenue');
   const [loading, setLoading] = useState(false);
-  const [seeding, setSeeding] = useState(false);
   const [dateRange, setDateRange] = useState('30d');
 
   const [overview, setOverview] = useState(null);
@@ -140,22 +138,6 @@ const Finance = () => {
     else if (activeTab === 'reports') loadReportData();
   }, [activeTab, dateRange, loadRevenueData, loadPayoutsData, loadRefundsData, loadCommissionsData, loadReportData]);
 
-  const handleSeedData = async () => {
-    setSeeding(true);
-    try {
-      await seedFinanceData();
-      toast.success('Finance demo data seeded');
-      if (activeTab === 'revenue') loadRevenueData();
-      else if (activeTab === 'payouts') loadPayoutsData();
-      else if (activeTab === 'refunds') loadRefundsData();
-      else if (activeTab === 'commissions') loadCommissionsData();
-      else loadReportData();
-    } catch (error) {
-      toast.error(apiError(error, 'Failed to seed data. Run superadmin-data seed first.'));
-    } finally {
-      setSeeding(false);
-    }
-  };
 
   // One request per row at a time: a double-click can't send two transitions.
   const handleUpdatePayoutStatus = async (id, status) => {
@@ -262,10 +244,6 @@ const Finance = () => {
                 <option value="90d">Last 90 days</option>
               </select>
             </div>
-            <button className="btn-seed" onClick={handleSeedData} disabled={seeding}>
-              <span className="material-symbols-outlined">database</span>
-              {seeding ? 'Seeding...' : 'Seed Demo Data'}
-            </button>
           </div>
         </div>
 
@@ -281,7 +259,7 @@ const Finance = () => {
                 {isEmpty && (
                   <div className="fin-empty-banner">
                     <span className="material-symbols-outlined">info</span>
-                    <p>No finance records yet. Click <strong>Seed Demo Data</strong> to populate settlements, refunds, and payment analytics.</p>
+                    <p>No finance records in this period yet. Revenue, settlements and refunds appear here as hotels take paid bookings.</p>
                   </div>
                 )}
 
@@ -471,7 +449,7 @@ const Finance = () => {
                     <p>Schedule, process and complete hotel settlements</p>
                   </div>
                   {payouts.length === 0 ? (
-                    <p className="fin-table-empty">No payouts yet. Seed demo data to get started.</p>
+                    <p className="fin-table-empty">No payouts yet. Payouts are created for hotels at the end of each settlement period.</p>
                   ) : (
                     <div className="fin-table-wrap">
                       <table className="fin-table">
@@ -530,7 +508,7 @@ const Finance = () => {
                     <p>Review, approve and process guest refunds</p>
                   </div>
                   {refunds.length === 0 ? (
-                    <p className="fin-table-empty">No refunds yet. Seed demo data to get started.</p>
+                    <p className="fin-table-empty">No refunds yet.</p>
                   ) : (
                     <div className="fin-table-wrap">
                       <table className="fin-table">
@@ -593,7 +571,7 @@ const Finance = () => {
                     <p>Manage platform fee rules — not shown on Dashboard</p>
                   </div>
                   {commissionRules.length === 0 ? (
-                    <p className="fin-table-empty">No commission rules. Seed demo data to get started.</p>
+                    <p className="fin-table-empty">No commission rules yet. The platform-wide rate from System Configuration applies.</p>
                   ) : (
                     <div className="fin-table-wrap">
                       <table className="fin-table">

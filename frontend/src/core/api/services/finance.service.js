@@ -6,11 +6,6 @@ export const getFinanceOverview = async (params = {}) => {
   return response.data;
 };
 
-export const seedFinanceData = async () => {
-  const response = await apiClient.post("/api/v1/seed/finance-data");
-  return response.data;
-};
-
 export const getRevenueSummary = async (params = {}) => {
   const queryParams = new URLSearchParams(params);
   const response = await apiClient.get(`/api/v1/superadmin/finance/revenue/summary?${queryParams.toString()}`);
