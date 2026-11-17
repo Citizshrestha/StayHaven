@@ -6,6 +6,9 @@ import { Role } from "../models/role.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { searchRegex, parsePaging } from "../utils/searchQuery.js";
 import { logAudit } from "../middleware/auditLogger.js";
+import { sendStaffResetLink } from "./staffController.js";
+import { STAFF_ROLES } from "../utils/staffRoleRoutes.js";
+import { sendEmail } from "../config/nodemailer.js";
 
 // These handlers manage EVERY tenant's users and hotels. The routers mount
 // them behind authorize("admin"), but "admin" is a company-level role, so the
@@ -373,7 +376,7 @@ export const deleteUser = asyncHandler(async (req, res) => {
 // @access  Private (Admin/Superadmin)
 export const resetUserPassword = asyncHandler(async (req, res) => {
   if (!ensureSuperadmin(req, res) || !ensureObjectId(res, req.params.id, "user id")) return;
-  const user = await User.findById(req.params.id);
+  const user = await User.findById(req.params.id).populate("role").populate("assignedProperties", "name");
 
   if (!user || user.isDeleted) {
     return res.status(404).json({
@@ -381,27 +384,48 @@ export const resetUserPassword = asyncHandler(async (req, res) => {
       message: "User not found",
     });
   }
+  if (!user.email) {
+    return res.status(400).json({ success: false, message: "This account has no email address to send a reset link to" });
+  }
 
-  // Generate a temporary password or send reset email
-  // For now, we'll generate a 6-digit OTP and send via email
-  const resetOtp = Math.floor(100000 + Math.random() * 900000).toString();
-  const resetOtpExpireAt = Date.now() + 30 * 60 * 1000; // 30 minutes
+  // The user sets the new password themselves; nothing secret is ever shown
+  // to the superadmin. Staff get the one-hour reset link; guests get a link to
+  // the guest "Forgot password" page, which emails them a code.
+  const role = String(user.role?.name || user.companyRole || "").toLowerCase();
+  let sent;
+  if (STAFF_ROLES.includes(role)) {
+    sent = await sendStaffResetLink(user);
+  } else {
+    const frontendUrl = (process.env.FRONTEND_URL || process.env.CLIENT_URL || "").replace(/\/+$/, "");
+    if (!frontendUrl) {
+      return res.status(500).json({ success: false, message: "FRONTEND_URL is not configured, so no reset link can be built" });
+    }
+    const link = `${frontendUrl}/forgot-password?email=${encodeURIComponent(user.email)}`;
+    try {
+      await sendEmail({
+        from: process.env.SENDER_EMAIL,
+        to: user.email,
+        subject: "Reset your StayHaven password",
+        text: `Hi ${user.fullname || user.username || "there"},\n\nOur support team has asked you to choose a new password for your StayHaven account.\n\nOpen this link and we will email you a 6-digit code to set it:\n${link}\n\nIf you did not expect this, you can ignore this email and keep using your current password.\n\nThe StayHaven team`,
+      });
+      sent = true;
+    } catch (error) {
+      console.error("[admin] reset email failed:", error?.message);
+      sent = false;
+    }
+  }
 
-  user.resetOtp = resetOtp;
-  user.resetOtpExpireAt = resetOtpExpireAt;
+  await logAudit(req.user._id, "reset_user_password", "user", user._id, null, { email: user.email, emailSent: sent }, req);
 
-  await user.save();
-  await logAudit(req.user._id, "reset_user_password", "user", user._id, null, { email: user.email }, req);
-
-  // TODO: Send email with reset OTP
-  // For now, just return success
-  // In production, integrate with your email service
-
-  // The OTP is never returned to the browser (it used to be echoed back in
-  // development, i.e. to whoever triggered the reset).
+  if (!sent) {
+    return res.status(502).json({
+      success: false,
+      message: "The reset email could not be sent. Check the email (SMTP) settings and try again.",
+    });
+  }
   res.status(200).json({
     success: true,
-    message: "Password reset email sent successfully",
+    message: `A password reset email was sent to ${user.email}`,
   });
 });
 
