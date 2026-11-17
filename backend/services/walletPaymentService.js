@@ -11,6 +11,9 @@ import { PaymentTransaction } from '../models/paymentTransaction.schema.js';
 import { ActivityLog } from '../models/activityLog.schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { toPaisa, bookingQuote } from '../utils/paymentMoney.js';
+import { getBookingTaxRate } from './bookingTax.js';
+import { DiningSession } from '../models/diningSession.schema.js';
+import { findGuestRoomTab, liveTotals, applyTabPaymentInTransaction, settleTabAfterPayment } from './diningSessionService.js';
 import { initiateKhaltiPayment, generateEsewaPaymentData, verifyKhaltiPayment, checkEsewaTransactionStatus, getPaymentGatewayConfig } from './paymentGatewayService.js';
 
 const unresolved = ['initiated', 'pending'];
@@ -82,6 +85,7 @@ export async function createWalletBooking({ user, body, idempotencyKey }) {
   const requestHash = hash(details);
   let attempt = await existingRequest(user, idempotencyKey, requestHash);
   if (!attempt) {
+    const taxRate = await getBookingTaxRate();
     try {
       attempt = await transaction(async session => {
         // Updating the room serializes competing wallet reservations for its date ranges.
@@ -95,7 +99,7 @@ export async function createWalletBooking({ user, body, idempotencyKey }) {
           { status: 'Pending', $or: [{ paymentHoldExpiresAt: { $exists: false } }, { paymentHoldExpiresAt: null }, { paymentHoldExpiresAt: { $gt: new Date() } }] },
         ] }).session(session);
         if (conflict) throw new AppError('Room is already booked for selected dates', 409);
-        const priceBreakdown = bookingQuote(room.price, nights);
+        const priceBreakdown = bookingQuote(room.price, nights, taxRate);
         const [booking] = await Booking.create([{
           bookingId: `BK-${crypto.randomUUID()}`, confirmationCode: `SH-${crypto.randomBytes(8).toString('hex').toUpperCase()}`,
           user: user._id, hotel: hotel._id, company: hotel.company, room: room._id,
@@ -131,9 +135,27 @@ export async function initiateWalletTarget({ user, targetId, gateway, idempotenc
           const bookings = await Booking.find({ user: user._id }).select('_id').session(session);
           target = await Invoice.findOneAndUpdate({ _id: targetId, booking: { $in: bookings.map(b => b._id) } }, { $inc: { paymentLockVersion: 1 } }, { new: true, session });
         }
+        let tabBalance = null;
+        if (!target) {
+          // A room-service bill of one of the guest's stays.
+          targetType = 'tab';
+          target = await findGuestRoomTab(user._id, targetId, session);
+          if (target) {
+            if (target.status !== 'open') throw new AppError('This room-service bill is already settled', 409);
+            tabBalance = (await liveTotals(target, session)).totals.balance;
+            if (!(tabBalance > 0)) throw new AppError('Nothing is due on this room-service bill', 409);
+            if (await PaymentTransaction.exists({ diningSession: target._id, method: 'bank-transfer', status: 'pending' }).session(session)) {
+              throw new AppError('A bank transfer for this bill is waiting for the hotel to verify it. Pay again only if the hotel rejects it.', 409);
+            }
+          }
+        }
         if (!target) throw new AppError('Order/invoice not found', 404);
+        if (targetType === 'order' && target.session) throw new AppError('This order is on your room-service bill. Pay the bill from Billing instead.', 409);
         if (target.paymentStatus === 'paid' || ['paid', 'cancelled', 'refunded'].includes(target.status)) throw new AppError('This item cannot accept another payment', 409);
-        const amountPaisa = toPaisa(targetType === 'order' ? target.totalPrice : target.balance);
+        if (targetType === 'invoice' && await PaymentTransaction.exists({ invoice: target._id, method: 'bank-transfer', status: 'pending' }).session(session)) {
+          throw new AppError('A bank transfer for this invoice is waiting for the hotel to verify it. Pay again only if the hotel rejects it.', 409);
+        }
+        const amountPaisa = toPaisa(targetType === 'order' ? target.totalPrice : targetType === 'tab' ? tabBalance.toFixed(2) : target.balance);
         const hotel = await Hotel.findById(target.hotel).select('company').session(session);
         if (!hotel?.company) throw new AppError('Hotel account is unavailable', 409);
         if (targetType === 'invoice' && !same(target.company, hotel.company)) throw new AppError('Invoice account is inconsistent', 409);
@@ -251,6 +273,7 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
       await attempt.save({ session });
       return attempt;
     }
+    if (attempt.targetType === 'tab') return finalizeTabAttempt(attempt, providerTransactionId, session);
     const model = { booking: Booking, order: Order, invoice: Invoice }[attempt.targetType];
     const target = await model.findOneAndUpdate({ _id: attempt.targetId }, { $inc: { paymentLockVersion: 1 } }, { new: true, session });
     if (!target || !same(target.hotel, attempt.hotel)) throw new AppError('Payment target is unavailable', 409);
@@ -335,9 +358,54 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
   });
 }
 
+// A verified wallet charge for a room-service bill: becomes one payment on the
+// bill (or a review item if the bill closed or now owes less than was paid).
+async function finalizeTabAttempt(attempt, providerTransactionId, session) {
+  const tab = await DiningSession.findById(attempt.targetId).session(session);
+  if (!tab || !same(tab.hotel, attempt.hotel)) throw new AppError('Payment target is unavailable', 409);
+  let reason = tab.status !== 'open' ? 'target_no_longer_payable' : null;
+  if (!reason) {
+    const { totals } = await liveTotals(tab, session);
+    if (toPaisa(Math.max(0, totals.balance).toFixed(2), true) < attempt.amountPaisa) reason = 'target_balance_changed';
+  }
+  const ledgerId = new mongoose.Types.ObjectId();
+  if (!reason) {
+    await applyTabPaymentInTransaction({
+      tabId: tab._id, hotelId: attempt.hotel, method: attempt.gateway, amount: attempt.amountPaisa / 100,
+      reference: attempt.providerReference, idempotencyKey: `wallet:${attempt._id}`, transactionId: ledgerId,
+      receivedBy: attempt.user, receivedByName: `Guest (${attempt.gateway === 'khalti' ? 'Khalti' : 'eSewa'})`, dbSession: session,
+    });
+  }
+  attempt.providerTransactionId = String(providerTransactionId);
+  attempt.verifiedAt = new Date();
+  attempt.status = reason ? 'review' : 'succeeded';
+  attempt.reviewReason = reason || undefined;
+  if (!reason) attempt.activeTarget = undefined;
+  await PaymentTransaction.create([{
+    _id: ledgerId, transactionId: `TXN-${crypto.randomUUID()}`, paymentAttempt: attempt._id,
+    hotel: attempt.hotel, company: attempt.company, diningSession: tab._id,
+    type: 'capture', amount: attempt.amountPaisa / 100, currency: 'NPR', method: attempt.gateway,
+    reference: attempt.providerReference, status: reason ? 'disputed' : 'captured', processedBy: attempt.user,
+    notes: reason ? `Verified room-service payment requires merchant review: ${reason}` : 'Room-service bill paid online (gateway lookup verified)',
+  }], { session });
+  await ActivityLog.create([{
+    hotel: attempt.hotel, company: attempt.company, entityType: 'payment', entityId: String(attempt._id),
+    action: reason ? 'payment-review-required' : 'payment-verified',
+    description: `${attempt.gateway} room-service payment ${reason ? 'requires review' : 'verified'}: NPR ${attempt.amountPaisa / 100}`,
+    actor: attempt.user,
+  }], { session });
+  attempt.notificationPending = true;
+  await attempt.save({ session });
+  return attempt;
+}
+
 export async function finalizeVerifiedPayment(attemptId, verification) {
   try {
-    return await finalizeVerifiedPaymentInTransaction(attemptId, verification);
+    const result = await finalizeVerifiedPaymentInTransaction(attemptId, verification);
+    if (result?.targetType === 'tab' && result.status === 'succeeded') {
+      await settleTabAfterPayment(result.targetId, result.hotel, { fullname: 'Online payment' });
+    }
+    return result;
   } catch (error) {
     // A provider transaction may only settle one local payment. A duplicate-key
     // conflict means an external charge needs merchant reconciliation; retaining

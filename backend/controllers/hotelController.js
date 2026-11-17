@@ -1,4 +1,5 @@
 import { Hotel } from "../models/hotel.schema.js";
+import { getBookingTaxRate } from '../services/bookingTax.js';
 import { Room } from "../models/room.schema.js";
 import { Booking } from "../models/booking.schema.js";
 import { Review } from "../models/review.model.js";
@@ -287,6 +288,8 @@ export const getHotelById = asyncHandler(async (req, res) => {
       ...hotel,
       // Only whether bank transfer is offered; the account itself needs a signed-in guest (see getBankTransferDetails).
       bankTransferEnabled: bankTransferAccount?.enabled === true,
+      // VAT added to the room rate at checkout, so the price preview matches the charge.
+      bookingTaxRate: await getBookingTaxRate(),
       rooms,
     },
   });

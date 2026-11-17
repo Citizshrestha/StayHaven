@@ -7,12 +7,14 @@
  */
 
 import mongoose from "mongoose";
+import { openStayTab, recalculateSession, liveTotals, guestRoomTabFilter, findGuestRoomTab, ensureSessionsForOrphanOrders } from "../services/diningSessionService.js";
 import { Booking } from "../models/booking.schema.js";
 import {
   createStripePaymentIntent,
   getPaymentGatewayConfig,
 } from "../services/paymentGatewayService.js";
 import { Order, Counter } from "../models/order.schema.js";
+import { DiningSession } from "../models/diningSession.schema.js";
 import { MenuItem } from "../models/menuItem.schema.js";
 import { Invoice } from "../models/invoice.schema.js";
 import { GuestRequest } from "../models/guestRequest.schema.js";
@@ -303,6 +305,9 @@ export const placeOrder = asyncHandler(async (req, res) => {
 
   const roomId = activeBooking.room._id;
   const roomNumber = activeBooking.room.roomNumber;
+  if (!roomNumber) {
+    return res.status(409).json({ success: false, message: "Your stay has no room assigned yet. Please contact the front desk." });
+  }
 
   // Validate and price every line from this hotel's menu (shared rules for
   // all order paths — see services/orderPricing.js).
@@ -320,6 +325,10 @@ export const placeOrder = asyncHandler(async (req, res) => {
     return sendPricingError(res, err);
   }
 
+  // Every room-service order goes on this stay's room bill (service charge +
+  // VAT), which the guest pays online or at the front desk before check-out.
+  const { session: roomTab } = await openStayTab({ hotel, booking: activeBooking, source: "portal" });
+
   // Generate order number
   const counter = await Counter.findOneAndUpdate(
     { hotel: hotelId },
@@ -332,6 +341,7 @@ export const placeOrder = asyncHandler(async (req, res) => {
     hotel: hotelId,
     room: roomId,
     roomNumber,
+    session: roomTab._id,
     orderType,
     items: validatedItems,
     totalPrice,
@@ -346,6 +356,7 @@ export const placeOrder = asyncHandler(async (req, res) => {
   });
 
   await order.save();
+  await recalculateSession(roomTab._id).catch(() => {});
 
   // Alert kitchen, waiters and reception: one real-time event per staff socket
   // plus a persisted high-priority notification for waiters + receptionists.
@@ -451,7 +462,7 @@ export const getUserInvoices = asyncHandler(async (req, res) => {
   // Rs 0 outstanding whenever the "paid" filter was active.
   const [invoices, invoiceTotal, balanceAgg] = await Promise.all([
     Invoice.find(invoiceQuery)
-      .populate("hotel", "name")
+      .populate("hotel", "name bankTransferAccount")
       .populate("booking", "bookingId status")
       .sort({ issuedAt: -1 })
       .skip(skip)
@@ -464,59 +475,123 @@ export const getUserInvoices = asyncHandler(async (req, res) => {
     ]),
   ]);
 
-  // Fetch unpaid orders with bills sent (food/service orders)
-  const orderQuery = {
+  // Room-service orders placed before room bills existed are attached to
+  // their stay's bill once, so they show up (and are collected) below.
+  const orphanHotels = await Order.distinct("hotel", {
     customerId: userId,
-    billSent: true,
-    paymentStatus: { $ne: 'paid' },
-  };
-  
-  // Billed orders are always "pending"; only list them when the filter allows it.
-  // The outstanding balance still includes them regardless of the filter.
-  const includeOrderRows = !status || status === "all" || status === "pending";
-  const unpaidOrders = await Order.find(orderQuery)
+    orderType: "roomService",
+    status: { $ne: "cancelled" },
+    paymentStatus: { $ne: "paid" },
+    $and: [
+      { $or: [{ session: null }, { session: { $exists: false } }] },
+      { $nor: [{ paymentStatus: "pending", paymentMethod: "bank" }] },
+    ],
+  });
+  for (const hotelId of orphanHotels) {
+    await ensureSessionsForOrphanOrders(hotelId).catch(() => {});
+  }
+
+  // Room-service bills of the guest's stays: food + service charge + VAT,
+  // exactly what the hotel's Bills screen shows and collects.
+  const tabFilter = await guestRoomTabFilter(userId);
+  const tabs = await DiningSession.find({ ...tabFilter, status: { $in: ["open", "closed"] } })
     .populate("hotel", "name bankTransferAccount")
-    .sort({ billSentAt: -1 })
+    .populate("booking", "bookingId status")
+    .sort({ openedAt: -1 })
+    .limit(100)
     .lean();
-  const listedOrders = includeOrderRows ? unpaidOrders : [];
-
-  // Calculate outstanding balance from both invoices and unpaid orders
-  const invoiceBalance = balanceAgg[0]?.balance || 0;
-  const orderBalance = unpaidOrders.reduce((sum, order) => sum + (order.totalPrice || 0), 0);
-  const outstandingBalance = invoiceBalance + orderBalance;
-
-  // Transform unpaid orders to match invoice format for frontend
-  const orderInvoices = listedOrders.map((order) => {
-    // Calculate tax (13% VAT in Nepal)
-    const subtotal = order.totalPrice / 1.13; // Reverse calculate subtotal
-    const tax = order.totalPrice - subtotal;
-    
-    return {
-      _id: order._id,
-      invoiceId: `ORD-${order.orderNumber}`,
-      hotel: order.hotel,
-      bookingRef: order.roomNumber ? `Room ${order.roomNumber}` : order.tableNumber ? `Table ${order.tableNumber}` : 'Takeaway',
-      guestName: order.customerName,
+  const pendingTransfers = new Set(
+    (await PaymentTransaction.find({ diningSession: { $in: tabs.map((t) => t._id) }, method: "bank-transfer", status: "pending" })
+      .select("diningSession").lean()).map((t) => String(t.diningSession))
+  );
+  let tabBalance = 0;
+  const tabRows = [];
+  for (const tab of tabs) {
+    const { orders, totals } = tab.status === "open"
+      ? await liveTotals(tab)
+      : { orders: await Order.find({ session: tab._id }).select("orderNumber status items").lean(), totals: tab.totals };
+    if (tab.status === "open" && totals.orderCount === 0) continue;
+    const due = tab.status === "open" ? Math.max(0, totals.balance) : 0;
+    tabBalance += due;
+    const rowStatus = tab.status === "closed" || due <= 0 ? "paid" : totals.paid - totals.refunded > 0 ? "partial" : "pending";
+    tabRows.push({
+      _id: tab._id,
+      invoiceId: tab.receiptNumber ? `Receipt #${tab.receiptNumber}` : `Room ${tab.roomNumber} room service`,
+      hotel: tab.hotel || null,
+      bookingRef: tab.booking?.bookingId || `Room ${tab.roomNumber}`,
+      guestName: tab.customerName,
       charges: {
         room: 0,
-        extras: subtotal,
-        taxRate: 13,
-        tax: tax,
-        total: order.totalPrice,
+        extras: totals.subtotal,
+        discount: totals.discount,
+        serviceChargeRate: tab.charges?.serviceChargeRate ?? 0,
+        serviceCharge: totals.serviceCharge,
+        taxRate: tab.charges?.taxRate ?? 0,
+        tax: totals.tax,
+        total: totals.total,
       },
-      paid: 0,
-      balance: order.totalPrice,
-      status: 'pending',
-      issuedAt: order.billSentAt || order.createdAt,
+      paid: Math.round((totals.paid - totals.refunded) * 100) / 100,
+      balance: due,
+      status: rowStatus,
+      issuedAt: tab.openedAt,
       dueDate: null,
-      paidAt: null,
-      orderType: 'food-service', // Flag to identify this is an order, not a booking invoice
-      orderNumber: order.orderNumber,
-      orderId: order._id,
-    };
-  });
+      paidAt: tab.closedAt || null,
+      orderType: "room-service",
+      roomNumber: tab.roomNumber,
+      kitchenOrdersOpen: totals.openKitchenOrders,
+      bankTransferPending: pendingTransfers.has(String(tab._id)),
+      bankTransferAvailable: tab.hotel?.bankTransferAccount?.enabled === true,
+      items: orders
+        .filter((o) => o.status !== "cancelled")
+        .flatMap((o) => (o.items || []).map((i) => ({ orderNumber: o.orderNumber, name: i.name, quantity: i.quantity, price: i.price }))),
+    });
+  }
 
-  // Combine invoices and order invoices
+  // Older food orders billed on their own (no room bill), e.g. a per-order bank
+  // transfer still awaiting verification. Shown as charged, without a tax split.
+  const legacyOrders = await Order.find({
+    customerId: userId,
+    paymentStatus: { $ne: "paid" },
+    status: { $ne: "cancelled" },
+    billSent: true,
+    $or: [{ session: null }, { session: { $exists: false } }],
+  }).populate("hotel", "name").sort({ billSentAt: -1 }).limit(50).lean();
+  const transferPending = (o) => o.paymentStatus === "pending" && o.paymentMethod === "bank";
+  const legacyBalance = legacyOrders
+    .filter((o) => !transferPending(o))
+    .reduce((sum, o) => sum + (o.totalPrice || 0), 0);
+  const legacyRows = legacyOrders.map((order) => ({
+    _id: order._id,
+    invoiceId: `ORD-${order.orderNumber}`,
+    hotel: order.hotel,
+    bookingRef: order.roomNumber ? `Room ${order.roomNumber}` : order.tableNumber ? `Table ${order.tableNumber}` : "Takeaway",
+    guestName: order.customerName,
+    charges: { room: 0, extras: order.totalPrice, taxRate: 0, tax: 0, total: order.totalPrice },
+    paid: 0,
+    balance: transferPending(order) ? 0 : order.totalPrice,
+    status: "pending",
+    bankTransferPending: transferPending(order),
+    issuedAt: order.billSentAt || order.createdAt,
+    dueDate: null,
+    paidAt: null,
+    orderType: "food-service",
+    orderNumber: order.orderNumber,
+    orderId: order._id,
+  }));
+
+  const matchesFilter = (row) => !status || status === "all"
+    || (status === "pending" ? ["pending", "partial", "overdue"].includes(row.status) : row.status === status);
+  // Room bills and older orders are listed on the first page, above invoices.
+  const extraRows = page === 1 ? [...tabRows, ...legacyRows].filter(matchesFilter) : [];
+  const extraCount = [...tabRows, ...legacyRows].filter(matchesFilter).length;
+
+  const invoiceBalance = balanceAgg[0]?.balance || 0;
+  const outstandingBalance = Math.round((invoiceBalance + tabBalance + legacyBalance) * 100) / 100;
+
+  const invoiceTransfers = new Set(
+    (await PaymentTransaction.find({ invoice: { $in: invoices.map((inv) => inv._id) }, method: "bank-transfer", status: "pending" })
+      .select("invoice").lean()).map((t) => String(t.invoice))
+  );
   const allInvoices = [...invoices.map(inv => ({
     _id: inv._id,
     invoiceId: inv.invoiceId,
@@ -530,14 +605,15 @@ export const getUserInvoices = asyncHandler(async (req, res) => {
     issuedAt: inv.issuedAt,
     dueDate: inv.dueDate,
     paidAt: inv.paidAt,
+    bankTransferPending: invoiceTransfers.has(String(inv._id)),
     orderType: 'booking', // Flag to identify this is a booking invoice
-  })), ...orderInvoices].sort((a, b) => new Date(b.issuedAt) - new Date(a.issuedAt));
+  })), ...extraRows].sort((a, b) => new Date(b.issuedAt) - new Date(a.issuedAt));
 
   res.status(200).json({
     success: true,
     count: allInvoices.length,
-    total: invoiceTotal + listedOrders.length,
-    totalPages: Math.ceil((invoiceTotal + listedOrders.length) / limit),
+    total: invoiceTotal + extraCount,
+    totalPages: Math.max(1, Math.ceil(invoiceTotal / limit)),
     currentPage: page,
     outstandingBalance,
     data: allInvoices,
@@ -572,6 +648,8 @@ export const payOrder = asyncHandler(async (req, res) => {
 
   let paymentAmount = order?.totalPrice;
   let paymentMetadata = {};
+  let roomTab = null;
+  let bookingIds = [];
 
   if (order) {
     if (order.status === "cancelled") {
@@ -589,6 +667,16 @@ export const payOrder = asyncHandler(async (req, res) => {
       });
     }
 
+    // Orders on a room or table bill are paid as part of that bill.
+    if (order.session) {
+      return res.status(409).json({
+        success: false,
+        code: "ON_ROOM_BILL",
+        tabId: order.session,
+        message: "This order is on your room-service bill. Pay the bill from Billing instead.",
+      });
+    }
+
     paymentMetadata = {
       orderId: order._id.toString(),
       orderNumber: order.orderNumber?.toString() || "",
@@ -602,7 +690,7 @@ export const payOrder = asyncHandler(async (req, res) => {
   } else {
     // Fallback: support invoice payment from billing page
     const userBookings = await Booking.find({ user: req.user._id }).select("_id").lean();
-    const bookingIds = userBookings.map((b) => b._id);
+    bookingIds = userBookings.map((b) => b._id);
 
     const invoice = await Invoice.findOne({
       _id: targetId,
@@ -610,11 +698,36 @@ export const payOrder = asyncHandler(async (req, res) => {
     }).populate("booking", "bookingId");
 
     if (!invoice) {
-      return res.status(404).json({
-        success: false,
-        message: "Order/Invoice not found or access denied",
-      });
+      // A room-service bill of one of the guest's stays.
+      roomTab = await findGuestRoomTab(req.user._id, targetId);
+      if (!roomTab) {
+        return res.status(404).json({
+          success: false,
+          message: "Order/Invoice not found or access denied",
+        });
+      }
+      if (roomTab.status !== "open") {
+        return res.status(409).json({ success: false, message: "This room-service bill is already settled" });
+      }
+      const { totals } = await liveTotals(roomTab);
+      if (!(totals.balance > 0)) {
+        return res.status(409).json({ success: false, message: "Nothing is due on this room-service bill" });
+      }
+      paymentAmount = totals.balance;
+      paymentMetadata = {
+        tabId: roomTab._id.toString(),
+        customerId: req.user._id.toString(),
+        customerName: req.user.fullname || req.user.name || "Guest",
+        targetType: "tab",
+        paymentMethod,
+      };
     }
+  }
+  if (!order && !roomTab) {
+    const invoice = await Invoice.findOne({
+      _id: targetId,
+      booking: { $in: bookingIds },
+    }).populate("booking", "bookingId");
 
     if (invoice.status === "paid") {
       return res.status(400).json({
@@ -645,7 +758,7 @@ export const payOrder = asyncHandler(async (req, res) => {
   }
 
   if (paymentMethod === 'bank') {
-    const targetHotelId = order?.hotel || (await Invoice.findById(targetId).select('hotel').lean())?.hotel;
+    const targetHotelId = order?.hotel || roomTab?.hotel || (await Invoice.findById(targetId).select('hotel').lean())?.hotel;
     const hotelAccount = await Hotel.findById(targetHotelId).select('bankTransferAccount').lean();
     const account = hotelAccount?.bankTransferAccount;
     if (!account?.enabled || !account.accountName || !account.bankName || !account.accountNumber) {
@@ -676,7 +789,9 @@ export const payOrder = asyncHandler(async (req, res) => {
       // (double tap, or a retry after a slow response).
       const alreadyPending = order
         ? order.paymentStatus === "pending" && order.paymentMethod === "bank"
-        : await PaymentTransaction.exists({ invoice: targetId, method: "bank-transfer", status: "pending" });
+        : roomTab
+          ? await PaymentTransaction.exists({ diningSession: roomTab._id, method: "bank-transfer", status: "pending" })
+          : await PaymentTransaction.exists({ invoice: targetId, method: "bank-transfer", status: "pending" });
       if (alreadyPending) {
         return res.status(409).json({
           success: false,
@@ -792,6 +907,41 @@ export const payOrder = asyncHandler(async (req, res) => {
             paymentMethod: "bank",
             transactionId: paymentResult.transactionId,
           },
+        });
+      } else if (roomTab) {
+        const hotelDoc = await Hotel.findById(roomTab.hotel).select("company");
+        if (!hotelDoc?.company) {
+          return res.status(404).json({ success: false, message: "Hotel or company not found" });
+        }
+        const txn = await PaymentTransaction.create({
+          hotel: roomTab.hotel,
+          company: hotelDoc.company,
+          booking: roomTab.booking || undefined,
+          diningSession: roomTab._id,
+          type: "capture",
+          amount: paymentAmount,
+          currency: "NPR",
+          method: "bank-transfer",
+          reference: paymentResult.bankDetails.transactionId,
+          status: "pending",
+          processedBy: req.user._id,
+          processedByName: req.user.fullname,
+          notes: `Room ${roomTab.roomNumber} room service. Bank transfer from ${paymentResult.bankDetails.bankName} - Account: ${paymentResult.bankDetails.accountNumber} - Ref: ${paymentResult.bankDetails.transactionId}`,
+        });
+        emitToHotel(roomTab.hotel.toString(), "bank-transfer-pending", {
+          tabId: roomTab._id,
+          roomNumber: roomTab.roomNumber,
+          amount: paymentAmount,
+          currency: "NPR",
+          customerName: req.user.fullname,
+          bankDetails: paymentResult.bankDetails,
+          transactionId: txn.transactionId,
+        });
+        return res.json({
+          success: true,
+          requiresVerification: true,
+          message: paymentResult.message,
+          data: { transaction: { _id: txn._id, transactionId: txn.transactionId, amount: txn.amount, status: txn.status }, tab: { _id: roomTab._id, roomNumber: roomTab.roomNumber }, paymentMethod: "bank" },
         });
       } else {
         // Invoice payment

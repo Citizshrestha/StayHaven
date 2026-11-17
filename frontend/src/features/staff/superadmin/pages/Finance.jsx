@@ -20,7 +20,6 @@ import {
 import { formatRs, formatDayKey } from '../utils/format';
 import './Finance.css';
 
-const formatNRS = formatRs;
 
 // Irreversible money steps get a confirmation with the consequence spelled out.
 const CONFIRM_COPY = {
@@ -269,7 +268,7 @@ const Finance = () => {
                     <div className="fin-kpi-icon"><span className="material-symbols-outlined">schedule</span></div>
                     <div>
                       <p className="fin-kpi-label">Pending Payouts</p>
-                      <h3 className="fin-kpi-value">{formatNRS(overview.kpis.pendingPayouts.amount)}</h3>
+                      <h3 className="fin-kpi-value">{formatRs(overview.kpis.pendingPayouts.amount)}</h3>
                       <span className="fin-kpi-meta">{overview.kpis.pendingPayouts.count} awaiting settlement</span>
                     </div>
                   </div>
@@ -277,7 +276,7 @@ const Finance = () => {
                     <div className="fin-kpi-icon"><span className="material-symbols-outlined">undo</span></div>
                     <div>
                       <p className="fin-kpi-label">Outstanding Refunds</p>
-                      <h3 className="fin-kpi-value">{formatNRS(overview.kpis.outstandingRefunds.amount)}</h3>
+                      <h3 className="fin-kpi-value">{formatRs(overview.kpis.outstandingRefunds.amount)}</h3>
                       <span className="fin-kpi-meta">{overview.kpis.outstandingRefunds.count} in pipeline</span>
                     </div>
                   </div>
@@ -285,7 +284,7 @@ const Finance = () => {
                     <div className="fin-kpi-icon"><span className="material-symbols-outlined">error</span></div>
                     <div>
                       <p className="fin-kpi-label">Failed Payments</p>
-                      <h3 className="fin-kpi-value">{formatNRS(overview.kpis.failedPayments.amount)}</h3>
+                      <h3 className="fin-kpi-value">{formatRs(overview.kpis.failedPayments.amount)}</h3>
                       <span className="fin-kpi-meta">{overview.kpis.failedPayments.count} transactions</span>
                     </div>
                   </div>
@@ -293,7 +292,7 @@ const Finance = () => {
                     <div className="fin-kpi-icon"><span className="material-symbols-outlined">receipt_long</span></div>
                     <div>
                       <p className="fin-kpi-label">Taxes Collected</p>
-                      <h3 className="fin-kpi-value">{formatNRS(overview.kpis.taxesCollected)}</h3>
+                      <h3 className="fin-kpi-value">{formatRs(overview.kpis.taxesCollected)}</h3>
                       <span className="fin-kpi-meta">Platform tax liability</span>
                     </div>
                   </div>
@@ -316,7 +315,7 @@ const Finance = () => {
                         <div key={step.label} className="fin-waterfall-step">
                           <div className="fin-waterfall-label">
                             <span>{step.label}</span>
-                            <strong>{formatNRS(step.value)}</strong>
+                            <strong>{formatRs(step.value)}</strong>
                           </div>
                           <div className="fin-waterfall-track">
                             <div className="fin-waterfall-bar" style={{ width: `${Math.max(step.pct, 4)}%`, background: step.color }} />
@@ -337,7 +336,7 @@ const Finance = () => {
                       </div>
                       <div className="fin-bar-chart">
                         {revenueSummary.byDay.slice(-14).map((day) => (
-                          <div key={day.date} className="fin-bar-col" title={`${day.date}: ${formatNRS(day.revenue)}`}>
+                          <div key={day.date} className="fin-bar-col" title={`${day.date}: ${formatRs(day.revenue)}`}>
                             <div
                               className="fin-bar"
                               style={{ height: `${(day.revenue / maxDailyRevenue) * 100}%` }}
@@ -361,7 +360,7 @@ const Finance = () => {
                           <div key={item.label} className="fin-breakdown-item">
                             <div className="fin-breakdown-top">
                               <span className="fin-breakdown-label">{item.label || 'Direct'}</span>
-                              <span className="fin-breakdown-val">{formatNRS(item.revenue)} · {item.percentage}%</span>
+                              <span className="fin-breakdown-val">{formatRs(item.revenue)} · {item.percentage}%</span>
                             </div>
                             <div className="fin-breakdown-track">
                               <div className="fin-breakdown-bar" style={{ width: `${item.percentage}%` }} />
@@ -387,13 +386,13 @@ const Finance = () => {
                             <span className="material-symbols-outlined">account_balance_wallet</span>
                           </div>
                           <h4>{METHOD_LABELS[method.method] || method.method}</h4>
-                          <p className="fin-payment-amount">{formatNRS(method.amount)}</p>
+                          <p className="fin-payment-amount">{formatRs(method.amount)}</p>
                           <p className="fin-payment-meta">{method.count} transactions</p>
                           <div className={`fin-success-rate ${method.successRate >= 90 ? 'good' : method.successRate >= 70 ? 'warn' : 'bad'}`}>
                             {method.successRate}% success
                           </div>
                           {method.failedAmount > 0 && (
-                            <p className="fin-payment-failed">{formatNRS(method.failedAmount)} failed</p>
+                            <p className="fin-payment-failed">{formatRs(method.failedAmount)} failed</p>
                           )}
                         </div>
                       ))}
@@ -427,10 +426,10 @@ const Finance = () => {
                             <tr key={hotel.hotelId}>
                               <td className="fin-hotel-name" data-label="Hotel">{hotel.hotelName}</td>
                               <td className="fin-num" data-label="Bookings">{hotel.bookingCount}</td>
-                              <td className="fin-num" data-label="Gross revenue">{formatNRS(hotel.grossRevenue)}</td>
-                              <td className="fin-num fin-commission" data-label="Commission">{formatNRS(hotel.commission)}</td>
-                              <td className="fin-num fin-payout" data-label="Net payout">{formatNRS(hotel.netPayout)}</td>
-                              <td className="fin-num" data-label="Avg value">{formatNRS(hotel.avgBookingValue)}</td>
+                              <td className="fin-num" data-label="Gross revenue">{formatRs(hotel.grossRevenue)}</td>
+                              <td className="fin-num fin-commission" data-label="Commission">{formatRs(hotel.commission)}</td>
+                              <td className="fin-num fin-payout" data-label="Net payout">{formatRs(hotel.netPayout)}</td>
+                              <td className="fin-num" data-label="Avg value">{formatRs(hotel.avgBookingValue)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -472,9 +471,9 @@ const Finance = () => {
                               <td data-label="Period">
                                 {new Date(payout.period.from).toLocaleDateString()} – {new Date(payout.period.to).toLocaleDateString()}
                               </td>
-                              <td className="fin-num" data-label="Gross">{formatNRS(payout.grossRevenue)}</td>
-                              <td className="fin-num" data-label="Commission">{formatNRS(payout.platformCommission)}</td>
-                              <td className="fin-num fin-payout" data-label="Net payout">{formatNRS(payout.netPayout)}</td>
+                              <td className="fin-num" data-label="Gross">{formatRs(payout.grossRevenue)}</td>
+                              <td className="fin-num" data-label="Commission">{formatRs(payout.platformCommission)}</td>
+                              <td className="fin-num fin-payout" data-label="Net payout">{formatRs(payout.netPayout)}</td>
                               <td data-label="Status"><span className={`status-badge status-${payout.status}`}>{payout.status}</span></td>
                               <td data-label="Scheduled">{payout.scheduledFor ? new Date(payout.scheduledFor).toLocaleDateString() : '—'}</td>
                               <td className="fin-actions" data-label="Actions">
@@ -485,7 +484,7 @@ const Finance = () => {
                                 )}
                                 {payout.status === 'processing' && (
                                   <button type="button" className="btn-small btn-success" disabled={busyId === payout._id}
-                                    onClick={() => setConfirmAction({ kind: 'payout', id: payout._id, status: 'completed', name: `${payout.hotel?.name || 'Hotel'} · ${formatNRS(payout.netPayout)}` })}>
+                                    onClick={() => setConfirmAction({ kind: 'payout', id: payout._id, status: 'completed', name: `${payout.hotel?.name || 'Hotel'} · ${formatRs(payout.netPayout)}` })}>
                                     Complete
                                   </button>
                                 )}
@@ -530,7 +529,7 @@ const Finance = () => {
                               <td data-label="Booking">{refund.booking?.bookingId || 'N/A'}</td>
                               <td data-label="Hotel">{refund.hotel?.name || 'N/A'}</td>
                               <td data-label="Guest">{refund.guest?.fullname || 'N/A'}</td>
-                              <td className="fin-num fin-refund-amt" data-label="Amount">{formatNRS(refund.amount)}</td>
+                              <td className="fin-num fin-refund-amt" data-label="Amount">{formatRs(refund.amount)}</td>
                               <td data-label="Reason">{refund.reason?.replaceAll('_', ' ')}</td>
                               <td data-label="Status"><span className={`status-badge status-${refund.status}`}>{refund.status?.replaceAll('_', ' ')}</span></td>
                               <td data-label="Requested">{new Date(refund.requestedAt).toLocaleDateString()}</td>
@@ -541,14 +540,14 @@ const Finance = () => {
                                       {busyId === refund._id ? 'Saving…' : 'Approve'}
                                     </button>
                                     <button type="button" className="btn-small btn-danger" disabled={busyId === refund._id}
-                                      onClick={() => setConfirmAction({ kind: 'refund', id: refund._id, status: 'rejected', name: `${refund.booking?.bookingId || 'Refund'} · ${formatNRS(refund.amount)}` })}>
+                                      onClick={() => setConfirmAction({ kind: 'refund', id: refund._id, status: 'rejected', name: `${refund.booking?.bookingId || 'Refund'} · ${formatRs(refund.amount)}` })}>
                                       Reject
                                     </button>
                                   </>
                                 )}
                                 {refund.status === 'approved' && (
                                   <button type="button" className="btn-small btn-primary" disabled={busyId === refund._id}
-                                    onClick={() => setConfirmAction({ kind: 'refund', id: refund._id, status: 'processed', name: `${refund.booking?.bookingId || 'Refund'} · ${formatNRS(refund.amount)}` })}>
+                                    onClick={() => setConfirmAction({ kind: 'refund', id: refund._id, status: 'processed', name: `${refund.booking?.bookingId || 'Refund'} · ${formatRs(refund.amount)}` })}>
                                     Process
                                   </button>
                                 )}
@@ -595,7 +594,7 @@ const Finance = () => {
                               <td data-label="Hotel">{rule.hotel?.name || 'Global'}</td>
                               <td data-label="Room type">{rule.roomType || 'All'}</td>
                               <td className="fin-num fin-commission" data-label="Rate">{rule.rate}%</td>
-                              <td className="fin-num" data-label="Flat fee">{formatNRS(rule.flatFee)}</td>
+                              <td className="fin-num" data-label="Flat fee">{formatRs(rule.flatFee)}</td>
                               <td data-label="Valid from">{rule.validFrom ? new Date(rule.validFrom).toLocaleDateString() : '—'}</td>
                               <td className="fin-num" data-label="Priority">{rule.priority}</td>
                               <td data-label="Status"><span className={`status-badge status-${rule.isActive ? 'active' : 'inactive'}`}>{rule.isActive ? 'Active' : 'Inactive'}</span></td>
@@ -647,10 +646,10 @@ const Finance = () => {
                             <tr key={row.date}>
                               <td data-label="Date">{formatDayKey(row.date)}</td>
                               <td className="fin-num" data-label="Bookings">{row.bookings}</td>
-                              <td className="fin-num" data-label="Revenue">{formatNRS(row.revenue)}</td>
-                              <td className="fin-num" data-label="Commission">{formatNRS(row.commission)}</td>
-                              <td className="fin-num fin-payout" data-label="Payouts">{formatNRS(row.payouts)}</td>
-                              <td className="fin-num fin-refund-amt" data-label="Refunds">{formatNRS(row.refunds)}</td>
+                              <td className="fin-num" data-label="Revenue">{formatRs(row.revenue)}</td>
+                              <td className="fin-num" data-label="Commission">{formatRs(row.commission)}</td>
+                              <td className="fin-num fin-payout" data-label="Payouts">{formatRs(row.payouts)}</td>
+                              <td className="fin-num fin-refund-amt" data-label="Refunds">{formatRs(row.refunds)}</td>
                             </tr>
                           ))}
                         </tbody>

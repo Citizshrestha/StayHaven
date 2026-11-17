@@ -34,7 +34,7 @@ const payoutSchema = new mongoose.Schema(
     },
     currency: {
       type: String,
-      default: "NRS",
+      default: "NPR",
     },
     status: {
       type: String,

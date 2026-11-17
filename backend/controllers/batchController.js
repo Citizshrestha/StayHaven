@@ -8,6 +8,7 @@ import { ActivityLog } from "../models/activityLog.schema.js";
 import { emitToHotel } from "../config/socket.js";
 import { getReceptionScope, scopeFilter } from "./receptionScope.js";
 import { escapeHtml } from "../utils/html.js";
+import { assertCheckoutAllowed } from "../services/stayCheckout.js";
 
 // Helper: the caller's property scope (see receptionScope.js). Company comes
 // from the authenticated user only; hotel is the selected hotel or null when
@@ -183,7 +184,7 @@ export const bulkCheckOut = async (req, res) => {
 
   try {
     const { hotel, company, userId, userName } = getCtx(req);
-    const { bookingIds, expectedVersions, skipUnpaid = false } = req.body;
+    const { bookingIds, expectedVersions, skipUnpaid = false, reason: overrideReason } = req.body;
 
     if (!Array.isArray(bookingIds) || bookingIds.length === 0) {
       return res.status(400).json({ success: false, message: "bookingIds array is required" });
@@ -230,13 +231,18 @@ export const bulkCheckOut = async (req, res) => {
             continue;
           }
 
-          // Check payment status
-          if (!skipUnpaid && booking.paymentStatus !== "paid") {
+          // Room and room-service balances must be settled (a supervisor may
+          // override with a reason; food still cooking always blocks).
+          try {
+            await assertCheckoutAllowed({ booking, user: req.user, allowOutstanding: skipUnpaid === true, reason: overrideReason, dbSession: session });
+          } catch (guardErr) {
+            if (!guardErr.isOperational) throw guardErr;
             results.failed.push({
               bookingId,
-              reason: `Outstanding balance: ${booking.totalAmount}. Payment required before checkout.`,
-              requiresPayment: true,
-              balance: booking.totalAmount,
+              reason: guardErr.message,
+              code: guardErr.code,
+              requiresPayment: guardErr.code === "OUTSTANDING_BALANCE",
+              balance: guardErr.data?.total,
             });
             continue;
           }

@@ -754,6 +754,7 @@ const SystemConfiguration = () => {
                         locale: formData.get('locale'),
                         dateFormat: formData.get('dateFormat'),
                         globalCommissionRate: parseFloat(formData.get('globalCommissionRate')),
+                        bookingTaxRate: parseFloat(formData.get('bookingTaxRate')),
                       };
                       handleUpdateSettings(updates);
                     }}
@@ -761,7 +762,7 @@ const SystemConfiguration = () => {
                     <div className="form-group">
                       <label>Currency</label>
                       <input type="text" name="currency" defaultValue={settings.currency} readOnly />
-                      <small>Currency is fixed to NRS for Nepal market</small>
+                      <small>Prices and payments are in Nepali rupees (NPR).</small>
                     </div>
 
                     <div className="form-group">
@@ -799,6 +800,21 @@ const SystemConfiguration = () => {
                         max="100"
                         step="0.1"
                       />
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="bookingTaxRate">Room booking VAT (%)</label>
+                      <input
+                        id="bookingTaxRate"
+                        type="number"
+                        name="bookingTaxRate"
+                        defaultValue={settings.bookingTaxRate}
+                        min="0"
+                        max="50"
+                        step="0.01"
+                        required
+                      />
+                      <small>Added to the room rate on new bookings. Existing bookings keep the rate they were booked at. Restaurant VAT is set per hotel on the Bills screen.</small>
                     </div>
 
                     <button type="submit" className="btn-primary">

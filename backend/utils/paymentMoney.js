@@ -11,11 +11,15 @@ export function toPaisa(value, allowZero = false) {
   return result;
 }
 
-// Preserve the existing advertised 12% checkout fee; calculate and store it ONCE.
-// Changing the business tax policy is independent of payment verification.
-export function bookingQuote(price, nights) {
+// Nights x room rate plus VAT (rounded to whole rupees). The rate comes from
+// platform settings (services/bookingTax.js) and the result is stored once on
+// the booking, so a later rate change never alters an existing booking.
+export function bookingQuote(price, nights, taxRate) {
+  const rate = Number(taxRate);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 50) throw new AppError('Booking tax rate is not configured', 500);
+  if (!Number.isInteger(nights) || nights < 1) throw new AppError('A stay must be at least one night', 400);
   const subtotalPaisa = toPaisa(price) * nights;
   if (!Number.isSafeInteger(subtotalPaisa)) throw new AppError('Invalid booking total', 400);
-  const taxPaisa = Math.round(subtotalPaisa * 0.12 / 100) * 100;
-  return { subtotalPaisa, taxPaisa, totalPaisa: subtotalPaisa + taxPaisa, taxRate: 12 };
+  const taxPaisa = Math.round(subtotalPaisa * rate / 100 / 100) * 100;
+  return { subtotalPaisa, taxPaisa, totalPaisa: subtotalPaisa + taxPaisa, taxRate: rate };
 }

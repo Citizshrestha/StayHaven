@@ -8,6 +8,7 @@ import { Invoice } from '../models/invoice.schema.js';
 import { Hotel } from '../models/hotel.schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { toPaisa } from '../utils/paymentMoney.js';
+import { findGuestRoomTab, liveTotals, applyTabPaymentInTransaction, settleTabAfterPayment } from './diningSessionService.js';
 import { createStripePaymentIntent, verifyStripePayment, getPaymentGatewayConfig } from './paymentGatewayService.js';
 
 const same = (a, b) => String(a?._id || a) === String(b?._id || b);
@@ -20,15 +21,29 @@ async function ownedTarget(userId, id) {
   const bookingIds = await Booking.find({ user: userId }).distinct('_id');
   const invoice = await Invoice.findOne({ _id: id, booking: { $in: bookingIds } });
   if (invoice) return { type: 'invoice', target: invoice };
+  const tab = await findGuestRoomTab(userId, id);
+  if (tab) return { type: 'tab', target: tab };
   throw new AppError('Order/invoice not found or access denied', 404);
 }
 
 async function payable(type, target, company) {
+  if (type === 'tab') {
+    if (target.status !== 'open' || !same(target.company, company)) throw new AppError('This room-service bill is no longer payable', 409);
+    if (await PaymentTransaction.exists({ diningSession: target._id, method: 'bank-transfer', status: 'pending' })) {
+      throw new AppError('A bank transfer for this bill is waiting for the hotel to verify it. Pay again only if the hotel rejects it.', 409);
+    }
+    const { totals } = await liveTotals(target);
+    return toPaisa(Math.max(0, totals.balance).toFixed(2), true);
+  }
   if (type === 'order') {
     if (target.status === 'cancelled' || target.paymentStatus === 'paid') throw new AppError('Order is no longer payable', 409);
+    if (target.session) throw new AppError('This order is on your room-service bill. Pay the bill from Billing instead.', 409);
     return toPaisa(target.totalPrice) - toPaisa(target.paidAmount || 0, true);
   }
   if (!same(target.company, company) || !['pending', 'partial', 'overdue'].includes(target.status)) throw new AppError('Invoice is no longer payable', 409);
+  if (await PaymentTransaction.exists({ invoice: target._id, method: 'bank-transfer', status: 'pending' })) {
+    throw new AppError('A bank transfer for this invoice is waiting for the hotel to verify it. Pay again only if the hotel rejects it.', 409);
+  }
   const booking = await Booking.findById(target.booking).select('hotel company status currency');
   if (!booking || !same(booking.hotel, target.hotel) || !same(booking.company, company) || ['Cancelled', 'No-Show'].includes(booking.status) || booking.currency !== 'NPR') throw new AppError('Invoice booking is not payable', 409);
   if (toPaisa(target.paid || 0, true) + toPaisa(target.balance || 0, true) !== toPaisa(target.charges.total)) throw new AppError('Invoice balance requires review', 409);
@@ -79,6 +94,19 @@ export async function finalizeCardPayment(paymentIntentId, userId) {
     await session.withTransaction(async () => {
       const locked = await Attempt.findOneAndUpdate({ _id: attempt._id, status: { $in: ['initiated', 'pending'] } }, { $set: { status: 'succeeded', settledAt: new Date() }, $unset: { activeTarget: 1 } }, { new: true, session });
       if (!locked) return;
+      if (locked.targetType === 'tab') {
+        const ledgerId = new mongoose.Types.ObjectId();
+        await applyTabPaymentInTransaction({
+          tabId: locked.targetId, hotelId: locked.hotel, method: 'card', amount: locked.amountPaisa / 100,
+          reference: paymentIntentId, idempotencyKey: `card:${locked._id}`, transactionId: ledgerId,
+          receivedBy: locked.user, receivedByName: 'Guest (card)', dbSession: session,
+        }).catch((error) => {
+          if (error.statusCode === 409) throw new AppError('Room bill payment details changed; reconciliation required', 409);
+          throw error;
+        });
+        await PaymentTransaction.create([{ _id: ledgerId, hotel: locked.hotel, company: locked.company, diningSession: locked.targetId, type: 'capture', amount: locked.amountPaisa / 100, currency: 'NPR', method: 'credit-card', reference: paymentIntentId, status: 'captured', processedBy: locked.user }], { session });
+        return;
+      }
       if (locked.targetType === 'order') {
         const order = await Order.findOneAndUpdate({ _id: locked.targetId }, { $inc: { paymentLockVersion: 1 } }, { new: true, session });
         if (!order || !same(order.customerId, locked.user) || !same(order.hotel, locked.hotel) || order.status === 'cancelled' || order.paymentStatus === 'paid' || toPaisa(order.totalPrice) - toPaisa(order.paidAmount || 0, true) !== locked.amountPaisa) throw new AppError('Order payment details changed; reconciliation required', 409);
@@ -97,5 +125,7 @@ export async function finalizeCardPayment(paymentIntentId, userId) {
     }
     throw error;
   } finally { await session.endSession(); }
-  return { success: true, attempt: await Attempt.findById(attempt._id) };
+  const settled = await Attempt.findById(attempt._id);
+  if (settled?.targetType === 'tab' && settled.status === 'succeeded') await settleTabAfterPayment(settled.targetId, settled.hotel, { fullname: 'Online payment' });
+  return { success: true, attempt: settled };
 }

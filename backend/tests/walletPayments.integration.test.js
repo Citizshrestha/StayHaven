@@ -63,17 +63,17 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
           assert.equal(before.bookingId, result.booking.bookingId);
           assert.equal(before.confirmationCode, result.booking.confirmationCode);
           assert.equal(before.paymentReference, attempt.providerReference);
-          assert.equal(before.totalAmount, 2240);
+          assert.equal(before.totalAmount, 2260);
           assert.deepEqual(before.priceBreakdown, { subtotalPaisa: 200000,
-            taxPaisa: 24000, totalPaisa: 224000, taxRate: 12 });
-          assert.equal(attempt.amountPaisa, 224000);
+            taxPaisa: 26000, totalPaisa: 226000, taxRate: 13 });
+          assert.equal(attempt.amountPaisa, 226000);
           if (method === 'khalti') {
             const request = gateway.initiationCalls()[0].body;
             assert.equal(request.purchase_order_id, attempt.merchantReference);
-            assert.equal(request.amount, 224000);
+            assert.equal(request.amount, 226000);
           } else {
             assert.equal(result.formData.transaction_uuid, attempt.merchantReference);
-            assert.equal(result.formData.total_amount, '2240.00');
+            assert.equal(result.formData.total_amount, '2260.00');
           }
           await Room.updateOne({ _id: f.room._id }, { $set: { price: 9000 } });
           await db.reconnect();
@@ -84,9 +84,9 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
           assert.equal((await service.reconcilePayment(attempt._id)).status, 'succeeded');
           const invoice = await Invoice.findOne({ booking: before._id });
           assert.equal(invoice.charges.room, 2000);
-          assert.equal(invoice.charges.tax, 240);
-          assert.equal(invoice.charges.total, 2240);
-          assert.equal(invoice.paid, 2240);
+          assert.equal(invoice.charges.tax, 260);
+          assert.equal(invoice.charges.total, 2260);
+          assert.equal(invoice.paid, 2260);
           assert.equal(invoice.balance, 0);
           assert.equal(invoice.nights, 2);
           const after = await Booking.findById(before._id).lean();
@@ -113,14 +113,14 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
           assert.equal(saved.notificationPending, true);
           assert.equal(await Guest.countDocuments({ currentBooking: attempt.targetId }), 1);
           const capture = await Capture.findOne({ paymentAttempt: attempt._id });
-          assert.equal(capture.amount, 2240);
+          assert.equal(capture.amount, 2260);
           assert.equal(String(capture.booking), String(attempt.targetId));
         });
 
         for (const mismatch of ['amount', 'reference', 'missing transaction', 'refunded']) {
           await scenario(`${method}: ${mismatch} cannot credit booking`, async f => {
             const { attempt } = await checkout(f, method);
-            const overrides = mismatch === 'amount' ? { totalAmount: 2240.01 }
+            const overrides = mismatch === 'amount' ? { totalAmount: 2260.01 }
               : mismatch === 'reference' ? { pidx: 'wrong-reference', transactionUuid: 'wrong-reference' }
               : mismatch === 'missing transaction' ? { transactionId: '', refId: '' }
               : { refunded: true };
@@ -263,7 +263,7 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
         await scenario(`${method}: unpaid lookup and cancellation never fulfill`, async f => {
           const { attempt } = await checkout(f, method);
           const raw = method === 'khalti' ? gateway.payments.get(attempt.providerReference) : {
-            transaction_uuid: attempt.providerReference, product_code: 'EPAYTEST', total_amount: 2240, ref_id: null,
+            transaction_uuid: attempt.providerReference, product_code: 'EPAYTEST', total_amount: 2260, ref_id: null,
           };
           gateway.payments.set(attempt.providerReference, { ...raw, status: pending });
           assert.equal((await service.reconcilePayment(attempt._id)).status, 'pending');

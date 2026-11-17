@@ -4,7 +4,7 @@ const schema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   hotel: { type: mongoose.Schema.Types.ObjectId, ref: 'Hotel', required: true },
   company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', required: true },
-  targetType: { type: String, enum: ['order', 'invoice'], required: true },
+  targetType: { type: String, enum: ['order', 'invoice', 'tab'], required: true },
   targetId: { type: mongoose.Schema.Types.ObjectId, required: true },
   amountPaisa: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
   currency: { type: String, enum: ['NPR'], default: 'NPR' },

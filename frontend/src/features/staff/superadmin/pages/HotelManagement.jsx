@@ -18,7 +18,6 @@ import { getAdminUsers } from '../../../../core/api/services/user.service';
 import './HotelManagement.css';
 
 const DEFAULT_PAGE_SIZE = 10;
-const currencyOptions = ['USD', 'NPR', 'EUR', 'GBP', 'INR'];
 const amenityOptions = [
   { label: 'WiFi', icon: 'wifi' },
   { label: 'Pool', icon: 'pool' },
@@ -41,7 +40,6 @@ const initialForm = {
   propertyManager: '',
   amenities: [],
   priceRange: { min: '', max: '' },
-  currency: 'USD',
   contact: { email: '', phone: '' },
   category: 'Hotel',
 };
@@ -74,8 +72,9 @@ const formatDate = (date) => date
   ? new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
   : '-';
 
-const formatMoney = (amount, currency = 'USD') =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(Number(amount || 0));
+// Every price on the platform is in Nepali rupees.
+const formatMoney = (amount) =>
+  `NPR ${Number(amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 const getInitials = (value) => {
   const name = typeof value === 'string' ? value : value?.fullname || value?.name || value?.username || 'H';
@@ -863,7 +862,6 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
           min: hotel.priceRange?.min || '',
           max: hotel.priceRange?.max || '',
         },
-        currency: hotel.currency || 'USD',
         contact: {
           email: hotel.contact?.email || '',
           phone: hotel.contact?.phone || '',
@@ -1013,13 +1011,13 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
                     <div className="hm-pricing-card">
                       <div className="hm-price-item">
                         <span className="hm-price-label">Base Price</span>
-                        <span className="hm-price-value">{formatMoney(hotel.priceRange?.min, hotel.currency)}</span>
+                        <span className="hm-price-value">{formatMoney(hotel.priceRange?.min)}</span>
                         <span className="hm-price-period">per night</span>
                       </div>
                       {hotel.priceRange?.max && hotel.priceRange.max !== hotel.priceRange.min && (
                         <div className="hm-price-item">
                           <span className="hm-price-label">Max Price</span>
-                          <span className="hm-price-value">{formatMoney(hotel.priceRange.max, hotel.currency)}</span>
+                          <span className="hm-price-value">{formatMoney(hotel.priceRange.max)}</span>
                           <span className="hm-price-period">per night</span>
                         </div>
                       )}
@@ -1215,7 +1213,7 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
               <div className="hm-three-col">
                 <label className="hm-field"><span>Base price per night</span><input required type="number" min="1" value={formData.priceRange.min} onChange={(event) => updateField('priceRange.min', event.target.value)} /></label>
                 <label className="hm-field"><span>Max price</span><input type="number" min="1" value={formData.priceRange.max} onChange={(event) => updateField('priceRange.max', event.target.value)} /></label>
-                <label className="hm-field"><span>Currency</span><select value={formData.currency} onChange={(event) => updateField('currency', event.target.value)}>{currencyOptions.map((currency) => <option key={currency}>{currency}</option>)}</select></label>
+                
               </div>
               <div className="hm-two-col">
                 <label className="hm-field"><span>Contact Email</span><input required type="email" value={formData.contact.email} onChange={(event) => updateField('contact.email', event.target.value)} /></label>

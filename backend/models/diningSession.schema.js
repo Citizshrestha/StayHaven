@@ -7,6 +7,10 @@ import mongoose from "mongoose";
  *              every order that party places, settled once, then closed so the
  *              table is free for the next party.
  *  - takeaway: one walk-in counter customer; same settlement flow, no table.
+ *  - roomService: the room-service bill of one hotel stay (booking). Every
+ *              room-service order of that stay lands here, with the same
+ *              service charge + VAT rules. Staff settle it on the Bills
+ *              screen; the guest can see and pay it from their portal.
  *
  * The bill is ALWAYS computed server-side from the session's orders
  * (see services/diningBilling.js). `totals` is a cached snapshot, refreshed on
@@ -76,12 +80,16 @@ const diningSessionSchema = new mongoose.Schema(
     table: { type: mongoose.Schema.Types.ObjectId, ref: "HotelTable" },
     tableNumber: { type: String, trim: true },
     roomNumber: { type: String, trim: true },
+    // roomService only: the stay this bill belongs to and the guest account
+    // that may view and pay it online.
+    booking: { type: mongoose.Schema.Types.ObjectId, ref: "Booking" },
+    guestUser: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
 
     status: { type: String, enum: ["open", "closed", "void"], default: "open" },
     // true exactly while status === "open"; backs the one-open-tab-per-table
     // partial unique index below.
     isActive: { type: Boolean, default: true },
-    source: { type: String, enum: ["qr", "staff"], default: "staff" },
+    source: { type: String, enum: ["qr", "staff", "portal"], default: "staff" },
 
     customerName: { type: String, trim: true, maxlength: 100 },
     customerPhone: { type: String, trim: true, maxlength: 20 },
@@ -137,6 +145,12 @@ diningSessionSchema.index(
   { table: 1 },
   { unique: true, partialFilterExpression: { isActive: true, type: "dineIn" } }
 );
+// One open room-service bill per stay (same join-on-E11000 pattern).
+diningSessionSchema.index(
+  { booking: 1 },
+  { unique: true, partialFilterExpression: { isActive: true, type: "roomService", booking: { $exists: true } } }
+);
+diningSessionSchema.index({ guestUser: 1, type: 1, status: 1 });
 diningSessionSchema.index({ hotel: 1, status: 1, openedAt: -1 });
 diningSessionSchema.index({ hotel: 1, closedAt: -1 });
 diningSessionSchema.index({ guestSessionIds: 1, updatedAt: -1 });

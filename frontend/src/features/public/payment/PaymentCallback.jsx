@@ -129,7 +129,7 @@ const PaymentCallback = () => {
               replace: true,
               state: confirmationState(booking),
             }), 1500);
-          } else if (payment.targetType === 'order' || payment.targetType === 'invoice') {
+          } else if (['order', 'invoice', 'tab'].includes(payment.targetType)) {
             finish();
             setMessage('Returning to your billing page…');
             navigationTimer = setTimeout(() => navigate('/guest-dashboard/billing', { replace: true }), 1500);

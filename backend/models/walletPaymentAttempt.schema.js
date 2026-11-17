@@ -5,7 +5,7 @@ const schema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   hotel: { type: mongoose.Schema.Types.ObjectId, ref: 'Hotel', required: true },
   company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', required: true },
-  targetType: { type: String, enum: ['booking', 'order', 'invoice'], required: true },
+  targetType: { type: String, enum: ['booking', 'order', 'invoice', 'tab'], required: true },
   targetId: { type: mongoose.Schema.Types.ObjectId, required: true },
   gateway: { type: String, enum: ['esewa', 'khalti'], required: true },
   environment: { type: String, enum: ['sandbox', 'production'], required: true },

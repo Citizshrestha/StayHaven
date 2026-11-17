@@ -45,8 +45,10 @@ const FILTERS = ['all', 'pending', 'partial', 'overdue', 'paid'];
 const FILTER_LABELS = { all: 'All', pending: 'Pending', partial: 'Partial', overdue: 'Overdue', paid: 'Paid' };
 const INVOICE_LIST_ID = 'invoice-list';
 
+// A bill with a bank transfer awaiting the hotel's check is not offered for
+// payment again (the server refuses it too), so nobody pays twice.
 const isPayable = (invoice) =>
-  invoice.status !== 'paid' && invoice.status !== 'refunded' && (invoice.balance ?? 0) > 0;
+  invoice.status !== 'paid' && invoice.status !== 'refunded' && (invoice.balance ?? 0) > 0 && invoice.bankTransferPending !== true;
 
 const BillingView = () => {
   const { subscribe, isConnected } = useSocket();
@@ -117,9 +119,11 @@ const BillingView = () => {
 
   useEffect(() => {
     if (!subscribe || !isConnected) return undefined;
-    const unsub = subscribe('bill-received', handleBillReceived);
-    return () => unsub();
-  }, [subscribe, isConnected, handleBillReceived]);
+    // New room-service orders and confirmed payments change the room bill.
+    const unsubs = ['bill-received', 'order-placed', 'payment-confirmed']
+      .map((event) => subscribe(event, event === 'bill-received' ? handleBillReceived : loadInvoices));
+    return () => unsubs.forEach((unsub) => unsub());
+  }, [subscribe, isConnected, handleBillReceived, loadInvoices]);
 
   const filtered = useMemo(
     () => (filter === 'all' ? invoices : invoices.filter((inv) => inv.status === filter)),
@@ -129,7 +133,10 @@ const BillingView = () => {
   const totals = useMemo(() => {
     const totalPaid = invoices.reduce((sum, inv) => sum + (Number(inv.paid) || 0), 0);
     const dueCount = invoices.filter((inv) => (inv.balance || 0) > 0).length;
-    return { totalPaid, dueCount, totalInvoices: invoices.length };
+    const verifying = invoices
+      .filter((inv) => inv.bankTransferPending && (inv.balance || 0) > 0)
+      .reduce((sum, inv) => sum + (Number(inv.balance) || 0), 0);
+    return { totalPaid, dueCount, totalInvoices: invoices.length, verifying };
   }, [invoices]);
 
   // "Pay now" on the balance card opens the oldest unpaid invoice.
@@ -185,6 +192,9 @@ const BillingView = () => {
             <Money amount={outstandingBalance} size="lg" className="block mt-1" />
             <p className="g-small text-white/85 mt-1">
               <span className="guestNum">{totals.dueCount}</span> invoice{totals.dueCount === 1 ? '' : 's'} due
+              {totals.verifying > 0 && (
+                <> · <span className="guestNum">{formatMoney(totals.verifying)}</span> waiting for bank-transfer verification</>
+              )}
             </p>
           </div>
           {oldestPayable && (
@@ -281,25 +291,36 @@ const AmountCell = ({ label, amount, className }) => (
 
 AmountCell.propTypes = { label: PropTypes.string.isRequired, amount: PropTypes.number, className: PropTypes.string };
 
+const SOURCE = {
+  booking: { icon: BedDouble, tone: 'g-tone-sky', label: 'Room stay' },
+  'room-service': { icon: UtensilsCrossed, tone: 'g-tone-orange', label: 'Room service' },
+  'food-service': { icon: UtensilsCrossed, tone: 'g-tone-orange', label: 'Food service' },
+};
+
 const InvoiceCard = ({ invoice, onPay }) => {
   const totalCharges = typeof invoice.charges === 'object' ? (invoice.charges.total ?? 0) : (invoice.charges ?? 0);
+  const transferPending = invoice.bankTransferPending === true;
   const payable = isPayable(invoice);
-  const SourceIcon = invoice.orderType === 'food-service' ? UtensilsCrossed : BedDouble;
+  const source = SOURCE[invoice.orderType] || SOURCE.booking;
+  const SourceIcon = source.icon;
   const balance = invoice.balance ?? 0;
+  const isRoomService = invoice.orderType === 'room-service';
+  const title = isRoomService ? `Room ${invoice.roomNumber} · room service` : (invoice.invoiceId || 'Invoice');
+  const subtitle = isRoomService
+    ? [invoice.hotel?.name, invoice.invoiceId?.startsWith('Receipt') ? invoice.invoiceId : null].filter(Boolean).join(' · ')
+    : `${invoice.hotel?.name || 'Hotel'}${invoice.bookingRef ? ` · ${invoice.bookingRef}` : ''}`;
 
   return (
     <article className="rounded-(--g-radius-md) border border-(--g-border) bg-(--g-surface) shadow-(--g-shadow-sm) p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3 mb-4">
         <div className="flex items-start gap-3 min-w-0">
-          <span className={cn('w-11 h-11 shrink-0 rounded-(--g-radius-sm) flex items-center justify-center', invoice.orderType === 'food-service' ? 'g-tone-orange' : 'g-tone-sky')}>
+          <span className={cn('w-11 h-11 shrink-0 rounded-(--g-radius-sm) flex items-center justify-center', source.tone)}>
             <SourceIcon className="w-5 h-5" aria-hidden="true" />
-            <span className="sr-only">{invoice.orderType === 'food-service' ? 'Food service' : 'Room stay'}</span>
+            <span className="sr-only">{source.label}</span>
           </span>
           <div className="min-w-0">
-            <h3 className="g-body-strong truncate">{invoice.invoiceId || 'Invoice'}</h3>
-            <p className="g-small text-(--g-text-muted) truncate">
-              {invoice.hotel?.name || 'Hotel'}{invoice.bookingRef ? ` · ${invoice.bookingRef}` : ''}
-            </p>
+            <h3 className="g-body-strong truncate">{title}</h3>
+            <p className="g-small text-(--g-text-muted) truncate">{subtitle || 'Hotel'}</p>
           </div>
         </div>
         <StatusBadge domain="invoice" status={invoice.status} className="shrink-0" />
@@ -311,12 +332,21 @@ const InvoiceCard = ({ invoice, onPay }) => {
         <AmountCell label="Balance" amount={balance} className={balance > 0 ? 'text-(--g-danger-text)' : 'text-(--g-text)'} />
       </div>
 
+      {isRoomService && <RoomServiceBreakdown invoice={invoice} />}
+
+      {transferPending && (
+        <p className="mt-3 g-small rounded-(--g-radius-sm) bg-(--g-info-bg) text-(--g-info-text) px-3 py-2 flex items-start gap-2">
+          <Building2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          Your bank transfer is waiting for the hotel to check it against their statement.
+        </p>
+      )}
+
       <div className="mt-4 pt-4 border-t border-(--g-border) flex items-center justify-between gap-3">
         <span className="g-small text-(--g-text-muted) guestNum">
-          {invoice.dueDate ? `Due ${formatDate(invoice.dueDate)}` : `Issued ${formatDate(invoice.issuedAt)}`}
+          {invoice.dueDate ? `Due ${formatDate(invoice.dueDate)}` : isRoomService && invoice.status !== 'paid' ? 'Settle before check-out' : `Issued ${formatDate(invoice.issuedAt)}`}
         </span>
         {payable && (
-          <Button icon={CreditCard} onClick={onPay} aria-label={`Pay invoice ${invoice.invoiceId || ''}`.trim()}>
+          <Button icon={CreditCard} onClick={onPay} aria-label={`Pay ${title}`}>
             Pay now
           </Button>
         )}
@@ -324,6 +354,55 @@ const InvoiceCard = ({ invoice, onPay }) => {
     </article>
   );
 };
+
+// What the room-service bill is made of: dishes, then service charge and VAT,
+// the same lines the hotel prints. Collapsed by default to keep the list calm.
+const RoomServiceBreakdown = ({ invoice }) => {
+  const c = invoice.charges || {};
+  const items = invoice.items || [];
+  const line = (label, amount, strong) => (
+    <div className={cn('flex items-baseline justify-between gap-3 py-1', strong && 'g-body-strong')}>
+      <dt className={strong ? '' : 'text-(--g-text-muted)'}>{label}</dt>
+      <dd className="guestNum tabular-nums">{formatMoney(amount)}</dd>
+    </div>
+  );
+  return (
+    <details className="mt-3 group rounded-(--g-radius-sm) bg-(--g-surface-sunken) px-3">
+      <summary className="min-h-[44px] flex items-center justify-between gap-3 cursor-pointer list-none g-small font-semibold text-(--g-text)">
+        <span>{items.length} item{items.length === 1 ? '' : 's'} · service charge and VAT included</span>
+        <span className="text-(--g-primary-text) group-open:hidden">Show</span>
+        <span className="text-(--g-primary-text) hidden group-open:inline">Hide</span>
+      </summary>
+      <div className="pb-3 g-small">
+        <ul className="divide-y divide-(--g-border)">
+          {items.map((item, idx) => (
+            <li key={`${item.orderNumber}-${idx}`} className="flex items-baseline justify-between gap-3 py-1.5">
+              <span className="min-w-0">
+                <span className="guestNum">{item.quantity}</span> × {item.name}
+                {item.orderNumber ? <span className="text-(--g-text-muted)"> · #{item.orderNumber}</span> : null}
+              </span>
+              <span className="guestNum tabular-nums shrink-0">{formatMoney(item.price * item.quantity)}</span>
+            </li>
+          ))}
+        </ul>
+        <dl className="mt-2 pt-2 border-t border-(--g-border)">
+          {line('Food and drinks', c.extras ?? 0)}
+          {(c.discount ?? 0) > 0 && line('Discount', -c.discount)}
+          {(c.serviceCharge ?? 0) > 0 && line(`Service charge (${c.serviceChargeRate}%)`, c.serviceCharge)}
+          {line(`VAT (${c.taxRate ?? 0}%)`, c.tax ?? 0)}
+          {line('Total', c.total ?? 0, true)}
+        </dl>
+        {invoice.kitchenOrdersOpen > 0 && (
+          <p className="mt-2 text-(--g-text-muted)">
+            {invoice.kitchenOrdersOpen} order{invoice.kitchenOrdersOpen === 1 ? ' is' : 's are'} still being prepared.
+          </p>
+        )}
+      </div>
+    </details>
+  );
+};
+
+RoomServiceBreakdown.propTypes = { invoice: PropTypes.object.isRequired };
 
 InvoiceCard.propTypes = { invoice: PropTypes.object.isRequired, onPay: PropTypes.func.isRequired };
 
@@ -610,7 +689,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
       open
       onClose={onClose}
       dismissible={!(processing || status === 'redirecting')}
-      title={`Pay invoice ${invoice.invoiceId || ''}`.trim()}
+      title={invoice.orderType === 'room-service' ? `Pay room service · Room ${invoice.roomNumber}` : `Pay invoice ${invoice.invoiceId || ''}`.trim()}
       description={<><span className="guestNum">{formatMoney(amount)}</span> due</>}
       footer={footer}
     >

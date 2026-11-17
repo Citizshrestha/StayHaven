@@ -26,7 +26,7 @@ const paymentTransactionSchema = new mongoose.Schema(
       required: true,
     },
     amount: { type: Number, required: true, min: 0 },
-    currency: { type: String, default: "USD", enum: ["USD", "EUR", "GBP", "INR", "NPR"] },
+    currency: { type: String, default: "NPR", enum: ["USD", "EUR", "GBP", "INR", "NPR"] },
     method: {
       type: String,
       enum: ["cash", "credit-card", "debit-card", "bank-transfer", "upi", "online", "khalti", "khalti-mock", "esewa", "esewa-mock", "card"],
