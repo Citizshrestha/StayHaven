@@ -119,11 +119,10 @@ export const OrderProvider = ({ children }) => {
           quantity: item.quantity,
           price: item.price,
           notes: item.notes || "",
-          image: item.menuItem?.image || item.image || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800&h=600&fit=crop",
+          image: item.menuItem?.image || item.image || "",
         })),
         itemsText: order.items.map((i) => `${i.quantity}× ${i.name}`).join(", "),
-        image: order.items[0]?.menuItem?.image || order.items[0]?.image || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800&h=600&fit=crop",
-        isReal: true,
+        image: order.items[0]?.menuItem?.image || order.items[0]?.image || "",
       }));
 
       setRealOrders(transformedOrders);

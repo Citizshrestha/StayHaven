@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
-import { X, Clock, MapPin, User, Trash2, MoreVertical, Edit, Copy, AlertTriangle, Printer, Send } from "lucide-react";
+import { X, Clock, MapPin, User, Trash2, MoreVertical, Edit, Copy, AlertTriangle, Printer, Send, UtensilsCrossed } from "lucide-react";
+import SmartImage from "../../../../../shared/components/SmartImage";
 import ItemCarousel from "../../../../../shared/components/ItemCarousel";
 import BillPreviewModal from "../../../../../shared/components/BillPreviewModal";
 import OrderDetailsModal from "./OrderDetailsModal";
@@ -412,26 +413,15 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
         return;
       }
 
-      // Check if it's a real order (from backend) or dummy order
-      if (order.isReal) {
-        // Real order - call backend API
-        const response = await deleteOrder(orderId);
-        if (response.success) {
-          setShowDeleteConfirm(false);
-          if (onDelete) {
-            onDelete(orderId);
-            toast.success("Order Deleted Successfully");
-          }
-        } else {
-          setDeleteError(response.message || "Failed to delete order");
-        }
-      } else {
-        // Dummy order - just remove locally
+      const response = await deleteOrder(orderId);
+      if (response.success) {
         setShowDeleteConfirm(false);
         if (onDelete) {
           onDelete(orderId);
           toast.success("Order Deleted Successfully");
         }
+      } else {
+        setDeleteError(response.message || "Failed to delete order");
       }
     } catch (err) {
       setDeleteError(err.response?.data?.message || "Failed to delete order. Please try again.");
@@ -454,7 +444,7 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
       case "edit":
         // Backend only allows editing for pending/confirmed orders.
         // Frontend displays pending as "new".
-        if (order?.isReal && !["new", "confirmed"].includes(order.status)) {
+        if (!["new", "confirmed"].includes(order?.status)) {
           toast.error(
             `Cannot edit order with status "${order.status}". Only new/confirmed orders can be edited.`
           );
@@ -829,7 +819,7 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
             height={isMobile ? 140 : 180}
           />
         ) : (
-          <img src={order.image} alt="Food" style={imageStyle} />
+          <SmartImage src={order.image} alt="" icon={UtensilsCrossed} style={imageStyle} />
         )}
       </div>
 
