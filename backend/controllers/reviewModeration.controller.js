@@ -4,55 +4,7 @@ import { Booking } from "../models/booking.schema.js";
 import { PlatformSettings } from "../models/platformSettings.model.js";
 import { logAudit } from "../middleware/auditLogger.js";
 import { parsePaging } from "../utils/searchQuery.js";
-
-const PROFANITY_WORDS = [
-  "spam",
-  "fake",
-  "scam",
-  "terrible",
-  "worst",
-  "horrible",
-];
-
-const runAutoFlag = (review, rules) => {
-  const autoFlagReasons = [];
-  let shouldFlag = false;
-
-  if (rules.profanityEnabled) {
-    const lowerComment = review.comment.toLowerCase();
-    const hasProfanity = PROFANITY_WORDS.some((word) => lowerComment.includes(word));
-    if (hasProfanity) {
-      autoFlagReasons.push("Contains profanity or inappropriate language");
-      shouldFlag = true;
-    }
-  }
-
-  if (rules.minLength && review.comment.length < rules.minLength) {
-    autoFlagReasons.push(`Review too short (minimum ${rules.minLength} characters)`);
-    shouldFlag = true;
-  }
-
-  if (rules.spamEnabled) {
-    const upperCaseRatio = (review.comment.match(/[A-Z]/g) || []).length / review.comment.length;
-    if (upperCaseRatio > 0.5) {
-      autoFlagReasons.push("Excessive use of capital letters (spam pattern)");
-      shouldFlag = true;
-    }
-
-    const repeatedCharsPattern = /(.)\1{4,}/;
-    if (repeatedCharsPattern.test(review.comment)) {
-      autoFlagReasons.push("Repeated character spam pattern detected");
-      shouldFlag = true;
-    }
-  }
-
-  if (rules.lowRatingAutoFlag && review.rating <= 2) {
-    autoFlagReasons.push("Low rating requires manual review");
-    shouldFlag = true;
-  }
-
-  return { shouldFlag, autoFlagReasons };
-};
+import { DEFAULT_AUTO_FLAG_RULES, loadAutoFlagRules, recomputeHotelRating, runAutoFlag } from "../services/reviewService.js";
 
 const MODERATION_STATUSES = Review.schema.path("moderationStatus").enumValues;
 const REVIEW_SORTS = new Set(["createdAt", "rating", "updatedAt", "moderatedAt"]);
@@ -174,6 +126,7 @@ export const moderateReview = async (req, res) => {
     review.moderatedAt = new Date();
 
     await review.save();
+    await recomputeHotelRating(review.hotel);
 
     await logAudit(req.user._id, `moderate_review_${action}`, "review", review._id, before, review.toObject(), req);
 
@@ -195,17 +148,9 @@ export const getAutoFlagRules = async (req, res) => {
   try {
     const settings = await PlatformSettings.findById("singleton").lean();
 
-    const defaultRules = {
-      profanityEnabled: true,
-      spamEnabled: true,
-      minLength: 20,
-      duplicateCheckEnabled: true,
-      lowRatingAutoFlag: false,
-    };
-
     res.json({
       success: true,
-      data: settings?.autoFlagRules || defaultRules,
+      data: { ...DEFAULT_AUTO_FLAG_RULES, ...(settings?.autoFlagRules || {}) },
     });
   } catch (error) {
     res.status(500).json({
@@ -453,6 +398,7 @@ export const resolveAppeal = async (req, res) => {
     }
 
     await review.save();
+    await recomputeHotelRating(review.hotel);
 
     await logAudit(req.user._id, `resolve_appeal_${decision}`, "review", review._id, before, review.toObject(), req);
 
@@ -557,6 +503,8 @@ export const getModerationMetrics = async (req, res) => {
       data: {
         approvalRate,
         avgResponseTime,
+        approvedCount,
+        rejectedCount,
         pendingCount,
         flaggedCount,
         appealsPending,
@@ -773,5 +721,113 @@ export const toggleFeaturedReview = async (req, res) => {
       message: "Failed to toggle featured status",
       error: error.message,
     });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────
+// Guest-facing: write and list your own reviews
+// ─────────────────────────────────────────────────────────────
+
+const REVIEWABLE_STATUSES = ["Checked-Out"];
+const CATEGORY_KEYS = ["cleanliness", "staff", "facilities", "location", "valueForMoney"];
+const isRating = (value) => Number.isInteger(value) && value >= 1 && value <= 5;
+
+/**
+ * POST /api/v1/guest/portal/reviews
+ * A guest can review a stay they have checked out of, once per booking.
+ * The review runs through the superadmin's auto-flag rules and waits for
+ * moderation before it appears publicly.
+ */
+export const submitGuestReview = async (req, res) => {
+  try {
+    const { bookingId, rating, title, comment, categories } = req.body || {};
+    if (!isObjectId(bookingId)) return badRequest(res, "Choose the stay you want to review");
+    if (!isRating(rating)) return badRequest(res, "Rating must be a whole number from 1 to 5");
+    if (typeof comment !== "string" || comment.trim().length < 10) {
+      return badRequest(res, "Please write at least 10 characters about your stay");
+    }
+    if (comment.length > 2000) return badRequest(res, "Review must be at most 2000 characters");
+    if (title !== undefined && title !== null && title !== "" && !isShortText(title, 200)) {
+      return badRequest(res, "Title must be at most 200 characters");
+    }
+    const cleanCategories = {};
+    if (categories && typeof categories === "object") {
+      for (const key of CATEGORY_KEYS) {
+        if (categories[key] === undefined || categories[key] === null || categories[key] === "") continue;
+        if (!isRating(categories[key])) return badRequest(res, `${key} rating must be from 1 to 5`);
+        cleanCategories[key] = categories[key];
+      }
+    }
+
+    const booking = await Booking.findOne({ _id: bookingId, user: req.user._id }).select("hotel status").lean();
+    if (!booking) return res.status(404).json({ success: false, message: "Booking not found" });
+    if (!REVIEWABLE_STATUSES.includes(booking.status)) {
+      return badRequest(res, "You can review a stay after you have checked out");
+    }
+
+    const existing = await Review.findOne({ booking: booking._id }).select("_id").lean();
+    if (existing) {
+      return res.status(409).json({ success: false, message: "You have already reviewed this stay" });
+    }
+
+    const earlier = await Review.find({ guest: req.user._id }).select("comment").lean();
+    const rules = await loadAutoFlagRules();
+    const draft = { rating, comment: comment.trim() };
+    const { shouldFlag, autoFlagReasons } = runAutoFlag(draft, rules, earlier.map((r) => r.comment));
+
+    const review = await Review.create({
+      hotel: booking.hotel,
+      booking: booking._id,
+      guest: req.user._id,
+      rating,
+      title: typeof title === "string" ? title.trim() : undefined,
+      comment: comment.trim(),
+      categories: cleanCategories,
+      moderationStatus: shouldFlag ? "flagged" : "pending",
+      autoFlagReasons,
+      isVerifiedGuest: true,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Thanks! Your review will appear once it has been checked.",
+      data: review,
+    });
+  } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({ success: false, message: "You have already reviewed this stay" });
+    }
+    res.status(500).json({ success: false, message: "Failed to submit review" });
+  }
+};
+
+/**
+ * GET /api/v1/guest/portal/reviews
+ * The guest's own reviews plus the checked-out stays they can still review.
+ */
+export const getMyReviews = async (req, res) => {
+  try {
+    const [reviews, stays] = await Promise.all([
+      Review.find({ guest: req.user._id })
+        .populate("hotel", "name images location")
+        .sort({ createdAt: -1 })
+        .lean(),
+      Booking.find({ user: req.user._id, status: { $in: REVIEWABLE_STATUSES } })
+        .populate("hotel", "name images location")
+        .populate("room", "roomNumber roomType")
+        .sort({ checkOut: -1 })
+        .select("hotel room checkIn checkOut bookingId status")
+        .lean(),
+    ]);
+    const reviewed = new Set(reviews.map((r) => String(r.booking)));
+    res.json({
+      success: true,
+      data: {
+        reviews,
+        pendingStays: stays.filter((b) => !reviewed.has(String(b._id))),
+      },
+    });
+  } catch {
+    res.status(500).json({ success: false, message: "Failed to load your reviews" });
   }
 };

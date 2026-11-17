@@ -109,6 +109,8 @@ const reviewSchema = new mongoose.Schema(
 );
 
 // Indexes for production performance
+// One review per stay.
+reviewSchema.index({ booking: 1 }, { unique: true });
 reviewSchema.index({ hotel: 1, moderationStatus: 1 });
 reviewSchema.index({ moderationStatus: 1, createdAt: -1 });
 reviewSchema.index({ guest: 1, createdAt: -1 });

@@ -18,6 +18,7 @@ import { upload } from "../middleware/upload.js";
 import { payWalletTargetHandler } from "../controllers/walletPaymentController.js";
 import { isWallet } from "../services/walletPaymentService.js";
 import { initiateCardTargetHandler, confirmCardTargetHandler } from "../controllers/cardPaymentController.js";
+import { submitGuestReview, getMyReviews } from "../controllers/reviewModeration.controller.js";
 import {
   getDashboardOverview,
   getUserBookings,
@@ -26,7 +27,6 @@ import {
   getUserOrders,
   getUserInvoices,
   payOrder,
-  confirmOrderPayment,
   verifyKhaltiCallback,
   verifyEsewaPaymentCallback,
   getPaymentConfig,
@@ -124,6 +124,9 @@ router.put("/profile/password", csrfProtection, passwordResetLimiter, changeGues
 // ═════════════════════════════════════════════════════════
 // GUEST REQUESTS
 // ═════════════════════════════════════════════════════════
+
+router.get("/reviews", getMyReviews);
+router.post("/reviews", csrfProtection, writeOperationLimiter, submitGuestReview);
 
 router.get("/requests", getGuestRequests);
 router.post("/request", submitRequest);
