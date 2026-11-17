@@ -21,8 +21,7 @@
   position: relative;
   height: 60vh;
   min-height: 400px;
-  background: linear-gradient(rgba(0, 167, 151, 0.7), rgba(0, 167, 151, 0.85)),
-    url('https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=2070&q=80') center/cover no-repeat;
+  background: linear-gradient(135deg, #00a797 0%, #0f766e 55%, #134e4a 100%);
   display: flex;
   align-items: center;
   justify-content: center;

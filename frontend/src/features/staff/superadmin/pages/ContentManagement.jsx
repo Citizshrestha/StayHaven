@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from 'react-toastify';
 import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
+import NewsletterSubscribersTab from '../components/NewsletterSubscribersTab';
 import {
   getAdminContent,
   createContent,
@@ -1179,11 +1180,26 @@ const FeaturedHotelsTab = () => {
 /* ─────────────────────────────────────────────
    TAB DEFINITIONS — fields per content type
 ───────────────────────────────────────────── */
+// Must match BANNER_PLACEMENTS in backend/models/HeroBanner.model.js.
+const BANNER_PLACEMENT_OPTIONS = [
+  { value: 'home', label: 'Home page (rotating banners)' },
+  { value: 'hotels', label: 'Hotel search' },
+  { value: 'destinations', label: 'Destinations' },
+  { value: 'offers', label: 'Offers' },
+  { value: 'memberships', label: 'Memberships' },
+  { value: 'about', label: 'About' },
+  { value: 'contact', label: 'Contact' },
+  { value: 'auth', label: 'Sign-in and password pages' },
+];
+const placementLabel = (value) =>
+  (BANNER_PLACEMENT_OPTIONS.find((o) => o.value === (value || 'home')) || BANNER_PLACEMENT_OPTIONS[0]).label;
+
 const HERO_BANNER_FIELDS = [
+  { key: 'placement', label: 'Shown on', type: 'select', options: BANNER_PLACEMENT_OPTIONS },
   { key: 'title', label: 'Title', type: 'text', placeholder: 'e.g. Discover Nepal' },
   { key: 'subtitle', label: 'Subtitle', type: 'textarea', placeholder: 'Short tagline below the title' },
   { key: 'eyebrowText', label: 'Eyebrow Text', type: 'text', placeholder: 'e.g. Limited Time Offer' },
-  { key: 'ctaText', label: 'CTA Button Text', type: 'text', placeholder: 'e.g. Explore Hotels' },
+  { key: 'ctaText', label: 'CTA Button Text (home page only)', type: 'text', placeholder: 'e.g. Explore Hotels' },
   { key: 'ctaLink', label: 'CTA Link', type: 'text', placeholder: '/hotels' },
   { key: 'backgroundImage', label: 'Background Image URL', type: 'image', placeholder: 'https://...' },
   { key: 'displayOrder', label: 'Display Order', type: 'number', placeholder: '0' },
@@ -1203,7 +1219,6 @@ const DESTINATION_FIELDS = [
   { key: 'images', label: 'Image URLs', type: 'string-list', placeholder: 'https://...' },
   { key: 'bestTime', label: 'Best Time to Visit', type: 'text', placeholder: 'e.g. Oct – Dec' },
   { key: 'weather', label: 'Weather', type: 'text', placeholder: 'e.g. Mild, 18°C – 28°C' },
-  { key: 'hotelsCount', label: 'Hotels Count', type: 'number', placeholder: '12' },
   { key: 'activities', label: 'Activities', type: 'string-list', placeholder: 'e.g. Trekking' },
   { key: 'isPopular', label: 'Mark as Popular', type: 'checkbox' },
   { key: 'displayOrder', label: 'Display Order', type: 'number', placeholder: '0' },
@@ -1245,22 +1260,17 @@ const ABOUT_FIELDS = [
   { key: 'companyStory', label: 'Company Story', type: 'textarea', placeholder: 'The story behind StayHaven…' },
   { key: 'mission', label: 'Mission Statement', type: 'textarea', placeholder: 'Our mission is to…' },
   { key: 'vision', label: 'Vision Statement', type: 'textarea', placeholder: 'We envision…' },
-  { key: 'stats', label: 'Stats', type: 'repeater', fields: [
-    { key: 'label', label: 'Label', placeholder: 'e.g. Luxury Properties' },
-    { key: 'value', label: 'Value', placeholder: 'e.g. 500+' },
+  // Hotel, guest and rating figures are computed live, so they aren't edited here.
+  { key: 'milestones', label: 'Timeline (Our Journey)', type: 'repeater', fields: [
+    { key: 'year', label: 'Year', placeholder: 'e.g. 2024' },
+    { key: 'title', label: 'Title', placeholder: 'e.g. First hotels in Pokhara' },
+    { key: 'description', label: 'Description', type: 'textarea', placeholder: 'What happened…' },
   ]},
   { key: 'teamMembers', label: 'Team Members', type: 'repeater', fields: [
     { key: 'name', label: 'Name', placeholder: 'Full name' },
     { key: 'role', label: 'Role', placeholder: 'e.g. CEO' },
     { key: 'image', label: 'Photo URL', placeholder: 'https://...' },
     { key: 'bio', label: 'Bio', type: 'textarea', placeholder: 'Short bio…' },
-  ]},
-  { key: 'testimonials', label: 'Testimonials', type: 'repeater', fields: [
-    { key: 'guestName', label: 'Guest Name', placeholder: 'John Doe' },
-    { key: 'location', label: 'Location', placeholder: 'Kathmandu' },
-    { key: 'rating', label: 'Rating (1-5)', placeholder: '5' },
-    { key: 'review', label: 'Review', type: 'textarea', placeholder: 'Amazing stay…' },
-    { key: 'avatar', label: 'Avatar URL', placeholder: 'https://...' },
   ]},
 ];
 
@@ -1277,6 +1287,7 @@ const FOOTER_FIELDS = [
     { key: 'address', label: 'Address', placeholder: 'Thamel, Kathmandu' },
     { key: 'phone', label: 'Phone', placeholder: '+977 01-2136 567' },
     { key: 'email', label: 'Email', placeholder: 'support@stayhaven.com.np' },
+    { key: 'hours', label: 'Support hours', placeholder: 'Sunday to Friday, 9 am to 6 pm' },
   ]},
   { key: 'socialLinks', label: 'Social Links', type: 'repeater', fields: [
     { key: 'platform', label: 'Platform', placeholder: 'Facebook' },
@@ -1286,12 +1297,10 @@ const FOOTER_FIELDS = [
 ];
 
 const SITE_SETTINGS_FIELDS = [
-  { key: 'totalTravelers', label: 'Total Travelers (display)', type: 'text', placeholder: '50,000+' },
-  { key: 'avgRating', label: 'Average Rating (display)', type: 'text', placeholder: '4.8' },
-  { key: 'liveViewers', label: 'Live Viewers (number)', type: 'number', placeholder: '23' },
+  // Traveller counts and ratings are computed live from bookings and reviews.
   { key: 'secureBooking', label: 'Show Secure Booking Badge', type: 'checkbox' },
   { key: 'trustBadges', label: 'Trust Badges', type: 'repeater', fields: [
-    { key: 'icon', label: 'Icon (emoji or symbol)', placeholder: '🔒' },
+    { key: 'icon', label: 'Icon (emoji, or shield / clock / star / check / card / lock / support / map)', placeholder: 'lock' },
     { key: 'text', label: 'Badge Text', placeholder: 'Secure Booking' },
   ]},
 ];
@@ -1309,7 +1318,7 @@ const TABS = [
     accent: '#0ea5a0',
     fields: HERO_BANNER_FIELDS,
     cardTitle: (item) => item.title || 'Untitled Banner',
-    cardSubtitle: (item) => item.subtitle || item.eyebrowText || '',
+    cardSubtitle: (item) => `${placementLabel(item.placement)} · ${item.subtitle || item.eyebrowText || ''}`,
   },
   {
     id: 'featured-hotels',
@@ -1371,6 +1380,12 @@ const TABS = [
     autoPublish: true,
     fields: SITE_SETTINGS_FIELDS,
   },
+  {
+    id: 'newsletter',
+    label: 'Subscribers',
+    icon: 'mail',
+    type: 'newsletter',
+  },
 ];
 
 /* ─────────────────────────────────────────────
@@ -1411,6 +1426,8 @@ const ContentManagement = ({ embedded = false }) => {
       <div className="cm-tab-body">
         {currentTab.type === 'featured-hotels' ? (
           <FeaturedHotelsTab key={currentTab.id} />
+        ) : currentTab.type === 'newsletter' ? (
+          <NewsletterSubscribersTab key={currentTab.id} />
         ) : currentTab.type === 'list' ? (
           <ContentListTab
             key={currentTab.id}

@@ -1,13 +1,11 @@
 /* ContactUs.css - Modern & Responsive */
 .contact-us-container {
-  min-height: 200vh;
   background: linear-gradient(135deg, #fff6f6 0%, #ffe8e8 50%, #ffd9d9 100%);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  margin-left: -290px;
-  margin-right: -290px;
-  padding: 0rem;
+  /* Top padding clears the fixed site navbar (72px). */
+  padding: calc(72px + clamp(1rem, 3vw, 2.5rem)) clamp(0.75rem, 3vw, 2rem) clamp(1rem, 4vw, 3rem);
   font-family: 'Nunito', -apple-system, sans-serif;
   position: relative;
   overflow: hidden;
@@ -522,7 +520,7 @@ label {
 
 @media screen and (max-width: 768px) {
   .contact-us-container {
-    padding: 1rem;
+    padding: calc(72px + 1rem) 0.75rem 1rem;
   }
   
   .contact-wrapper {

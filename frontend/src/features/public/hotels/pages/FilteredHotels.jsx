@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Heart, MapPin, Star, SlidersHorizontal, X } from 'lucide-react';
+import { Building2, Heart, MapPin, Star, SlidersHorizontal, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { getAllHotels } from '../../../../core/api/services/hotel.service';
 import { getWishlist, toggleWishlist } from '../../../../core/api/services/user.service';
 import Sheet from '../lib/Sheet';
 import { formatRs } from '../lib/money';
+import SmartImage from '../../../../shared/components/SmartImage';
 import { usePageMeta } from '../lib/pageMeta';
 
 const PRICE_MAX = 100000;
@@ -80,7 +81,10 @@ const FilteredHotels = () => {
   const destination = searchParams.get('destination')?.trim() || '';
   const checkIn = searchParams.get('checkIn') || '';
   const checkOut = searchParams.get('checkOut') || '';
+  // Property type from the home page's "Get inspired" tiles (Hotel, Resort, ...).
+  const categoryParam = (searchParams.get('category') || '').trim().slice(0, 40);
   const [city, setCity] = useState(destination);
+  const [category, setCategory] = useState(categoryParam);
   const [rating, setRating] = useState(null);
   const [price, setPrice] = useState(PRICE_MAX);
   const [amenities, setAmenities] = useState({});
@@ -103,6 +107,7 @@ const FilteredHotels = () => {
   useEffect(() => { window.scrollTo(0, 0); }, []);
   // A new destination from the landing search / destination picker replaces the city filter.
   useEffect(() => { setCity(destination); setPage(1); }, [destination, hotelSearch]);
+  useEffect(() => { setCategory(categoryParam); setPage(1); }, [categoryParam]);
 
   useEffect(() => {
     if (!localStorage.getItem('accessToken')) return;
@@ -110,7 +115,7 @@ const FilteredHotels = () => {
   }, []);
 
   const selectedAmenityIds = useMemo(() => Object.entries(amenities).filter(([, v]) => v).map(([k]) => k), [amenities]);
-  const filtersActive = !!(city || rating || price < PRICE_MAX || selectedAmenityIds.length);
+  const filtersActive = !!(city || category || rating || price < PRICE_MAX || selectedAmenityIds.length);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,6 +127,7 @@ const FilteredHotels = () => {
         if (price < PRICE_MAX) filters.maxPrice = price;
         if (hotelSearch) filters.search = hotelSearch;
         if (city.trim()) filters.destination = city.trim();
+        if (category) filters.category = category;
         if (checkIn && checkOut) { filters.checkIn = checkIn; filters.checkOut = checkOut; }
         if (rating) filters.minRating = rating;
         if (selectedAmenityIds.length) filters.amenities = selectedAmenityIds.join(',');
@@ -141,9 +147,9 @@ const FilteredHotels = () => {
     // Debounce typing in the city box / dragging the slider.
     const t = setTimeout(load, 250);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [hotelSearch, checkIn, checkOut, city, rating, price, selectedAmenityIds, page, sortBy, reload]);
+  }, [hotelSearch, checkIn, checkOut, city, category, rating, price, selectedAmenityIds, page, sortBy, reload]);
 
-  const clearFilters = useCallback(() => { setCity(''); setRating(null); setPrice(PRICE_MAX); setAmenities({}); setPage(1); }, []);
+  const clearFilters = useCallback(() => { setCity(''); setCategory(''); setRating(null); setPrice(PRICE_MAX); setAmenities({}); setPage(1); }, []);
   const change = (setter) => (value) => { setter(value); setPage(1); };
   const toggleAmenity = (id) => { setAmenities((prev) => ({ ...prev, [id]: !prev[id] })); setPage(1); };
 
@@ -195,6 +201,14 @@ const FilteredHotels = () => {
               </div>
             </div>
 
+            {category && (
+              <div className="mb-4">
+                <button type="button" onClick={() => { setCategory(''); setPage(1); }} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-teal-50 px-3 text-sm font-medium text-teal-800 hover:bg-teal-100" aria-label={`Remove ${category} filter`}>
+                  {category} <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
             {filtersActive && (
               <div className="lg:hidden flex flex-wrap gap-2 mb-4" aria-label="Active filters">
                 {city && <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-teal-50 text-teal-800 text-sm">{city}</span>}
@@ -230,14 +244,14 @@ const FilteredHotels = () => {
 
               {!isLoading && !error && hotels.map((hotel) => {
                 const id = String(hotel._id || hotel.id);
-                const image = hotel.images?.[0] || 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&q=80';
+                const image = hotel.images?.[0];
                 const place = [hotel.location?.address, hotel.location?.city].filter(Boolean).join(', ') || '-';
                 const isSaved = saved.includes(id);
                 const query = checkIn && checkOut ? `?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}` : '';
                 return (
                   <article key={id} className="relative bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-lg transition-shadow">
                     <div className="relative aspect-[16/10] bg-gray-200 overflow-hidden">
-                      <img src={image} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                      <SmartImage src={image} alt="" decoding="async" icon={Building2} className="w-full h-full object-cover" />
                     </div>
                     <div className="p-5">
                       <div className="flex items-start justify-between gap-2 mb-2">

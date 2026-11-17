@@ -6,6 +6,12 @@ export const getWishlist = async () => {
   return data;
 };
 
+/** The saved hotels themselves (only ones still public), in the order saved. */
+export const getWishlistHotels = async () => {
+  const { data } = await axiosClient.get("/api/v1/user/wishlist/hotels");
+  return data;
+};
+
 export const toggleWishlist = async (hotelId) => {
   const { data } = await axiosClient.post(`/api/v1/user/wishlist/${hotelId}`);
   return data;

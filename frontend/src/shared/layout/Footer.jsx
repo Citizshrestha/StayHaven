@@ -5,24 +5,40 @@ import {
   ArrowRight, Heart, Users, Lock, Shield, Clock
 } from 'lucide-react';
 import { useContent } from '../../core/hooks/useContent';
-import { getFooterContent } from '../../core/api/services/content.service';
+import { usePublicStats } from '../../core/hooks/usePublicStats';
+import { getFooterContent, subscribeToNewsletter } from '../../core/api/services/content.service';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const Footer = () => {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [isSubscribing, setIsSubscribing] = useState(false);
+  // { type: 'success' | 'error', text } shown under the form.
+  const [subscribeStatus, setSubscribeStatus] = useState(null);
+  const { stats } = usePublicStats();
 
   const handleSubscribe = async (e) => {
     e.preventDefault();
-    if (!email) return;
-    
+    const value = email.trim();
+    if (!EMAIL_RE.test(value)) {
+      setSubscribeStatus({ type: 'error', text: 'Please enter a valid e-mail address.' });
+      return;
+    }
     setIsSubscribing(true);
-    // Simulate API call
-    setTimeout(() => {
-      alert('Thank you for subscribing!');
+    setSubscribeStatus(null);
+    try {
+      const { data } = await subscribeToNewsletter(value, 'footer');
+      setSubscribeStatus({ type: 'success', text: data?.message || "Thanks! You're on the list." });
       setEmail('');
+    } catch (err) {
+      setSubscribeStatus({
+        type: 'error',
+        text: err?.response?.data?.message || 'We could not sign you up just now. Please try again.',
+      });
+    } finally {
       setIsSubscribing(false);
-    }, 1000);
+    }
   };
 
   const { data: footerDataArray } = useContent('footer', getFooterContent);
@@ -41,29 +57,26 @@ const Footer = () => {
         { label: 'Membership', path: '/memberships' },
       ];
 
+  // Set in Content → Footer; otherwise the cities that actually have hotels.
   const exploreLinks = footer?.exploreLinks?.length > 0
     ? footer.exploreLinks.map(l => ({ label: l.label, path: safeInternalPath(l.href) }))
     : [
         { label: 'Browse Hotels', path: '/hotels' },
-        { label: 'Kathmandu', path: '/hotels' },
-        { label: 'Pokhara', path: '/hotels' },
-        { label: 'Chitwan', path: '/hotels' },
-        { label: 'Lumbini', path: '/hotels' },
+        ...(stats?.cities || []).slice(0, 4).map((c) => ({
+          label: c.name,
+          path: `/hotels?destination=${encodeURIComponent(c.name)}`,
+        })),
       ];
 
   const supportLinks = [
-    { label: 'FAQ', path: '/' },
     { label: 'Contact Us', path: '/contactus' },
-    { label: 'Privacy Policy', path: '/' },
-    { label: 'Terms of Service', path: '/' },
     { label: 'Feedback', path: '/feedback' },
+    { label: 'Saved Hotels', path: '/saved-hotels' },
   ];
 
-  const contactInfo = footer?.contactInfo || {
-    address: 'Thamel, Kathmandu, Nepal',
-    phone: '+977 01-2136 567',
-    email: 'support@stayhaven.com.np'
-  };
+  // Contact details exist only once a superadmin enters them (Content → Footer).
+  const contactInfo = footer?.contactInfo || {};
+  const telHref = contactInfo.phone ? `tel:${contactInfo.phone.replace(/[^\d+]/g, '')}` : null;
 
   const socialPlatforms = {
     Facebook,
@@ -77,13 +90,8 @@ const Footer = () => {
         Icon: socialPlatforms[s.platform] || Facebook,
         link: safeExternalUrl(s.url),
         label: s.platform
-      }))
-    : [
-        { Icon: Facebook, link: '#', label: 'Facebook' },
-        { Icon: Instagram, link: '#', label: 'Instagram' },
-        { Icon: Twitter, link: '#', label: 'Twitter' },
-        { Icon: Youtube, link: '#', label: 'YouTube' }
-      ];
+      })).filter((s) => s.link !== '#')
+    : [];
 
   return (
     <footer className="relative">
@@ -106,8 +114,7 @@ const Footer = () => {
                   <div className="min-w-0">
                     <h3 className="mb-2 text-2xl font-bold text-gray-900">Stay in the Loop!</h3>
                     <p className="max-w-xl text-base leading-relaxed text-gray-600">
-                      Get exclusive hotel deals, travel tips, and special offers delivered straight to your inbox.
-                      <span className="font-semibold text-[#0d9488]"> Join 10,000+ travelers!</span>
+                      Hotel deals and travel ideas for Nepal, sent now and then. Unsubscribe any time.
                     </p>
                   </div>
                 </div>
@@ -149,6 +156,14 @@ const Footer = () => {
                   </button>
                 </form>
               </div>
+              {subscribeStatus && (
+                <p
+                  role={subscribeStatus.type === 'error' ? 'alert' : 'status'}
+                  className={`relative z-10 mt-4 text-sm font-medium ${subscribeStatus.type === 'error' ? 'text-red-600' : 'text-teal-700'}`}
+                >
+                  {subscribeStatus.text}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -172,42 +187,52 @@ const Footer = () => {
                 </span>
               </div>
               <p className="text-gray-400 text-base leading-relaxed mb-6 max-w-none sm:max-w-sm">
-                Nepal's most trusted hotel booking platform. Handpicked stays from luxury resorts to boutique guesthouses.
+                Book hotels across Nepal directly, from heritage guesthouses in Kathmandu to lakeside resorts in Pokhara.
               </p>
 
+              {(contactInfo.address || contactInfo.phone || contactInfo.email) && (
               <div className="space-y-3 mb-6">
+                {contactInfo.address && (
                 <div className="flex min-h-[44px] items-center gap-3 text-sm text-gray-400 hover:text-teal-400 transition-colors group break-words">
-                  <div className="w-8 h-8 rounded-lg bg-gray-800 group-hover:bg-teal-500/20 flex items-center justify-center transition-all">
+                  <div className="w-8 h-8 shrink-0 rounded-lg bg-gray-800 group-hover:bg-teal-500/20 flex items-center justify-center transition-all">
                     <MapPin className="w-4 h-4 text-teal-500 group-hover:text-teal-400" />
                   </div>
                   {contactInfo.address}
                 </div>
-                <a href={`tel:${contactInfo.phone}`} className="flex min-h-[44px] items-center gap-3 text-sm text-gray-400 hover:text-teal-400 transition-colors group break-words">
-                  <div className="w-8 h-8 rounded-lg bg-gray-800 group-hover:bg-teal-500/20 flex items-center justify-center transition-all">
+                )}
+                {contactInfo.phone && (
+                <a href={telHref} className="flex min-h-[44px] items-center gap-3 text-sm text-gray-400 hover:text-teal-400 transition-colors group break-words">
+                  <div className="w-8 h-8 shrink-0 rounded-lg bg-gray-800 group-hover:bg-teal-500/20 flex items-center justify-center transition-all">
                     <Phone className="w-4 h-4 text-teal-500 group-hover:text-teal-400" />
                   </div>
                   {contactInfo.phone}
                 </a>
+                )}
+                {contactInfo.email && (
                 <a href={`mailto:${contactInfo.email}`} className="flex min-h-[44px] items-center gap-3 text-sm text-gray-400 hover:text-teal-400 transition-colors group break-words">
-                  <div className="w-8 h-8 rounded-lg bg-gray-800 group-hover:bg-teal-500/20 flex items-center justify-center transition-all">
+                  <div className="w-8 h-8 shrink-0 rounded-lg bg-gray-800 group-hover:bg-teal-500/20 flex items-center justify-center transition-all">
                     <Mail className="w-4 h-4 text-teal-500 group-hover:text-teal-400" />
                   </div>
                   {contactInfo.email}
                 </a>
+                )}
               </div>
+              )}
 
-              <div className="flex items-center gap-3">
+              {socialLinks.length > 0 && <div className="flex items-center gap-3">
                 {socialLinks.map(({ Icon, link, label }) => (
                   <a
                     key={label}
                     href={link}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     aria-label={label}
                     className="w-11 h-11 rounded-xl bg-gray-800 hover:bg-gradient-to-br hover:from-teal-500 hover:to-emerald-500 flex items-center justify-center transition-all duration-300 group shadow-lg hover:shadow-teal-500/50"
                   >
                     <Icon className="w-4 h-4 text-gray-400 group-hover:text-white transition-colors" />
                   </a>
                 ))}
-              </div>
+              </div>}
             </div>
 
             {/* Quick Links */}
@@ -283,7 +308,7 @@ const Footer = () => {
                 </div>
                 <div className="flex items-center gap-2 text-xs text-gray-500 bg-gray-800/50 px-3 py-2.5 rounded-lg">
                   <Clock className="w-4 h-4 shrink-0 text-emerald-500" />
-                  <span className="leading-snug">24/7 Customer Support</span>
+                  <span className="leading-snug">{contactInfo.hours || 'Instant booking confirmation'}</span>
                 </div>
               </div>
             </div>
@@ -325,7 +350,7 @@ const Footer = () => {
                 <div className="text-center">
                   <div className="mx-auto inline-flex w-full max-w-3xl flex-col items-center justify-center rounded-2xl px-4 py-3 shadow-lg backdrop-blur-sm sm:px-6 sm:py-4">
                     <p className="text-sm font-semibold tracking-wide text-gray-200 sm:text-base md:text-lg">
-                      &copy; {new Date().getFullYear()} StayHaven. All rights reserved.
+                      {footer?.copyrightText || `© ${new Date().getFullYear()} StayHaven. All rights reserved.`}
                     </p>
                     <p className="mt-1.5 flex items-center justify-center gap-1.5 text-sm font-medium text-teal-300 sm:text-base">
                       <MapPin className="h-4 w-4 text-teal-400" />
