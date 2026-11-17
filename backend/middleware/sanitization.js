@@ -3,7 +3,7 @@
  * Production-grade XSS and injection prevention for hotel booking system
  */
 
-import { body, param, query, validationResult } from "express-validator";
+import { body, validationResult } from "express-validator";
 
 // Regex patterns for common injection attacks
 const PATTERNS = {
@@ -20,6 +20,7 @@ const PATTERNS = {
   htmlTags: /<[^>]*>/g,
   
   // Null bytes
+  // eslint-disable-next-line no-control-regex -- matching NUL bytes is the point
   nullBytes: /\x00/g,
 };
 

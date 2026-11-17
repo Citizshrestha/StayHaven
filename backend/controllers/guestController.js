@@ -565,7 +565,7 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
         status: order.status,
       });
     }
-  } catch (socketError) {
+  } catch {
     // Socket errors must not fail the order creation
   }
 

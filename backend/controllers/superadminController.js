@@ -1,4 +1,3 @@
-import mongoose from 'mongoose';
 import { Booking } from '../models/booking.schema.js';
 import { Hotel } from '../models/hotel.schema.js';
 import { User } from '../models/user.schema.js';
@@ -333,7 +332,7 @@ export const getRevenueAnalytics = async (req, res) => {
 
     const statusFilter = { status: { $in: ['Confirmed', 'Checked-In', 'Checked-Out'] }, paymentStatus: 'paid' };
     const [bookings, previousBookings, rate] = await Promise.all([
-      Booking.find({ createdAt: { $gte: startDate, $lte: now }, ...statusFilter }).select('totalAmount').lean(),
+      Booking.find({ createdAt: { $gte: startDate, $lte: now }, ...statusFilter }).select('totalAmount createdAt').lean(),
       Booking.find({ createdAt: { $gte: previousStartDate, $lt: startDate }, ...statusFilter }).select('totalAmount').lean(),
       getCommissionRate(),
     ]);
@@ -347,6 +346,19 @@ export const getRevenueAnalytics = async (req, res) => {
       ? ((netSales - previousSales) / previousSales) * 100
       : 0;
 
+    // Evenly sized buckets across the period (hourly for 24h, daily otherwise)
+    // so the dashboard can draw a revenue trend line from real bookings.
+    const bucketMs = (now.getTime() - startDate.getTime()) / dataPoints;
+    const bucketPaisa = new Array(dataPoints).fill(0);
+    for (const b of bookings) {
+      const idx = Math.min(dataPoints - 1, Math.max(0, Math.floor((new Date(b.createdAt).getTime() - startDate.getTime()) / bucketMs)));
+      bucketPaisa[idx] += sumPaisa([b], (x) => x.totalAmount);
+    }
+    const series = bucketPaisa.map((paisa, i) => ({
+      start: new Date(startDate.getTime() + i * bucketMs).toISOString(),
+      revenue: fromPaisa(paisa),
+    }));
+
     res.json({
       success: true,
       data: {
@@ -354,7 +366,8 @@ export const getRevenueAnalytics = async (req, res) => {
         growthRate: parseFloat(growthRate.toFixed(1)),
         platformFee: platformFee,
         currency: 'NPR',
-        period: period
+        period: period,
+        series,
       },
     });
   } catch (error) {

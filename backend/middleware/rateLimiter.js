@@ -259,7 +259,7 @@ export const guestOrderLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, // 10 minutes
   max: isDev ? 200 : 10, // dev: 200 | prod: 10 orders per 10 min per device-network + table
   store: redisStore("guest-order"),
-  keyGenerator: (req, res) => {
+  keyGenerator: (req) => {
     const token = req.body?.tableToken || req.body?.roomToken;
     const scope = typeof token === "string" ? token.slice(0, 40) : "none";
     // express-rate-limit v8: ipKeyGenerator takes the IP string (and

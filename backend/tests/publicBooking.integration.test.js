@@ -336,7 +336,9 @@ test('booking creation prices on the server, holds inventory, and card payment c
           web.finalizeStripeBookingPayment(piId), call(web.verifyStripeCardPayment, { user: f.user, body: { paymentIntentId: piId } }),
         ]);
         assert.ok(outcomes.every((o) => o.ok === true || o.body?.success === true), JSON.stringify(outcomes.map((o) => o.reason || o.body?.message)));
-        assert.equal(outcomes.filter((o) => o.ok && !o.alreadyProcessed).length, 1, 'only one finalizer performs the transition');
+        // The HTTP verify call reports through its response body; count it too.
+        const performed = outcomes.filter((o) => (o.ok === true ? !o.alreadyProcessed : o.body?.success === true && o.body.data?.alreadyProcessed === false));
+        assert.equal(performed.length, 1, 'only one finalizer performs the transition');
         const booking = await Booking.findById(create.body.booking._id);
         assert.equal(booking.status, 'Confirmed');
         assert.equal(booking.paymentStatus, 'paid');

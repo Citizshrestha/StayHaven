@@ -35,7 +35,7 @@ export const parsePaginationParams = (req) => {
       const cursorData = JSON.parse(Buffer.from(cursor, "base64").toString("utf8"));
       cursorId = cursorData.id;
       cursorValue = cursorData.v; // value to compare for sorting
-    } catch (e) {
+    } catch {
       // Invalid cursor, fall back to regular pagination
       cursor = null;
     }

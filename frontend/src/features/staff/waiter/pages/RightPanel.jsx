@@ -3,7 +3,7 @@ import { Plus, Bell, ArrowRight } from "lucide-react";
 import { useNotifications } from "../../../../core/context/useNotifications";
 import { useTheme } from "../../../../core/hooks/useTheme";
 import OrderFormModal from "./OrderFormModal";
-import { formatNotificationContent } from "./NotificationPanel";
+import { formatNotificationContent } from "./notificationFormat";
 import "./RightPanel.css";
 
 const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications }) => {

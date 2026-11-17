@@ -477,7 +477,7 @@ export const generateOccupancyReportPDF = async (req, res) => {
     const startDate = new Date(targetYear, targetMonth, 1);
     const endDate = new Date(targetYear, targetMonth + 1, 0);
 
-    const [totalRooms, bookings, rooms] = await Promise.all([
+    const [totalRooms, bookings] = await Promise.all([
       Room.countDocuments(filter),
       Booking.find({
         ...filter,

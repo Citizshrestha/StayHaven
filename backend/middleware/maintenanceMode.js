@@ -1,5 +1,8 @@
 import mongoose from "mongoose";
 import { PlatformSettings } from "../models/platformSettings.model.js";
+import { createLogger } from "../utils/logger.js";
+
+const logger = createLogger("MaintenanceMode");
 
 const ALWAYS_EXEMPT_PREFIXES = [
   "/health",
@@ -23,7 +26,6 @@ const ALWAYS_EXEMPT_PREFIXES = [
   "/api/v1/user",
   "/api/v1/content",
   "/api/content",
-  "/api/v1/seed",
 ];
 
 const GUEST_BLOCKED_PREFIXES = [
@@ -74,7 +76,7 @@ const isGuestFacingRequest = (req) => {
 const isAlwaysExempt = (path) =>
   ALWAYS_EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix));
 
-const buildMaintenanceResponse = (settings) =>
+const buildMaintenanceResponse = (res, settings) =>
   res.status(503).json({
     success: false,
     message:
@@ -98,7 +100,7 @@ export const getMaintenanceStatus = async (req, res) => {
         scheduledEnd: settings?.maintenanceScheduledEnd || null,
       },
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({
       success: false,
       message: "Failed to fetch maintenance status",
@@ -122,8 +124,11 @@ export const checkMaintenanceMode = async (req, res, next) => {
       return next();
     }
 
-    return buildMaintenanceResponse(settings);
+    return buildMaintenanceResponse(res, settings);
   } catch (error) {
+    // Fail open (a settings read error must not take the site down), but log it
+    // so a broken maintenance check is visible instead of silently ignored.
+    logger.error("Maintenance mode check failed", { error: error.message });
     next();
   }
 };

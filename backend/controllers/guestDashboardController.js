@@ -7,7 +7,6 @@
  */
 
 import mongoose from "mongoose";
-import stripeLib from "stripe";
 import { Booking } from "../models/booking.schema.js";
 import {
   createStripePaymentIntent,
@@ -28,7 +27,6 @@ import { announceGuestOrder } from "../services/guestOrderAlerts.js";
 import { priceMenuLines, sendPricingError } from "../services/orderPricing.js";
 import * as Sentry from "@sentry/node";
 
-const stripe = process.env.STRIPE_SECRET_KEY ? stripeLib(process.env.STRIPE_SECRET_KEY) : null;
 
 // ──────────────────────────────────────────────────────────────────────
 // Helper: resolve user's active hotel (from their current active booking)
@@ -861,12 +859,10 @@ export const payOrder = asyncHandler(async (req, res) => {
         if (!hotelDoc?.company) {
           return res.status(404).json({ success: false, message: "Hotel or company not found" });
         }
-        const dummyBookingId = new mongoose.Types.ObjectId("000000000000000000000001");
 
         const txn = await PaymentTransaction.create({
           hotel: order.hotel,
           company: hotelDoc.company,
-          booking: dummyBookingId,
           order: order._id,
           guest: null,
           type: "capture",
@@ -1080,154 +1076,6 @@ async function processBankTransferPayment(amount, bankDetails) {
 // POST /api/guest/portal/payments/confirm
 // Stripe webhook callback handler for order payments
 // ──────────────────────────────────────────────────────────────────────
-export const confirmOrderPayment = asyncHandler(async (req, res) => {
-  const { paymentIntentId, orderId } = req.body;
-  const targetId = orderId;
-
-  if (!paymentIntentId || !targetId) {
-    return res.status(400).json({
-      success: false,
-      message: "paymentIntentId and orderId are required",
-    });
-  }
-
-  const order = await Order.findOne({ _id: targetId, customerId: req.user._id });
-
-  const userBookings = await Booking.find({ user: req.user._id }).select("_id").lean();
-  const bookingIds = userBookings.map((b) => b._id);
-  const invoice = order
-    ? null
-    : await Invoice.findOne({ _id: targetId, booking: { $in: bookingIds } }).populate("booking", "_id");
-
-  if (!order && !invoice) {
-    return res.status(404).json({
-      success: false,
-      message: "Order/Invoice not found or access denied",
-    });
-  }
-
-  if (stripe) {
-    const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
-    if (paymentIntent.status !== "succeeded") {
-      return res.status(400).json({
-        success: false,
-        message: "Payment not completed. Status: " + paymentIntent.status,
-      });
-    }
-  }
-
-  // Idempotency guard: a retried/duplicate confirm call for a PaymentIntent
-  // we've already recorded must not double-credit the order/invoice.
-  const existingTxn = await PaymentTransaction.findOne({ reference: paymentIntentId });
-  if (existingTxn) {
-    return res.json({
-      success: true,
-      message: "Payment already confirmed",
-      alreadyProcessed: true,
-      data: { transaction: existingTxn },
-    });
-  }
-
-  if (order) {
-    // Resolve hotel to get company for payment transaction
-    const hotelDoc = await Hotel.findById(order.hotel).select("company");
-    if (!hotelDoc) {
-      return res.status(404).json({ success: false, message: "Hotel not found" });
-    }
-
-    if (!hotelDoc.company) {
-      return res.status(404).json({ success: false, message: "Hotel or company not found" });
-    }
-    // Record payment transaction (use dummy ObjectId for booking; order is not booking-linked)
-    const dummyBookingId = new mongoose.Types.ObjectId("000000000000000000000001");
-    const txn = await PaymentTransaction.create({
-      hotel: order.hotel,
-      company: hotelDoc.company,
-      booking: dummyBookingId,
-      order: order._id,
-      guest: null,
-      type: "capture",
-      amount: order.totalPrice,
-      method: "credit-card",
-      reference: paymentIntentId,
-      status: "captured",
-      processedBy: req.user._id,
-      processedByName: req.user.fullname,
-      notes: `Payment for order #${order.orderNumber}`,
-    });
-
-    emitToUser(req.user._id.toString(), "payment-confirmed", {
-      orderId: order._id,
-      amount: order.totalPrice,
-      transactionId: txn.transactionId,
-    });
-
-    return res.json({
-      success: true,
-      message: "Payment confirmed",
-      data: {
-        transaction: txn,
-        order: { _id: order._id, orderNumber: order.orderNumber },
-      },
-    });
-  }
-
-  // Invoice payment path
-  const hotelDoc = await Hotel.findById(invoice.hotel).select("company");
-  if (!hotelDoc) {
-    return res.status(404).json({ success: false, message: "Hotel not found" });
-  }
-
-  const payableAmount = Number(invoice.balance) || 0;
-  if (payableAmount <= 0) {
-    return res.status(400).json({ success: false, message: "Invoice has no outstanding balance" });
-  }
-
-  const txn = await PaymentTransaction.create({
-    hotel: invoice.hotel,
-    company: hotelDoc.company,
-    booking: invoice.booking,
-    invoice: invoice._id,
-    guest: invoice.guest || null,
-    type: "capture",
-    amount: payableAmount,
-    method: "credit-card",
-    reference: paymentIntentId,
-    status: "captured",
-    processedBy: req.user._id,
-    processedByName: req.user.fullname,
-    notes: `Payment for invoice #${invoice.invoiceId}`,
-  });
-
-  invoice.paid = (Number(invoice.paid) || 0) + payableAmount;
-  invoice.balance = Math.max(0, (Number(invoice.balance) || 0) - payableAmount);
-  invoice.status = invoice.balance <= 0 ? "paid" : "partial";
-  if (invoice.status === "paid") {
-    invoice.paidAt = new Date();
-  }
-  await invoice.save();
-
-  emitToUser(req.user._id.toString(), "payment-confirmed", {
-    invoiceId: invoice._id,
-    amount: payableAmount,
-    transactionId: txn.transactionId,
-  });
-
-  return res.json({
-    success: true,
-    message: "Invoice payment confirmed",
-    data: {
-      transaction: txn,
-      invoice: {
-        _id: invoice._id,
-        invoiceId: invoice.invoiceId,
-        status: invoice.status,
-        paid: invoice.paid,
-        balance: invoice.balance,
-      },
-    },
-  });
-});
 
 // ──────────────────────────────────────────────────────────────────────
 // POST /api/guest/portal/payments/verify-khalti

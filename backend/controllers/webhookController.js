@@ -343,6 +343,8 @@ export const verifyStripeCardPayment = async (req, res) => {
         confirmationCode: result.booking.confirmationCode,
         status: result.booking.status,
         paymentStatus: result.booking.paymentStatus,
+        // True when the Stripe webhook confirmed this booking first.
+        alreadyProcessed: Boolean(result.alreadyProcessed),
       },
     });
   } catch (error) {

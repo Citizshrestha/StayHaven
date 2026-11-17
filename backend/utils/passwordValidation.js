@@ -35,8 +35,8 @@ export const validatePasswordStrength = (password) => {
         errors.push("Password must contain at least one number");
     }
 
-    if (!/[!@#$%^&*(),.?":{}|<>_\-+=\[\]\\\/~`]/.test(password)) {
-        errors.push("Password must contain at least one special character (!@#$%^&*(),.?\":{}|<>_-+=[]\\\/~`)");
+    if (!/[!@#$%^&*(),.?":{}|<>_\-+=[\]\\/~`]/.test(password)) {
+        errors.push("Password must contain at least one special character (!@#$%^&*(),.?\":{}|<>_-+=[]\\/~`)");
     }
 
     // Check for common weak passwords (case-insensitive)

@@ -229,7 +229,8 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
       });
 
       await scenario('Khalti booking with optional phone omitted can initiate checkout', async f => {
-        const { guestPhone, ...body } = f.body;
+        const body = { ...f.body };
+        delete body.guestPhone;
         const result = await service.createWalletBooking({ user: f.user, body, idempotencyKey: randomUUID() });
         assert.equal(result.requiresRedirect, true,
           'Valid booking without optional phone must not become initiation_unconfirmed');
