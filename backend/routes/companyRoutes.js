@@ -18,11 +18,11 @@ const router = express.Router();
 router.use(sanitizeAll());
 
 // Company routes (Owner / Admin only)
-router.post('/', isAuthenticated, authorize('owner', 'admin'), writeOperationLimiter, createCompany);
-router.get('/me', isAuthenticated, authorize('owner', 'admin'), getMyCompany);
-router.get('/:id', isAuthenticated, authorize('owner', 'admin'), getCompany);
-router.put('/:id', isAuthenticated, authorize('owner', 'admin'), writeOperationLimiter, updateCompany);
-router.get('/:id/properties', isAuthenticated, authorize('owner', 'admin'), getCompanyProperties);
-router.get('/:id/users', isAuthenticated, authorize('owner', 'admin'), getCompanyUsers);
+router.post('/', isAuthenticated, authorize('owner', 'hoteladmin'), writeOperationLimiter, createCompany);
+router.get('/me', isAuthenticated, authorize('owner', 'hoteladmin'), getMyCompany);
+router.get('/:id', isAuthenticated, authorize('owner', 'hoteladmin'), getCompany);
+router.put('/:id', isAuthenticated, authorize('owner', 'hoteladmin'), writeOperationLimiter, updateCompany);
+router.get('/:id/properties', isAuthenticated, authorize('owner', 'hoteladmin'), getCompanyProperties);
+router.get('/:id/users', isAuthenticated, authorize('owner', 'hoteladmin'), getCompanyUsers);
 
 export default router;

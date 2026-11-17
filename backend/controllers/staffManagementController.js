@@ -5,7 +5,7 @@ import { Hotel } from '../models/hotel.schema.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 const workerRoles = new Set(['chief', 'waiter', 'receptionist', 'housekeeping', 'maintenance']);
-const managerRoles = new Set(['owner', 'admin']);
+const managerRoles = new Set(['owner', 'hoteladmin']);
 const propertyManagerRoles = new Set(['manager', 'hoteladmin']);
 const editableRoles = new Set([...workerRoles, 'manager']);
 const departmentFor = (role) => ({

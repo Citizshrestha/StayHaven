@@ -48,7 +48,13 @@ test('staff session lifecycle and staff-only API gate', { timeout: 600000 }, asy
       for (const role of ['hoteladmin', 'manager', 'admin', 'waiter']) {
         const res = await call(staff.staffLogin, { body: { email: `${role}@platform.test`, password: 'Platform@1234' } });
         assert.equal(res.status, 200, `${role} staff login`);
-        assert.equal(res.payload.redirectPath, STAFF_HOME_ROUTES[role]);
+        // Legacy `admin` accounts are hotel admins now.
+        const canonical = role === 'admin' ? 'hoteladmin' : role;
+        assert.equal(res.payload.redirectPath, STAFF_HOME_ROUTES[canonical]);
+        if (role === 'admin') {
+          assert.equal(res.payload.role ?? res.payload.user?.role, 'hoteladmin', 'login reports the canonical role');
+          assert.equal((await User.findById(users.admin._id)).companyRole, 'hoteladmin', 'login rewrites the legacy companyRole');
+        }
         assert.notEqual(res.payload.redirectPath, '/dashboard');
         assert.notEqual(res.payload.redirectPath, '/manager-dashboard');
       }

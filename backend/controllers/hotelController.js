@@ -389,19 +389,32 @@ export const getMyHotels = asyncHandler(async (req, res) => {
   });
 });
 
+// Which hotel a caller may edit or delete:
+//  - superadmin: any hotel
+//  - owner: hotels of their company, or hotels they own
+//  - hoteladmin: only hotels assigned to them in their company (edit only)
+//  - anyone else: only hotels they personally own
+const hotelWriteFilter = (req, userRole, { allowHotelAdmin }) => {
+  const id = req.params.id;
+  if (userRole === 'superadmin') return { _id: id };
+  if (userRole === 'owner' && req.user?.company) {
+    return { _id: id, $or: [{ owner: req.user._id }, { company: req.user.company }] };
+  }
+  if (allowHotelAdmin && userRole === 'hoteladmin' && req.user?.company) {
+    const assigned = (req.user.assignedProperties || []).map((p) => String(p?._id || p));
+    if (!assigned.includes(String(id))) return { _id: null };
+    return { _id: id, company: req.user.company };
+  }
+  return { _id: id, owner: req.user._id };
+};
+
 // @desc    Update hotel
 // @route   PUT /api/hotels/:id
 // @access  Private (Hotel Owner)
 export const updateHotel = asyncHandler(async (req, res) => {
   const userRole = req.user?.role?.name || req.user?.companyRole;
   const isSuperadmin = userRole === 'superadmin';
-  const isCompanyAdmin = userRole === 'admin' && req.user?.company;
-
-  const hotelFilter = isSuperadmin
-    ? { _id: req.params.id }
-    : isCompanyAdmin
-      ? { _id: req.params.id, $or: [{ owner: req.user._id }, { company: req.user.company }] }
-      : { _id: req.params.id, owner: req.user._id };
+  const hotelFilter = hotelWriteFilter(req, userRole, { allowHotelAdmin: true });
 
   const hotel = await Hotel.findOne(hotelFilter);
 
@@ -474,14 +487,7 @@ export const updateHotel = asyncHandler(async (req, res) => {
 // @access  Private (Hotel Owner)
 export const deleteHotel = asyncHandler(async (req, res) => {
   const userRole = req.user?.role?.name || req.user?.companyRole;
-  const isSuperadmin = userRole === 'superadmin';
-  const isCompanyAdmin = userRole === 'admin' && req.user?.company;
-
-  const hotelFilter = isSuperadmin
-    ? { _id: req.params.id }
-    : isCompanyAdmin
-      ? { _id: req.params.id, $or: [{ owner: req.user._id }, { company: req.user.company }] }
-      : { _id: req.params.id, owner: req.user._id };
+  const hotelFilter = hotelWriteFilter(req, userRole, { allowHotelAdmin: false });
 
   const hotel = await Hotel.findOne(hotelFilter);
 

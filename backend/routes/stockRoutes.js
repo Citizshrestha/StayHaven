@@ -22,10 +22,10 @@ router.use(enforcePropertyScope());
 router.use(attachReceptionScope);
 router.use(csrfProtection);
 
-router.get("/", authorize("manager", "admin", "owner", "hoteladmin"), getStockItems);
-router.post("/", receptionWriteLimiter, authorize("manager", "admin", "owner", "hoteladmin"), createStockItem);
-router.put("/:id", receptionWriteLimiter, authorize("manager", "admin", "owner", "hoteladmin"), updateStockItem);
-router.delete("/:id", receptionWriteLimiter, authorize("manager", "admin", "owner", "hoteladmin"), deleteStockItem);
-router.patch("/:id/adjust", receptionWriteLimiter, authorize("manager", "admin", "owner", "hoteladmin"), adjustStockQuantity);
+router.get("/", authorize("manager", "hoteladmin", "owner"), getStockItems);
+router.post("/", receptionWriteLimiter, authorize("manager", "hoteladmin", "owner"), createStockItem);
+router.put("/:id", receptionWriteLimiter, authorize("manager", "hoteladmin", "owner"), updateStockItem);
+router.delete("/:id", receptionWriteLimiter, authorize("manager", "hoteladmin", "owner"), deleteStockItem);
+router.patch("/:id/adjust", receptionWriteLimiter, authorize("manager", "hoteladmin", "owner"), adjustStockQuantity);
 
 export default router;

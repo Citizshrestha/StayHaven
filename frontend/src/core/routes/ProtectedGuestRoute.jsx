@@ -6,6 +6,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 
+import { normalizeRole } from '../utils/roles';
 const ProtectedGuestRoute = ({ children }) => {
   const location = useLocation();
   // Get auth data from localStorage
@@ -22,7 +23,7 @@ const ProtectedGuestRoute = ({ children }) => {
   // Check if user has guest role
   if (role !== 'guest') {
     // Redirect to appropriate dashboard based on role
-    if (['receptionist', 'manager', 'admin', 'owner'].includes(role)) {
+    if (['receptionist', 'manager', 'hoteladmin', 'owner'].includes(normalizeRole(role))) {
       return <Navigate to="/reception-dashboard" replace />;
     }
     if (role === 'waiter') {

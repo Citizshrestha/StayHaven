@@ -44,7 +44,7 @@ const assertHotelAccess = async (req, hotelId) => {
 
   // Superadmins should NOT have access to hotel-specific financial data
   // They can manage hotels (approve/reject) but cannot view bookings, revenue, etc.
-  if (role === "admin" || role === "superadmin") {
+  if (role === "superadmin") {
     throw Object.assign(new Error("Superadmins cannot access hotel-specific operational data"), { status: 403 });
   }
 
@@ -694,7 +694,7 @@ export const modifyBooking = asyncHandler(async (req, res) => {
   // Check authorization - user must own the booking or be staff
   const userRole = getUserRole(req);
   const isOwner = booking.user?.toString() === req.user._id.toString();
-  const isStaff = ['receptionist', 'owner', 'admin', 'manager'].includes(userRole);
+  const isStaff = ['receptionist', 'owner', 'hoteladmin', 'manager'].includes(userRole);
 
   if (!isOwner && !isStaff) {
     throw Object.assign(new Error('Not authorized to modify this booking'), { status: 403 });
@@ -812,7 +812,7 @@ export const cancelBooking = asyncHandler(async (req, res) => {
   // Check authorization
   const userRole = getUserRole(req);
   const isOwner = booking.user?.toString() === req.user._id.toString();
-  const isStaff = ['receptionist', 'owner', 'admin', 'manager'].includes(userRole);
+  const isStaff = ['receptionist', 'owner', 'hoteladmin', 'manager'].includes(userRole);
 
   if (!isOwner && !isStaff) {
     throw Object.assign(new Error('Not authorized to cancel this booking'), { status: 403 });

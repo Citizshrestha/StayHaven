@@ -25,10 +25,10 @@ router.use(sanitizeAll());
 
 // Public routes
 router.get('/', getAllHotels);
-router.get('/admin/all', protect, authorize('admin'), getAdminHotels);
-router.get('/admin/stats', protect, authorize('admin'), getAdminHotelStats);
-router.post('/admin', protect, authorize('admin'), writeOperationLimiter, createAdminHotel);
-router.get('/admin/:id', protect, authorize('admin'), getAdminHotelById);
+router.get('/admin/all', protect, authorize('hoteladmin'), getAdminHotels);
+router.get('/admin/stats', protect, authorize('hoteladmin'), getAdminHotelStats);
+router.post('/admin', protect, authorize('hoteladmin'), writeOperationLimiter, createAdminHotel);
+router.get('/admin/:id', protect, authorize('hoteladmin'), getAdminHotelById);
 router.get('/:id', getHotelById);
 router.get('/:id/availability', getHotelAvailability);
 router.get('/:id/reviews', getHotelReviews);
@@ -36,11 +36,11 @@ router.get('/:id/reviews', getHotelReviews);
 router.get('/:id/bank-transfer-details', protect, getBankTransferDetails);
 
 // Protected routes - Hotel Owners
-router.post('/', protect, authorize('owner', 'admin'), writeOperationLimiter, createHotel);
-router.get('/owner/my-hotels', protect, authorize('owner', 'admin'), getMyHotels);
-router.put('/:id', protect, authorize('owner', 'admin'), writeOperationLimiter, updateHotel);
-router.delete('/:id', protect, authorize('owner', 'admin'), writeOperationLimiter, deleteHotel);
-router.get('/:id/statistics', protect, authorize('owner', 'admin'), getHotelStatistics);
+router.post('/', protect, authorize('owner', 'hoteladmin'), writeOperationLimiter, createHotel);
+router.get('/owner/my-hotels', protect, authorize('owner', 'hoteladmin'), getMyHotels);
+router.put('/:id', protect, authorize('owner', 'hoteladmin'), writeOperationLimiter, updateHotel);
+router.delete('/:id', protect, authorize('owner'), writeOperationLimiter, deleteHotel);
+router.get('/:id/statistics', protect, authorize('owner', 'hoteladmin'), getHotelStatistics);
 
 // Admin only routes
 // Platform moderation is superadmin-only: `admin` is a company-level role and

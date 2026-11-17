@@ -76,7 +76,7 @@ const StaffManagement = () => {
   const hotelId = useHotelId();
   const { staffUser } = useStaffAuth();
   const actorRole = typeof staffUser?.role === 'string' ? staffUser.role : staffUser?.role?.name;
-  const selectableRoles = ROLES.filter((role) => role.value !== 'manager' || ['owner', 'admin'].includes(actorRole));
+  const selectableRoles = ROLES.filter((role) => role.value !== 'manager' || ['owner', 'hoteladmin'].includes(actorRole));
 
   const [staff, setStaff] = useState([]);
   const [loading, setLoading] = useState(true);

@@ -14,7 +14,7 @@ import {
 } from "./hotelAdminAccess.js";
 
 // Who may do what with tables
-const TABLE_DELETE_ROLES = ["owner", "hoteladmin", "admin"];
+const TABLE_DELETE_ROLES = ["owner", "hoteladmin"];
 // Front-of-house staff may flip a table's status (seat/free a table)
 const TABLE_STATUS_ROLES = [...HOTEL_ADMIN_ROLES, "waiter", "receptionist"];
 

@@ -19,7 +19,7 @@ import { MenuItem } from "../models/menuItem.schema.js";
 import { User } from "../models/user.schema.js";
 import { Role } from "../models/role.schema.js";
 import { emitToHotel, emitToHotelStaff, emitToWaiters, emitToUser, emitToGuestSession } from "../config/socket.js";
-import { sendEmail, sendSMS, sendWhatsApp, generateBillEmailHTML, generateBillTextMessage } from "../services/notificationService.js";
+import { sendEmail, generateBillEmailHTML, generateBillTextMessage } from "../services/notificationService.js";
 import { createNotificationInternal } from "./notificationController.js";
 import { logAudit } from "../middleware/auditLogger.js";
 
@@ -35,7 +35,8 @@ const getAssignedHotelIds = (req) => {
 // Company administrators see every hotel of their company; everyone else
 // (manager, hoteladmin, receptionist, waiter, chief) only the hotels they are
 // assigned to. Matches the Socket.IO hotel-room rule in config/socketSecurity.js.
-const COMPANY_WIDE_ROLES = ["owner", "admin"];
+// Hotel admins and managers are scoped to their assigned hotels.
+const COMPANY_WIDE_ROLES = ["owner"];
 
 const getAccessibleHotelIds = async (req) => {
   if (req._accessibleHotelIds) return req._accessibleHotelIds;
@@ -447,7 +448,7 @@ const ORDER_STATUSES = [...ORDER_STATUS_SEQUENCE, "cancelled"];
 // "confirmed"), the floor owns ready→delivered, supervisors may make any
 // forward move. Cancellation is handled separately (any role on the route).
 const KITCHEN_STATUSES = ["confirmed", "preparing", "ready"];
-const SUPERVISOR_ROLES = ["manager", "owner", "admin", "hoteladmin", "superadmin"];
+const SUPERVISOR_ROLES = ["manager", "owner", "hoteladmin", "superadmin"];
 export const allowedNextStatuses = (role, current) => {
   const index = ORDER_STATUS_SEQUENCE.indexOf(current);
   if (index < 0 || TERMINAL_STATUSES.includes(current)) return [];
@@ -1237,7 +1238,7 @@ export const confirmPayment = asyncHandler(async (req, res) => {
  */
 export const sendBillToCustomer = asyncHandler(async (req, res) => {
   const { orderId } = req.params;
-  const { method, email, phone } = req.body;
+  const { method, email } = req.body;
 
   // Validate method
   if (!method || !['email', 'app'].includes(method)) {

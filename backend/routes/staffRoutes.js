@@ -123,7 +123,7 @@ router.get("/menu-categories", protect, getMenuCategories);
 router.post(
   "/menu-items",
   protect,
-  authorize("owner", "manager", "admin", "hoteladmin"),
+  authorize("owner", "manager", "hoteladmin"),
   writeOperationLimiter,
   upload.single("image"),
   createMenuItem
@@ -131,21 +131,21 @@ router.post(
 router.put(
   "/menu-items/bulk-toggle",
   protect,
-  authorize("owner", "manager", "admin", "hoteladmin"),
+  authorize("owner", "manager", "hoteladmin"),
   writeOperationLimiter,
   bulkToggleAvailability
 );
 router.put(
   "/menu-items/reorder",
   protect,
-  authorize("owner", "manager", "admin", "hoteladmin"),
+  authorize("owner", "manager", "hoteladmin"),
   writeOperationLimiter,
   reorderMenuItems
 );
 router.put(
   "/menu-items/:itemId",
   protect,
-  authorize("owner", "manager", "admin", "hoteladmin"),
+  authorize("owner", "manager", "hoteladmin"),
   writeOperationLimiter,
   upload.single("image"),
   updateMenuItem
@@ -153,7 +153,7 @@ router.put(
 router.delete(
   "/menu-items/:itemId",
   protect,
-  authorize("owner", "manager", "admin", "hoteladmin"),
+  authorize("owner", "manager", "hoteladmin"),
   writeOperationLimiter,
   deleteMenuItem
 );
@@ -180,7 +180,7 @@ router.get("/orders/:orderId", protect, getOrderById);
 router.put(
   "/orders/:orderId/status",
   protect,
-  authorize("waiter", "chief", "manager", "owner", "admin", "hoteladmin"),
+  authorize("waiter", "chief", "manager", "owner", "hoteladmin"),
   writeOperationLimiter,
   updateOrderStatus
 );
@@ -190,7 +190,7 @@ router.put(
 router.post(
   "/orders/:orderId/cancel",
   protect,
-  authorize("owner", "admin", "manager", "waiter", "chief", "hoteladmin"),
+  authorize("owner", "hoteladmin", "manager", "waiter", "chief"),
   writeOperationLimiter,
   cancelOrder
 );
@@ -234,14 +234,14 @@ router.post(
 );
 
 // MANAGER/ADMIN/OWNER ONLY ROUTES
-router.get('/manage/:propertyId', protect, authorize('manager', 'hoteladmin', 'admin', 'owner'), listManagedStaff);
-router.patch('/manage/:propertyId/:staffId', protect, authorize('manager', 'hoteladmin', 'admin', 'owner'), writeOperationLimiter, editManagedStaff);
-router.patch('/manage/:propertyId/:staffId/status', protect, authorize('manager', 'hoteladmin', 'admin', 'owner'), writeOperationLimiter, changeManagedStaffStatus);
-router.delete('/manage/:propertyId/:staffId', protect, authorize('manager', 'hoteladmin', 'admin', 'owner'), writeOperationLimiter, removeManagedStaff);
+router.get('/manage/:propertyId', protect, authorize('manager', 'hoteladmin', 'owner'), listManagedStaff);
+router.patch('/manage/:propertyId/:staffId', protect, authorize('manager', 'hoteladmin', 'owner'), writeOperationLimiter, editManagedStaff);
+router.patch('/manage/:propertyId/:staffId/status', protect, authorize('manager', 'hoteladmin', 'owner'), writeOperationLimiter, changeManagedStaffStatus);
+router.delete('/manage/:propertyId/:staffId', protect, authorize('manager', 'hoteladmin', 'owner'), writeOperationLimiter, removeManagedStaff);
 router.post(
   "/register",
   protect,
-  authorize("manager", "admin", "owner", "hoteladmin"),
+  authorize("manager", "hoteladmin", "owner"),
   sensitiveOpLimiter,
   registerStaff
 );
@@ -249,7 +249,7 @@ router.post(
 router.post(
   "/invite",
   protect,
-  authorize("manager", "hoteladmin", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   sensitiveOpLimiter,
   inviteStaff
 );
@@ -257,7 +257,7 @@ router.post(
 router.post(
   "/resend-invite/:staffId",
   protect,
-  authorize("manager", "hoteladmin", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   sensitiveOpLimiter,
   resendInvite
 );
@@ -265,14 +265,14 @@ router.post(
 router.get(
   "/pending-invites",
   protect,
-  authorize("manager", "admin", "owner", "hoteladmin"),
+  authorize("manager", "hoteladmin", "owner"),
   getPendingInvites
 );
 
 router.delete(
   "/invite/:staffId",
   protect,
-  authorize("manager", "admin", "owner", "hoteladmin"),
+  authorize("manager", "hoteladmin", "owner"),
   writeOperationLimiter,
   deleteInvite
 );
@@ -280,14 +280,14 @@ router.delete(
 router.get(
   "/property/:propertyId",
   protect,
-  authorize("manager", "admin", "owner", "hoteladmin"),
+  authorize("manager", "hoteladmin", "owner"),
   getPropertyStaff
 );
 
 router.put(
   "/status/:staffId",
   protect,
-  authorize("manager", "hoteladmin", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   writeOperationLimiter,
   (req, res, next) => {
     req.params.propertyId = req.body.propertyId;
@@ -299,7 +299,7 @@ router.put(
 router.delete(
   "/orders/:orderId",
   protect,
-  authorize("waiter", "manager", "receptionist", "admin"),
+  authorize("waiter", "manager", "receptionist", "hoteladmin"),
   writeOperationLimiter,
   deleteOrder
 );
@@ -350,7 +350,7 @@ router.get("/table-assignments/lookup", protect, lookupAssignedWaiter);
 router.get(
   "/table-assignments",
   protect,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   getTableAssignments
 );
 
@@ -358,7 +358,7 @@ router.get(
 router.post(
   "/table-assignments",
   protect,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   writeOperationLimiter,
   assignTables
 );
@@ -367,7 +367,7 @@ router.post(
 router.delete(
   "/table-assignments/:assignmentId",
   protect,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   writeOperationLimiter,
   removeAssignment
 );
@@ -376,7 +376,7 @@ router.delete(
 router.put(
   "/table-assignments/bulk",
   protect,
-  authorize("manager", "admin", "owner"),
+  authorize("manager", "hoteladmin", "owner"),
   batchLimiter,
   bulkUpdateAssignments
 );
@@ -453,7 +453,7 @@ router.put("/notifications/read", protect, writeOperationLimiter, markNotificati
 router.post(
   "/notifications",
   protect,
-  authorize("receptionist", "manager", "admin", "owner"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   writeOperationLimiter,
   createNotification
 );

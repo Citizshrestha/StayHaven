@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 import { useStaffAuth } from "../context/StaffAuthContext";
 import { staffHomeRoute } from "./staffRoleRoutes";
 
+import { roleOfUser } from "../utils/roles";
 const ProtectedStaffRoute = ({ children, allowedRoles = [] }) => {
   const { staffUser, isLoading, isAuthenticated } = useStaffAuth();
   const loginPath = allowedRoles.includes('superadmin') ? '/login' : '/staff/login';
@@ -18,7 +19,7 @@ const ProtectedStaffRoute = ({ children, allowedRoles = [] }) => {
   }
 
   // If allowedRoles provided, ensure user's role is included
-  const roleName = typeof staffUser?.role === 'string' ? staffUser.role : staffUser?.role?.name || staffUser?.companyRole || '';
+  const roleName = roleOfUser(staffUser);
   if (allowedRoles.length > 0 && !allowedRoles.includes(roleName) && !allowedRoles.includes(roleName?.toLowerCase?.())) {
     // Send the user to their own dashboard (same map the backend login uses);
     // unknown roles go back to sign-in.

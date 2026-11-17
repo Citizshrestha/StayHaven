@@ -179,7 +179,7 @@ router.get("/ready", async (req, res) => {
         reason: "Database not connected",
       });
     }
-  } catch (error) {
+  } catch {
     return res.status(503).json({
       ready: false,
       timestamp: new Date().toISOString(),

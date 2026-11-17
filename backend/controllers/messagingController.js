@@ -17,7 +17,7 @@ const getChannelTargetRoles = (channel) => {
         // Guest-facing intents: reception → front desk; room-service → dining team.
         case "reception":    return ["receptionist", "manager"];
         case "room-service": return ["waiter", "chief", "receptionist"]; // reception sees it too for coordination
-        case "all":          return ["waiter", "chief", "receptionist", "manager", "owner", "admin"];
+        case "all":          return ["waiter", "chief", "receptionist", "manager", "owner", "hoteladmin"];
         default:             return [];
     }
 };
@@ -72,7 +72,6 @@ const notifyChannelRecipients = async ({ hotelId, senderId, senderName, channel,
             all: "Broadcast",
         }[channel] || channel;
 
-        const io = getIO();
         const preview = content.length > 60 ? content.slice(0, 60) + "..." : content;
 
         // Create notifications for each recipient
@@ -454,7 +453,7 @@ export const getContacts = asyncHandler(async (req, res) => {
 
     const staffRoleNames = [
         "waiter", "chief", "kitchen", "chef", "receptionist",
-        "manager", "owner", "admin", "hoteladmin", "housekeeping", "maintenance",
+        "manager", "owner", "hoteladmin", "housekeeping", "maintenance",
     ];
     const staffRoles = await Role.find({ name: { $in: staffRoleNames } }).select("_id name").lean();
     const staffRoleIds = staffRoles.map((r) => r._id);
@@ -519,7 +518,7 @@ export const getContacts = asyncHandler(async (req, res) => {
         if (c.companyRole === "waiter") grouped.waiters.push(c);
         else if (c.companyRole === "chief") grouped.chefs.push(c);
         else if (c.companyRole === "receptionist") grouped.receptionists.push(c);
-        else if (["manager", "owner", "admin", "hoteladmin"].includes(c.companyRole)) grouped.managers.push(c);
+        else if (["manager", "owner", "hoteladmin"].includes(c.companyRole)) grouped.managers.push(c);
         else grouped.other.push(c);
     });
 
