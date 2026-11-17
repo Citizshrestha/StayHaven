@@ -1158,7 +1158,11 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
   const [checkedInBookings, setCheckedInBookings] = useState([]);
   const [selectedBookingId, setSelectedBookingId] = useState(activeBookingId || '');
   const [bookingData, setBookingData] = useState(null);
-  const [settlePayment, setSettlePayment] = useState(false);
+  // What the stay still owes (room + room service), from the server.
+  const [balance, setBalance] = useState(null);
+  const [balanceError, setBalanceError] = useState('');
+  const [allowOutstanding, setAllowOutstanding] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1169,11 +1173,41 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
       setCheckedInBookings([]);
       setSelectedBookingId('');
       setBookingData(null);
-      setSettlePayment(false);
+      setBalance(null);
+      setBalanceError('');
+      setAllowOutstanding(false);
+      setOverrideReason('');
       setError('');
       setSearchQuery('');
     }
   }, [isOpen]);
+
+  const loadBalance = React.useCallback(async (bookingId) => {
+    setBalanceError('');
+    try {
+      const response = await axiosClient.get(`/api/v1/reception/bookings/${bookingId}/balance`);
+      setBalance(response.data.data);
+    } catch (err) {
+      setBalance(null);
+      setBalanceError(err.response?.data?.message || 'Could not load what this stay still owes.');
+    }
+  }, []);
+
+  const loadBookingData = React.useCallback(async (bookingId) => {
+    try {
+      setLoading(true);
+      setError('');
+      const [response] = await Promise.all([
+        axiosClient.get(`/api/v1/bookings/${bookingId}`),
+        loadBalance(bookingId),
+      ]);
+      setBookingData(response.data.booking);
+    } catch {
+      setError('Failed to load booking details');
+    } finally {
+      setLoading(false);
+    }
+  }, [loadBalance]);
 
   // If activeBookingId provided, use it directly
   React.useEffect(() => {
@@ -1181,7 +1215,7 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
       setSelectedBookingId(activeBookingId);
       loadBookingData(activeBookingId);
     }
-  }, [isOpen, activeBookingId]);
+  }, [isOpen, activeBookingId, loadBookingData]);
 
   // Load checked-in bookings for selection when no activeBookingId
   React.useEffect(() => {
@@ -1205,19 +1239,6 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
     }
   };
 
-  const loadBookingData = async (bookingId) => {
-    try {
-      setLoading(true);
-      setError('');
-      const response = await axiosClient.get(`/api/v1/bookings/${bookingId}`);
-      setBookingData(response.data.booking);
-    } catch {
-      setError('Failed to load booking details');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleSelectBooking = (bookingId) => {
     setSelectedBookingId(bookingId);
     loadBookingData(bookingId);
@@ -1235,7 +1256,7 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
 
       await axiosClient.post('/api/v1/bookings/check-out/express', {
         bookingId: targetId,
-        settlePayment: settlePayment
+        ...(allowOutstanding ? { allowOutstanding: true, reason: overrideReason.trim() } : {}),
       });
 
       toast.success('Guest checked out successfully!', {
@@ -1247,11 +1268,16 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
         draggable: true,
       });
       setBookingData(null);
-      setSettlePayment(false);
+      setBalance(null);
+      setAllowOutstanding(false);
+      setOverrideReason('');
       setSelectedBookingId('');
       onClose();
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to check out guest');
+      const body = err.response?.data;
+      // The server re-checks the balance; show what it found.
+      if (body?.data && typeof body.data.total === 'number') setBalance((prev) => ({ ...prev, ...body.data }));
+      setError(body?.message || 'Failed to check out guest');
     } finally {
       setLoading(false);
     }
@@ -1352,8 +1378,22 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
     );
   }
 
-  const hasUnpaidBalance = bookingData?.paymentStatus !== 'paid';
   const room = bookingData?.room;
+  const npr = (value) => `NPR ${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const amountDue = balance?.total ?? 0;
+  const kitchenOpen = (balance?.kitchenOrders ?? 0) > 0;
+  const reasonOk = overrideReason.trim().length >= 5 && overrideReason.trim().length <= 300;
+  const blockedByBalance = amountDue > 0 && !(allowOutstanding && reasonOk);
+  const checkoutDisabled = loading || !balance || kitchenOpen || blockedByBalance;
+  const muted = isDark ? '#94a3b8' : '#64748b';
+  const strong = isDark ? '#f1f5f9' : '#0f172a';
+  const rule = isDark ? '1px solid rgba(255, 255, 255, 0.05)' : '1px solid rgba(0, 0, 0, 0.06)';
+  const dueRow = (label, value) => (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
+      <span style={{ fontSize: '13px', color: muted }}>{label}</span>
+      <span style={{ fontSize: '14px', fontWeight: 600, color: value > 0 ? '#dc2626' : strong, fontVariantNumeric: 'tabular-nums' }}>{npr(value)}</span>
+    </div>
+  );
   const nights = Math.ceil((new Date(bookingData?.checkOut) - new Date(bookingData?.checkIn)) / (1000 * 60 * 60 * 24));
 
   return (
@@ -1413,7 +1453,7 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
             icon={Clock}
           />
 
-          {/* Payment Summary */}
+          {/* What the stay still owes */}
           <div style={{ marginTop: '20px' }}>
             <div
               style={{
@@ -1424,64 +1464,82 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-                <span style={{ fontSize: '13px', color: isDark ? '#94a3b8' : '#64748b' }}>Total Bill</span>
-                <span style={{ fontSize: '14px', fontWeight: '600', color: isDark ? '#f1f5f9' : '#0f172a' }}>
-                  ${bookingData?.totalAmount?.toFixed(2) || '0.00'}
-                </span>
+                <span style={{ fontSize: '13px', color: muted }}>Room total</span>
+                <span style={{ fontSize: '14px', fontWeight: 600, color: strong, fontVariantNumeric: 'tabular-nums' }}>{npr(bookingData?.totalAmount)}</span>
               </div>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  paddingTop: '10px',
-                  borderTop: isDark ? '1px solid rgba(255, 255, 255, 0.05)' : '1px solid rgba(0, 0, 0, 0.06)'
-                }}
-              >
-                <span style={{ fontSize: '14px', fontWeight: '600', color: isDark ? '#f1f5f9' : '#0f172a' }}>
-                  Payment Status
-                </span>
-                <span
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: '600',
-                    color: bookingData?.paymentStatus === 'paid' ? '#10b981' : '#f59e0b',
-                    textTransform: 'capitalize'
-                  }}
-                >
-                  {bookingData?.paymentStatus}
-                </span>
-              </div>
+              {balanceError ? (
+                <div role="alert" style={{ fontSize: '13px', color: '#dc2626', display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center' }}>
+                  <span>{balanceError}</span>
+                  <button type="button" onClick={() => loadBalance(selectedBookingId || activeBookingId)} style={{ minHeight: '44px', fontWeight: 600, textDecoration: 'underline', background: 'none', border: 0, color: 'inherit', cursor: 'pointer' }}>Retry</button>
+                </div>
+              ) : !balance ? (
+                <p style={{ fontSize: '13px', color: muted, margin: 0 }}>Checking the balance…</p>
+              ) : (
+                <>
+                  {dueRow('Room still due', balance.room)}
+                  {dueRow('Room service still due', balance.roomService)}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '10px', borderTop: rule }}>
+                    <span style={{ fontSize: '14px', fontWeight: 600, color: strong }}>Amount due</span>
+                    <span style={{ fontSize: '15px', fontWeight: 700, color: amountDue > 0 ? '#dc2626' : '#10b981', fontVariantNumeric: 'tabular-nums' }}>
+                      {amountDue > 0 ? npr(amountDue) : 'Fully paid'}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
-          {/* Settle Payment Checkbox */}
-          <div style={{ marginTop: '16px' }}>
-            <label style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              cursor: 'pointer',
-              fontSize: '13px',
-              color: isDark ? '#e2e8f0' : '#1e293b'
-            }}>
-              <input
-                type="checkbox"
-                checked={settlePayment}
-                onChange={(e) => setSettlePayment(e.target.checked)}
-                disabled={loading}
-                style={{ cursor: 'pointer' }}
-              />
-              Mark payment as settled
-            </label>
-          </div>
-
-          {/* Warning for unpaid balance */}
-          {hasUnpaidBalance && !settlePayment && (
+          {kitchenOpen && (
             <div style={{ marginTop: '16px' }}>
               <WarningBanner
-                message={`Payment status: ${bookingData?.paymentStatus}. Please collect payment or mark as settled.`}
+                message={`${balance.kitchenOrders} room-service order${balance.kitchenOrders === 1 ? ' is' : 's are'} still being prepared. Deliver or cancel ${balance.kitchenOrders === 1 ? 'it' : 'them'} before check-out.`}
                 isDark={isDark}
               />
+            </div>
+          )}
+
+          {!kitchenOpen && amountDue > 0 && (
+            <div style={{ marginTop: '16px' }}>
+              <WarningBanner
+                message={`Take payment before check-out: the room in Billing, room service in Bills → Rooms.${balance?.canOverride ? '' : ' A manager can approve leaving with a balance due.'}`}
+                isDark={isDark}
+              />
+              {balance?.canOverride && (
+                <div style={{ marginTop: '12px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '13px', color: isDark ? '#e2e8f0' : '#1e293b', minHeight: '44px' }}>
+                    <input
+                      type="checkbox"
+                      checked={allowOutstanding}
+                      onChange={(e) => setAllowOutstanding(e.target.checked)}
+                      disabled={loading}
+                      style={{ cursor: 'pointer', width: '18px', height: '18px' }}
+                    />
+                    Let the guest leave with {npr(amountDue)} due
+                  </label>
+                  {allowOutstanding && (
+                    <div style={{ marginTop: '8px' }}>
+                      <label htmlFor="checkout-override-reason" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: muted, marginBottom: '6px' }}>
+                        Reason (kept in the activity log)
+                      </label>
+                      <textarea
+                        id="checkout-override-reason"
+                        value={overrideReason}
+                        onChange={(e) => setOverrideReason(e.target.value.slice(0, 300))}
+                        rows={2}
+                        placeholder="e.g. Billed to the guest's company account"
+                        style={{
+                          width: '100%', boxSizing: 'border-box', borderRadius: '8px', padding: '10px 12px', fontSize: '14px',
+                          border: `1px solid ${overrideReason && !reasonOk ? '#dc2626' : (isDark ? 'rgba(255,255,255,0.12)' : '#cbd5e1')}`,
+                          background: isDark ? 'rgba(15,23,42,0.6)' : '#fff', color: strong, resize: 'vertical',
+                        }}
+                      />
+                      {overrideReason && !reasonOk && (
+                        <p style={{ fontSize: '12px', color: '#dc2626', margin: '4px 0 0' }}>Write at least 5 characters.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </ModalBody>
@@ -1489,9 +1547,9 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
           <SecondaryButton onClick={onClose} isDark={isDark} disabled={loading}>
             Cancel
           </SecondaryButton>
-          <PrimaryButton onClick={handleCheckOut} isDark={isDark} disabled={loading}>
+          <PrimaryButton onClick={handleCheckOut} isDark={isDark} disabled={checkoutDisabled}>
             <CheckCircle size={18} />
-            {loading ? 'Processing...' : 'Confirm Check-Out'}
+            {loading ? 'Processing...' : amountDue > 0 && allowOutstanding ? 'Check out with balance due' : 'Confirm Check-Out'}
           </PrimaryButton>
         </ModalFooter>
       </ModalContainer>

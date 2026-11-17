@@ -82,6 +82,7 @@ const { FeaturedHotel } = await import("../models/FeaturedHotel.model.js");
 const { NewsletterSubscriber } = await import("../models/newsletterSubscriber.model.js");
 const { generateTableQRCode, generateRoomQRCode } = await import("../utils/qrGenerator.js");
 const { bookingQuote } = await import("../utils/paymentMoney.js");
+const { getBookingTaxRate } = await import("../services/bookingTax.js");
 const { recomputeHotelRating } = await import("../services/reviewService.js");
 const dining = await import("../services/diningSessionService.js");
 
@@ -409,7 +410,7 @@ const run = async () => {
         if (!sitaStay && inDay === 0 && status === "Checked-In" && chance(0.5)) status = "Confirmed";
         if (sitaStay) status = "Checked-In";
 
-        const quote = bookingQuote(room.price, nights);
+        const quote = bookingQuote(room.price, nights, await getBookingTaxRate());
         const total = rupees(quote.totalPaisa);
         const [gatewayMethod, invoiceMethod] = pick(ONLINE);
         const profile = await profileFor(ctx, g);
@@ -618,10 +619,12 @@ const run = async () => {
       tally("diningSessions:open");
     }
 
-    // Room service for in-house guests.
-    const inHouse = (bookingsByHotel[ctx.def.key] || []).filter((b) => b.status === "Checked-In").slice(0, 2);
+    // Room service for in-house guests, on each stay's room bill.
+    // Sita's stay comes first so the guest portal shows a room-service bill.
+    const inHouse = (bookingsByHotel[ctx.def.key] || []).filter((b) => b.status === "Checked-In")
+      .sort((a, b) => Number(b.guest === sita) - Number(a.guest === sita)).slice(0, 2);
     for (const [i, stay] of inHouse.entries()) {
-      const { session } = await dining.openRoomSession({ hotel: ctx.doc, roomNumber: stay.room.roomNumber, source: "qr", customerName: stay.guest.fullname, customerPhone: stay.guest.phone });
+      const { session } = await dining.openStayTab({ hotel: ctx.doc, booking: { ...stay.booking.toObject(), room: stay.room }, source: i === 0 ? "portal" : "qr" });
       await placeOrder({ session, type: "roomService", room: stay.room, customer: stay.guest, status: i === 0 ? "preparing" : "pending", minutes: i === 0 ? 9 : 2 });
       await dining.recalculateSession(session._id);
       tally("diningSessions:open");

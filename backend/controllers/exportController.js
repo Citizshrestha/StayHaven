@@ -430,7 +430,7 @@ export const generateInvoicePDF = async (req, res) => {
       tableData.push(["Additional Services", "", "", invoice.charges?.extras.toFixed(2)]);
     }
 
-    tableData.push(["Tax", "", `${invoice.charges?.taxRate || 13}%`, invoice.charges?.tax.toFixed(2)]);
+    tableData.push(["Tax", "", `${invoice.charges?.taxRate ?? 0}%`, (invoice.charges?.tax ?? 0).toFixed(2)]);
     tableData.push(["", "", "Total:", invoice.charges?.total.toFixed(2)]);
     tableData.push(["", "", "Paid:", invoice.paid.toFixed(2)]);
     tableData.push(["", "", "Balance:", invoice.balance.toFixed(2)]);

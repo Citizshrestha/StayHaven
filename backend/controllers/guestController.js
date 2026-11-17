@@ -5,6 +5,8 @@ import { DiningSession } from "../models/diningSession.schema.js";
 import {
   openTableSession,
   recalculateSession,
+  findStayForRoom,
+  openStayTab,
   markBillRequested,
   serializeForGuest,
   getSessionWithOrders,
@@ -367,6 +369,7 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
   let tableDoc = null;
   let roomNumber = null;
   let roomId = null;
+  let roomStay = null;
 
   // Validate table/room based on order type
   if (orderType === 'dineIn') {
@@ -424,7 +427,8 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
     // Room service is billed to and delivered for the current stay only: a
     // vacant room, a guest who hasn't arrived yet or one who has checked out
     // can't order through the room QR.
-    if (!(await hasCheckedInStay(room._id, hotelId))) {
+    roomStay = await findStayForRoom({ hotelId, roomId: room._id });
+    if (!roomStay) {
       return res.status(409).json({
         success: false,
         code: "NO_ACTIVE_STAY",
@@ -455,9 +459,19 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
   // room all agree on it.
   const resolvedGuestSessionId = guestSessionId || `GUEST-${randomUUID()}`;
 
-  // Dine-in orders bill to the table's open tab (opened on the first order).
+  // Dine-in orders bill to the table's open tab (opened on the first order);
+  // room orders to the room bill of the stay in that room.
   let diningSession = null;
-  if (tableDoc) {
+  if (roomStay) {
+    try {
+      ({ session: diningSession } = await openStayTab({ hotel, booking: roomStay, source: 'qr' }));
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({
+        success: false,
+        message: err.statusCode ? err.message : "Could not open the room bill. Please try again.",
+      });
+    }
+  } else if (tableDoc) {
     try {
       ({ session: diningSession } = await openTableSession({
         hotel,

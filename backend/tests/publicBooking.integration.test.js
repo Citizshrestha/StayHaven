@@ -180,7 +180,7 @@ test('booking creation prices on the server, holds inventory, and card payment c
         } });
         assert.equal(r.status, 200, r.body.message);
         const stored = await Booking.findById(r.body.data.booking._id);
-        assert.equal(stored.totalAmount, 2240, '2 nights x Rs. 1000 + 12% fee');
+        assert.equal(stored.totalAmount, 2260, '2 nights x Rs. 1000 + 13% VAT');
         assert.equal(stored.currency, 'NPR');
         assert.equal(stored.status, 'Pending');
         assert.equal(stored.paymentStatus, 'unpaid');
@@ -305,7 +305,7 @@ test('booking creation prices on the server, holds inventory, and card payment c
           hotelId: String(f.hotel._id), roomId: String(f.room._id), checkIn: day(10), checkOut: day(12), guests: { adults: 1 }, paymentMethod: 'card' } });
         assert.equal(create.status, 200, create.body.message);
         const piId = [...intents.keys()][0];
-        assert.equal(intents.get(piId).amount, 224000, 'Stripe is asked for the server quote in paisa');
+        assert.equal(intents.get(piId).amount, 226000, 'Stripe is asked for the server quote in paisa');
         assert.equal(intents.get(piId).currency, 'npr');
         const verify = (user, id = piId) => call(web.verifyStripeCardPayment, { user, body: { paymentIntentId: id } });
         const stored = () => Booking.findOne({ paymentReference: piId });
@@ -342,13 +342,13 @@ test('booking creation prices on the server, holds inventory, and card payment c
         const booking = await Booking.findById(create.body.booking._id);
         assert.equal(booking.status, 'Confirmed');
         assert.equal(booking.paymentStatus, 'paid');
-        assert.equal(booking.paidAmount, 2240);
+        assert.equal(booking.paidAmount, 2260);
         assert.equal(await Booking.countDocuments({ status: 'Confirmed' }), 1);
         assert.equal(await PaymentTransaction.countDocuments({ booking: booking._id, status: 'captured' }), 1);
         const invoices = await Invoice.find({ booking: booking._id });
         assert.equal(invoices.length, 1);
-        assert.equal(invoices[0].charges.total, 2240, 'the invoice total is the quoted total, with no extra tax on top');
-        assert.equal(invoices[0].charges.tax, 240);
+        assert.equal(invoices[0].charges.total, 2260, 'the invoice total is the quoted total, with no extra tax on top');
+        assert.equal(invoices[0].charges.tax, 260);
         assert.equal(invoices[0].balance, 0);
         assert.equal(invoices[0].status, 'paid');
         const replay = await web.finalizeStripeBookingPayment(piId);

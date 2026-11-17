@@ -4,6 +4,7 @@ import { logAudit } from "../middleware/auditLogger.js";
 import { checkKhaltiConnection, getPaymentGatewayConfig } from "../services/paymentGatewayService.js";
 import { transporter, sendEmail } from "../config/nodemailer.js";
 import { parsePaging } from "../utils/searchQuery.js";
+import { clearBookingTaxRateCache } from "../services/bookingTax.js";
 
 const maskSensitiveFields = (settings) => {
   if (!settings) return settings;
@@ -76,9 +77,9 @@ const isValidLocale = (locale) => {
 // in the body are ignored. Returns { updates } or { error }.
 const pickSettingsUpdates = (body = {}) => {
   const updates = {};
-  const { currency, timezone, locale, dateFormat, globalCommissionRate } = body;
+  const { currency, timezone, locale, dateFormat, globalCommissionRate, bookingTaxRate } = body;
   if (currency !== undefined) {
-    if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) return { error: "Currency must be a 3-letter code (e.g. NRS)" };
+    if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) return { error: "Currency must be a 3-letter code (e.g. NPR)" };
     updates.currency = currency;
   }
   if (timezone !== undefined) {
@@ -98,6 +99,12 @@ const pickSettingsUpdates = (body = {}) => {
       return { error: "Commission rate must be a number between 0 and 100" };
     }
     updates.globalCommissionRate = Math.round(globalCommissionRate * 100) / 100;
+  }
+  if (bookingTaxRate !== undefined) {
+    if (typeof bookingTaxRate !== "number" || !Number.isFinite(bookingTaxRate) || bookingTaxRate < 0 || bookingTaxRate > 50) {
+      return { error: "Room booking VAT must be a number between 0 and 50" };
+    }
+    updates.bookingTaxRate = Math.round(bookingTaxRate * 100) / 100;
   }
   return { updates };
 };
@@ -124,6 +131,7 @@ export const updatePlatformSettings = async (req, res) => {
       { upsert: true, new: true, runValidators: true }
     );
 
+    if (updates.bookingTaxRate !== undefined) clearBookingTaxRateCache();
     await logAudit(req.user._id, "update_platform_settings", "platformSettings", null, before, settings.toObject(), req);
 
     const maskedSettings = maskSensitiveFields(settings.toObject());

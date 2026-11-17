@@ -1,4 +1,6 @@
 import mongoose from "mongoose";
+import { assertCheckoutAllowed, stayBalance, BALANCE_OVERRIDE_ROLES } from "../services/stayCheckout.js";
+import { effectiveRole } from "../utils/roles.js";
 import { Booking } from "../models/booking.schema.js";
 import { Room } from "../models/room.schema.js";
 import { Guest } from "../models/guest.schema.js";
@@ -577,6 +579,21 @@ export const performCheckIn = async (req, res) => {
   }
 };
 
+// GET /bookings/:bookingId/balance — what a stay still owes before check-out.
+export const getStayBalance = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    if (!isId(bookingId)) return notFound(res, "Booking");
+    const booking = await Booking.findById(bookingId).select("hotel company bookingId totalAmount paidAmount paymentStatus status").lean();
+    if (!booking || !inScope(req, booking.hotel)) return notFound(res, "Booking");
+    const balance = await stayBalance(booking);
+    res.json({ success: true, data: { ...balance, canOverride: BALANCE_OVERRIDE_ROLES.includes(effectiveRole(req.user)) } });
+  } catch (err) {
+    console.error("[reception] stay balance failed:", err?.message);
+    res.status(500).json({ success: false, message: "Could not load the balance for this stay" });
+  }
+};
+
 export const performCheckOut = async (req, res) => {
   const session = await mongoose.startSession();
   try {
@@ -601,6 +618,15 @@ export const performCheckOut = async (req, res) => {
       if (booking.status !== "Checked-In") {
         throw Object.assign(new Error(`A ${booking.status.toLowerCase()} booking cannot be checked out. Check the guest in first.`), { status: 409 });
       }
+
+      // Room and room-service balances must be paid first (see stayCheckout.js).
+      await assertCheckoutAllowed({
+        booking,
+        user: req.user,
+        allowOutstanding: req.body?.allowOutstanding === true,
+        reason: req.body?.reason,
+        dbSession: session,
+      });
 
       booking.status = "Checked-Out";
       await booking.save({ session });
@@ -634,8 +660,13 @@ export const performCheckOut = async (req, res) => {
 
     res.json({ success: true, message: "Check-out successful", data: booking });
   } catch (err) {
-    const status = err.status || 500;
-    res.status(status).json({ success: false, message: err.message });
+    const status = err.statusCode || (Number.isInteger(err.status) ? err.status : 500);
+    res.status(status).json({
+      success: false,
+      message: status >= 500 ? "Check-out failed. Please try again." : err.message,
+      ...(typeof err.code === "string" && { code: err.code }),
+      ...(err.data && status < 500 && { data: err.data }),
+    });
   } finally {
     session.endSession();
   }
@@ -2062,7 +2093,12 @@ export const syncOperations = async (req, res) => {
           }
           case "check-out": {
             const booking = isId(op.payload?.bookingId) ? await Booking.findOne({ _id: op.payload.bookingId, hotel: op.hotel }) : null;
-            if (booking && booking.status === "Checked-In") {
+            const blocked = booking && booking.status === "Checked-In"
+              ? await assertCheckoutAllowed({ booking, user: req.user }).then(() => null, (e) => (e.isOperational ? e.message : Promise.reject(e)))
+              : null;
+            if (blocked) {
+              result = { skipped: true, reason: blocked };
+            } else if (booking && booking.status === "Checked-In") {
               booking.status = "Checked-Out";
               await booking.save();
               if (booking.room) await Room.findByIdAndUpdate(booking.room, { status: "cleaning" });

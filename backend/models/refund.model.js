@@ -24,7 +24,7 @@ const refundSchema = new mongoose.Schema(
     },
     currency: {
       type: String,
-      default: "NRS",
+      default: "NPR",
     },
     reason: {
       type: String,

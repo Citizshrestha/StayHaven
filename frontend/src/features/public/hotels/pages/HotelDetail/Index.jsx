@@ -201,6 +201,7 @@ const HotelDetail = () => {
     <BookingSidebar
       key={hotel._id}
       pricePerNight={Number(pricePerNight) || 0}
+      taxRate={Number.isFinite(hotel.bookingTaxRate) ? hotel.bookingTaxRate : null}
       hotelName={hotel.name}
       hotelAddress={[hotel.location?.address, hotel.location?.city].filter(Boolean).join(', ')}
       hotelImage={hotel.images?.[0]}

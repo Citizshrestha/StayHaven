@@ -75,7 +75,7 @@ const BillingView = () => {
                     charges: {
                         room: inv.charges?.room || 0,
                         extras: inv.charges?.extras || 0,
-                        taxRate: inv.charges?.taxRate || 13,
+                        taxRate: inv.charges?.taxRate ?? 0,
                         tax: inv.charges?.tax || 0,
                         total: inv.charges?.total || inv.totalAmount || 0
                     },

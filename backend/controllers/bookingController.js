@@ -1,4 +1,7 @@
 import { Booking } from "../models/booking.schema.js";
+import { bookingQuote } from '../utils/paymentMoney.js';
+import { getBookingTaxRate } from '../services/bookingTax.js';
+import { assertCheckoutAllowed } from '../services/stayCheckout.js';
 import { Room } from "../models/room.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
 import "../models/company.schema.js"; // registers the model used by populate('company')
@@ -161,7 +164,9 @@ export const createNewBooking = asyncHandler(async (req, res) => {
   const checkInDate = new Date(checkIn);
   const checkOutDate = new Date(checkOut);
   const nights = Math.ceil((checkOutDate - checkInDate) / (1000 * 60 * 60 * 24));
-  const totalAmount = room.price * nights;
+  // Same quote as online bookings: nights x rate plus the platform VAT rate.
+  const priceBreakdown = bookingQuote(room.price, nights, await getBookingTaxRate());
+  const totalAmount = priceBreakdown.totalPaisa / 100;
 
   // Create or find guest user
   let guestUser = null;
@@ -211,6 +216,7 @@ export const createNewBooking = asyncHandler(async (req, res) => {
         children: 0
       },
       totalAmount,
+      priceBreakdown,
       currency: 'NPR',
       guestInfo: { name: guestName, phone: cleanPhone, email: guestEmail || undefined },
       status: 'Confirmed',
@@ -322,7 +328,8 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
   const checkInDate = new Date();
   const checkOut = new Date(checkOutDate);
   const nights = Math.ceil((checkOut - checkInDate) / (1000 * 60 * 60 * 24)) || 1;
-  const totalAmount = room.price * nights;
+  const priceBreakdown = bookingQuote(room.price, nights, await getBookingTaxRate());
+  const totalAmount = priceBreakdown.totalPaisa / 100;
 
   // Create booking — user is optional for walk-in guests
   const bookingPayload = {
@@ -333,6 +340,7 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
     checkOut: checkOut,
     guests: { adults: 1, children: 0 },
     totalAmount,
+    priceBreakdown,
     status: 'Checked-In',
     paymentStatus: 'unpaid',
     currency: 'NPR',
@@ -395,7 +403,7 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
 // 3. EXPRESS CHECK-OUT
 // ============================================
 export const expressCheckOut = asyncHandler(async (req, res) => {
-  const { bookingId, settlePayment = false } = req.body;
+  const { bookingId, allowOutstanding = false, reason } = req.body;
 
   // Validation
   if (!bookingId) {
@@ -432,13 +440,14 @@ export const expressCheckOut = asyncHandler(async (req, res) => {
     );
   }
 
+  // Money is collected through Billing (room) and the Bills screen (room
+  // service); check-out never marks anything paid by itself. A supervisor may
+  // let a guest leave with a balance due, with a logged reason.
+  const balance = await assertCheckoutAllowed({ booking, user: req.user, allowOutstanding: allowOutstanding === true, reason });
+
   // Update booking
   booking.status = 'Checked-Out';
   booking.checkOut = new Date();
-  
-  if (settlePayment) {
-    booking.paymentStatus = 'paid';
-  }
 
   await booking.save();
 
@@ -467,7 +476,8 @@ export const expressCheckOut = asyncHandler(async (req, res) => {
     message: 'Guest checked out successfully',
     booking: await booking.populate([{ path: 'user', select: 'fullname email contact' }, 'hotel', 'room']),
     totalAmount: booking.totalAmount,
-    paymentStatus: booking.paymentStatus
+    paymentStatus: booking.paymentStatus,
+    balanceDue: balance.total,
   });
 });
 
@@ -1187,6 +1197,7 @@ export const batchCreateBookings = asyncHandler(async (req, res) => {
   }
 
   // --- Atomic transaction: create all bookings + update rooms -------------------
+  const bookingTaxRate = await getBookingTaxRate();
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -1200,7 +1211,8 @@ export const batchCreateBookings = asyncHandler(async (req, res) => {
       const checkInDate = new Date(b.checkIn);
       const checkOutDate = new Date(b.checkOut);
       const nights = Math.max(1, Math.ceil((checkOutDate - checkInDate) / (1000 * 60 * 60 * 24)));
-      const totalAmount = room.price * nights;
+      const priceBreakdown = bookingQuote(room.price, nights, bookingTaxRate);
+      const totalAmount = priceBreakdown.totalPaisa / 100;
       const lockedRoom = await Room.findOneAndUpdate(
         { _id: b.roomId, hotel: b.hotelId, status: { $ne: 'maintenance' } },
         { $inc: { reservationVersion: 1 } }, { new: true, session }
@@ -1221,7 +1233,8 @@ export const batchCreateBookings = asyncHandler(async (req, res) => {
           children: b.children || 0,
         },
         totalAmount,
-        currency: b.currency || 'NPR',
+        priceBreakdown,
+        currency: 'NPR',
         status: 'Confirmed',
         paymentStatus: 'unpaid',
         confirmationCode: generateConfirmationCode(),

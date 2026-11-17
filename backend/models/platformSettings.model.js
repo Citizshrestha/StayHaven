@@ -8,7 +8,15 @@ const platformSettingsSchema = new mongoose.Schema(
     },
     currency: {
       type: String,
-      default: "NRS",
+      default: "NPR",
+    },
+    // VAT added to room bookings (nights x rate). Stored once per booking in
+    // priceBreakdown, so changing it never alters existing bookings.
+    bookingTaxRate: {
+      type: Number,
+      default: 13,
+      min: 0,
+      max: 50,
     },
     timezone: {
       type: String,

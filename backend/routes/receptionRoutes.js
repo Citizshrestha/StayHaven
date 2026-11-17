@@ -30,6 +30,7 @@ import {
   performCheckIn,
   validateCheckIn,
   performCheckOut,
+  getStayBalance,
   getGuestCommunicationTemplates,
   sendGuestCommunication,
   // Reservations
@@ -206,6 +207,13 @@ router.post(
   validateCheckIn,
   preventDoubleCheckIn,
   performCheckIn
+);
+
+// What a stay still owes (room + room service) before check-out
+router.get(
+  "/bookings/:bookingId/balance",
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  getStayBalance
 );
 
 // Check-out with idempotency guard

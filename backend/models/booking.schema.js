@@ -58,7 +58,9 @@ const bookingSchema = new mongoose.Schema({
   },
   currency: {
     type: String,
-    default: 'USD',
+    // StayHaven trades in Nepali rupees only. Older records may still say USD,
+    // which was the previous default label; `npm run migrate:currency` fixes them.
+    default: 'NPR',
     enum: ['USD', 'EUR', 'GBP', 'INR', 'NPR'],
   },
   status: {

@@ -6,6 +6,8 @@ import {
   openTableSession,
   createTakeawaySession,
   recalculateSession,
+  findStayForRoom,
+  openStayTab,
   getSessionWithOrders,
   chargesFromHotel,
 } from "../services/diningSessionService.js";
@@ -226,14 +228,32 @@ export const createOrder = asyncHandler(async (req, res) => {
     }
   }
 
-  // if roomService and roomId provided, validate room belongs to that hotel
+  // Room service is charged to the guest staying in that room: the order
+  // goes on the stay's room bill, which check-out collects. A room with no
+  // checked-in guest has nobody to bill, so the order is refused.
   let validatedRoomId = null;
-  if (orderType === "roomService" && roomId) {
-    const room = await Room.findById(roomId);
-    if (room && room.hotel.toString() === hotelId) {
-      validatedRoomId = room._id;
+  let stay = null;
+  let roomNumberClean = roomNumber ? String(roomNumber).trim().replace(/^room\s+/i, "") : undefined;
+  if (orderType === "roomService") {
+    if (roomId && !mongoose.isValidObjectId(roomId)) {
+      return res.status(400).json({ success: false, message: "Invalid room" });
     }
-    // If room not found or doesn't match, we still allow the order with just roomNumber
+    const room = roomId
+      ? await Room.findOne({ _id: roomId, hotel: hotelId }).select("_id roomNumber").lean()
+      : await Room.findOne({ hotel: hotelId, roomNumber: roomNumberClean }).select("_id roomNumber").lean();
+    if (!room) {
+      return res.status(400).json({ success: false, message: `Room ${roomNumberClean || ""} was not found at this hotel.`.replace("  ", " ") });
+    }
+    validatedRoomId = room._id;
+    roomNumberClean = room.roomNumber;
+    stay = await findStayForRoom({ hotelId, roomId: room._id });
+    if (!stay) {
+      return res.status(409).json({
+        success: false,
+        code: "ROOM_NOT_OCCUPIED",
+        message: `Room ${room.roomNumber} has no checked-in guest, so there is no stay to charge this order to.`,
+      });
+    }
   }
 
   // Validate and price every line (shared rules for all order paths — see
@@ -263,6 +283,8 @@ export const createOrder = asyncHandler(async (req, res) => {
       customerName: cleanName || undefined,
       customerPhone: cleanPhone || undefined,
     }));
+  } else if (orderType === "roomService") {
+    ({ session: diningSession } = await openStayTab({ hotel: hotelDoc, booking: stay, source: "staff", user: req.user }));
   } else if (orderType === "takeaway") {
     diningSession = await createTakeawaySession({
       hotel: hotelDoc,
@@ -275,7 +297,7 @@ export const createOrder = asyncHandler(async (req, res) => {
   const order = new Order({
     hotel: hotelId,
     room: orderType === "roomService" ? validatedRoomId : undefined,
-    roomNumber: orderType === "roomService" ? roomNumber : undefined,
+    roomNumber: orderType === "roomService" ? roomNumberClean : undefined,
     tableNumber: orderType === "dineIn" ? resolvedTableNumber : undefined,
     table: tableDoc?._id,
     session: diningSession?._id,
@@ -286,8 +308,8 @@ export const createOrder = asyncHandler(async (req, res) => {
     orderByName: req.user.fullname,
 
     // Customer info
-    customerId: customerId && mongoose.isValidObjectId(customerId) ? customerId : undefined,
-    customerName: cleanName || undefined,
+    customerId: customerId && mongoose.isValidObjectId(customerId) ? customerId : (stay?.user || undefined),
+    customerName: cleanName || stay?.guestInfo?.name || undefined,
     customerPhone: cleanPhone || undefined,
 
     // Order details
@@ -1115,10 +1137,12 @@ export const confirmPayment = asyncHandler(async (req, res) => {
   // Table and takeaway orders are settled on their tab (one bill, VAT,
   // split payments, receipt). Paying a single order here would bypass all of
   // that and leave the tab showing money still due.
-  if (order.session && order.orderType !== "roomService") {
+  if (order.session) {
     return res.status(409).json({
       success: false,
-      message: "This order is on a table/takeaway bill. Take payment from the Bills screen.",
+      message: order.orderType === "roomService"
+        ? "This order is on the guest's room bill. Take payment from the Bills screen (Rooms)."
+        : "This order is on a table/takeaway bill. Take payment from the Bills screen.",
       sessionId: order.session,
     });
   }

@@ -20,7 +20,7 @@ const invoiceSchema = new mongoose.Schema(
     charges: {
       room: { type: Number, default: 0 },
       extras: { type: Number, default: 0 },
-      taxRate: { type: Number, default: 13 },
+      taxRate: { type: Number, default: 0 },
       tax: { type: Number, default: 0 },
       total: { type: Number, default: 0 },
     },

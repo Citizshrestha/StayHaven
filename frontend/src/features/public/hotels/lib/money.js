@@ -1,11 +1,9 @@
 // Money + stay maths for the public booking flow.
 //
 // The server is the source of truth for what a guest is charged
-// (backend/utils/paymentMoney.js: nights x room rate, plus a 12% taxes & fees line rounded to whole rupees).
-// These helpers only PREVIEW that quote while the guest is choosing dates; the booking and payment
-// screens always switch to the amount the server returns.
-
-export const TAX_RATE = 0.12;
+// (backend/utils/paymentMoney.js: nights x room rate, plus VAT rounded to whole rupees). The VAT
+// rate comes from the hotel response (`bookingTaxRate`). These helpers only PREVIEW that quote
+// while the guest is choosing dates; the booking and payment screens use the amount the server returns.
 
 /** Rs. 1,234 (or Rs. 1,234.50): the one money format used across the site. */
 export const formatRs = (value) => {
@@ -31,13 +29,19 @@ export const nightsBetween = (checkIn, checkOut) => {
   return Math.ceil((end - start) / MS_PER_DAY);
 };
 
-/** Mirror of the server's bookingQuote(): same rounding, so the preview equals the charge. */
-export const quoteStay = (pricePerNight, nights) => {
+/**
+ * Mirror of the server's bookingQuote(): same rounding, so the preview equals the charge.
+ * `taxRatePercent` is the hotel response's bookingTaxRate. Without it, `taxKnown` is false and
+ * the caller shows the room subtotal only.
+ */
+export const quoteStay = (pricePerNight, nights, taxRatePercent) => {
   const price = Number(pricePerNight);
-  if (!Number.isFinite(price) || price <= 0 || nights <= 0) return { nights: 0, subtotal: 0, taxes: 0, total: 0 };
+  const rate = Number(taxRatePercent);
+  const taxKnown = taxRatePercent !== null && taxRatePercent !== undefined && Number.isFinite(rate) && rate >= 0;
+  if (!Number.isFinite(price) || price <= 0 || nights <= 0) return { nights: 0, subtotal: 0, taxes: 0, total: 0, taxRate: taxKnown ? rate : null, taxKnown };
   const subtotalPaisa = Math.round(price * 100) * nights;
-  const taxPaisa = Math.round((subtotalPaisa * TAX_RATE) / 100) * 100;
-  return { nights, subtotal: subtotalPaisa / 100, taxes: taxPaisa / 100, total: (subtotalPaisa + taxPaisa) / 100 };
+  const taxPaisa = taxKnown ? Math.round((subtotalPaisa * rate) / 100 / 100) * 100 : 0;
+  return { nights, subtotal: subtotalPaisa / 100, taxes: taxPaisa / 100, total: (subtotalPaisa + taxPaisa) / 100, taxRate: taxKnown ? rate : null, taxKnown };
 };
 
 /**

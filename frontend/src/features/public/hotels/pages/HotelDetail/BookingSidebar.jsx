@@ -5,7 +5,7 @@ import { toast } from 'react-toastify';
 import PropTypes from 'prop-types';
 import BookingPaymentModal from '../../components/BookingPaymentModal';
 import Sheet from '../../lib/Sheet';
-import { cancellationNote, formatRs, nightsBetween, quoteStay, toLocalISODate, TAX_RATE } from '../../lib/money';
+import { cancellationNote, formatRs, nightsBetween, quoteStay, toLocalISODate } from '../../lib/money';
 
 const MAX_STAY_NIGHTS = 365;
 const dateInputClass = 'w-full min-h-[44px] text-base font-semibold text-[#263238] outline-none bg-transparent cursor-pointer';
@@ -72,7 +72,7 @@ const clearPendingBooking = () => {
 
 const BookingSidebar = ({
   pricePerNight, hotelName, hotelAddress, hotelImage, hotelId, roomId, roomName,
-  maxGuests = 2, soldOut = false, onDatesChange,
+  maxGuests = 2, soldOut = false, onDatesChange, taxRate = null,
 }) => {
   const navigate = useNavigate();
   const [pending] = useState(() => takePendingBooking(hotelId));
@@ -98,7 +98,8 @@ const BookingSidebar = ({
 
   const nights = nightsBetween(checkIn, checkOut);
   const datesValid = nights > 0 && nights <= MAX_STAY_NIGHTS;
-  const quote = useMemo(() => quoteStay(pricePerNight, datesValid ? nights : 0), [pricePerNight, nights, datesValid]);
+  const quote = useMemo(() => quoteStay(pricePerNight, datesValid ? nights : 0, taxRate), [pricePerNight, nights, datesValid, taxRate]);
+  const vatLabel = quote.taxKnown ? `VAT (${quote.taxRate}%)` : 'VAT';
 
   useEffect(() => {
     onDatesChange?.(datesValid ? { checkIn, checkOut } : null);
@@ -193,7 +194,7 @@ const BookingSidebar = ({
               <span className="text-base font-medium text-[#546E7A]">/ night</span>
             </div>
             {roomName && <p className="text-sm text-[#546E7A] mt-1 truncate">{roomName}</p>}
-            <p className="text-sm text-[#00A896] font-semibold mt-1">+ {Math.round(TAX_RATE * 100)}% taxes &amp; fees at checkout</p>
+            <p className="text-sm text-[#00A896] font-semibold mt-1">{quote.taxKnown ? `+ ${quote.taxRate}% VAT at checkout` : '+ VAT, shown at checkout'}</p>
           </div>
 
           <hr className="border-[rgba(0,191,166,0.15)] mb-4" />
@@ -254,13 +255,15 @@ const BookingSidebar = ({
                   <span className="text-[#546E7A]">{formatRs(pricePerNight)} &times; {nights} night{nights > 1 ? 's' : ''}</span>
                   <span className="font-semibold text-[#263238] tabular-nums">{formatRs(quote.subtotal)}</span>
                 </div>
-                <div className="flex justify-between gap-3 mb-4 text-[15px]">
-                  <span className="text-[#546E7A]">Taxes &amp; fees ({Math.round(TAX_RATE * 100)}%)</span>
-                  <span className="font-semibold text-[#263238] tabular-nums">{formatRs(quote.taxes)}</span>
-                </div>
+                {quote.taxKnown && (
+                  <div className="flex justify-between gap-3 mb-4 text-[15px]">
+                    <span className="text-[#546E7A]">{vatLabel}</span>
+                    <span className="font-semibold text-[#263238] tabular-nums">{formatRs(quote.taxes)}</span>
+                  </div>
+                )}
                 <hr className="border-[rgba(0,191,166,0.15)] mb-4" />
                 <div className="flex justify-between items-center gap-3">
-                  <span className="text-lg font-bold text-[#263238]">Total</span>
+                  <span className="text-lg font-bold text-[#263238]">{quote.taxKnown ? 'Total' : 'Room total (before VAT)'}</span>
                   <span className="text-2xl font-extrabold text-[#263238] tabular-nums">{formatRs(quote.total)}</span>
                 </div>
               </>
@@ -379,6 +382,7 @@ const BookingSidebar = ({
 
 BookingSidebar.propTypes = {
   pricePerNight: PropTypes.number.isRequired,
+  taxRate: PropTypes.number,
   hotelName: PropTypes.string,
   hotelAddress: PropTypes.string,
   hotelImage: PropTypes.string,

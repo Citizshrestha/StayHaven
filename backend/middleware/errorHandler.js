@@ -89,6 +89,9 @@ export const errorHandler = (err, req, res, _next) => {
     message: isProduction && error.statusCode >= 500
       ? 'An error occurred. Please try again later.'
       : error.message || 'Internal Server Error',
+    // Machine-readable reason and context for expected (4xx) business errors.
+    ...(err.isOperational && error.statusCode < 500 && typeof err.code === 'string' && { code: err.code }),
+    ...(err.isOperational && error.statusCode < 500 && err.data && typeof err.data === 'object' && { data: err.data }),
     ...(process.env.NODE_ENV === 'development' && {
       stack: err.stack,
       details: error

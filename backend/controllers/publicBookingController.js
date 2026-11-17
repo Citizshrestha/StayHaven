@@ -17,6 +17,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { createLogger } from "../utils/logger.js";
 import { validateStayDates, findReservationConflict } from "../services/bookingAvailability.js";
 import { bookingQuote } from "../utils/paymentMoney.js";
+import { getBookingTaxRate } from "../services/bookingTax.js";
 
 const logger = createLogger('PublicBookingController');
 import {
@@ -46,6 +47,7 @@ const checkRoomAvailability = async (roomId, checkIn, checkOut, session) =>
  * POST /api/public/bookings/create-with-payment
  */
 export const createBookingWithPayment = asyncHandler(async (req, res) => {
+  const bookingTaxRate = await getBookingTaxRate();
   const session = await mongoose.startSession();
   session.startTransaction();
 
@@ -205,7 +207,7 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
     const nights = Math.ceil((checkOutDate - checkInDate) / (1000 * 60 * 60 * 24));
-    const priceBreakdown = bookingQuote(room.price, nights);
+    const priceBreakdown = bookingQuote(room.price, nights, bookingTaxRate);
     const totalAmount = priceBreakdown.totalPaisa / 100;
 
     // ============================================
@@ -627,16 +629,17 @@ export const generateBookingConfirmationPDF = asyncHandler(async (req, res) => {
   doc.setFont(undefined, 'bold');
   doc.text('Payment Summary', 20, doc.lastAutoTable.finalY + 15);
 
-  // Use the quote stored at booking time (nights x rate + 12% fee) instead of
+  // Use the quote stored at booking time (nights x rate + VAT) instead of
   // re-deriving it, and report what was actually paid (not the full total).
+  // Bookings made before quotes were stored only show their total.
   const quote = booking.priceBreakdown?.totalPaisa != null ? booking.priceBreakdown : null;
-  const subtotal = quote ? quote.subtotalPaisa / 100 : booking.totalAmount / 1.12;
-  const tax = quote ? quote.taxPaisa / 100 : booking.totalAmount - subtotal;
   const paid = booking.paymentStatus === 'paid' ? (booking.paidAmount ?? booking.totalAmount) : (booking.paidAmount || 0);
 
   const paymentData = [
-    ['Room Charges', `NPR ${subtotal.toFixed(2)}`],
-    [`Taxes & Fees (${quote?.taxRate ?? 12}%)`, `NPR ${tax.toFixed(2)}`],
+    ...(quote ? [
+      ['Room Charges', `NPR ${(quote.subtotalPaisa / 100).toFixed(2)}`],
+      [`VAT (${quote.taxRate}%)`, `NPR ${(quote.taxPaisa / 100).toFixed(2)}`],
+    ] : []),
     ['Total Amount', `NPR ${booking.totalAmount.toFixed(2)}`],
     ['Amount Paid', `NPR ${paid.toFixed(2)}`],
     ['Payment Method', booking.paymentMethod || 'N/A'],

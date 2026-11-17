@@ -8,6 +8,8 @@ import { toPaisa } from "../utils/paymentMoney.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { ActivityLog } from "../models/activityLog.schema.js";
 import { AppError } from "../middleware/errorHandler.js";
+import { DiningSession } from "../models/diningSession.schema.js";
+import { applyTabPaymentInTransaction, settleTabAfterPayment } from "./diningSessionService.js";
 
 /**
  * Bank Transfer admin approval workflow.
@@ -79,6 +81,7 @@ export async function listPendingBankTransfers({ hotel, company, page = 1, limit
       .populate("booking", "bookingId confirmationCode totalAmount guestInfo checkIn checkOut")
       .populate("order", "orderNumber totalPrice customerName")
       .populate("invoice", "invoiceId balance")
+      .populate("diningSession", "type roomNumber tableNumber customerName status totals.balance")
       .lean(),
     PaymentTransaction.countDocuments(filter),
   ]);
@@ -139,7 +142,9 @@ export async function approveBankTransfer({ transactionId, staffUser, notes, sco
       checkCurrency(claimed);
       toPaisa(claimed.amount);
 
-      if (claimed.order) {
+      if (claimed.diningSession) {
+        fulfillment = await fulfillTab(claimed, session, staffUser);
+      } else if (claimed.order) {
         fulfillment = await fulfillOrder(claimed, session);
       } else if (claimed.invoice) {
         fulfillment = await fulfillInvoice(claimed, session);
@@ -165,6 +170,7 @@ export async function approveBankTransfer({ transactionId, staffUser, notes, sco
     const current = await PaymentTransaction.findById(txn._id);
     return { transaction: current, alreadyProcessed: true };
   }
+  if (fulfillment?.targetType === "tab") await settleTabAfterPayment(fulfillment.targetId, claimed.hotel, staffUser);
   return { transaction: claimed, fulfillment };
 }
 
@@ -311,6 +317,28 @@ async function fulfillOrder(txn, session) {
   );
   if (!claimed) throw new AppError("Order is no longer awaiting payment", 409);
   return { targetType: "order", targetId: claimed._id, status: claimed.paymentStatus };
+}
+
+// A room-service bill paid by bank transfer from the guest portal. The
+// pending transaction itself becomes the bill payment's ledger entry.
+async function fulfillTab(txn, session, staffUser) {
+  const tab = await DiningSession.findById(txn.diningSession).select("hotel company status").session(session);
+  if (!tab) throw new AppError("Room bill not found", 404);
+  checkTenant(txn, tab);
+  checkCurrency(txn);
+  const { session: saved } = await applyTabPaymentInTransaction({
+    tabId: tab._id,
+    hotelId: txn.hotel,
+    method: "bank",
+    amount: txn.amount,
+    reference: txn.reference,
+    idempotencyKey: `bank:${txn._id}`,
+    transactionId: txn._id,
+    receivedBy: staffUser?._id,
+    receivedByName: staffUser?.fullname || "Staff",
+    dbSession: session,
+  });
+  return { targetType: "tab", targetId: saved._id, status: saved.status, balance: saved.totals?.balance };
 }
 
 async function fulfillInvoice(txn, session) {

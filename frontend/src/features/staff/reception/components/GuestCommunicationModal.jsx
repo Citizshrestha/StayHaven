@@ -130,18 +130,23 @@ const GuestCommunicationModal = ({ isOpen, onClose, bookingId = null, hotelId = 
     setSuccess(false);
   };
 
+  // Preview with the selected booking's real details. Anything not known yet
+  // stays as a visible [placeholder] instead of made-up sample values.
   const getPreviewData = () => {
     const booking = bookings.find(b => b._id === selectedBooking);
+    const date = (value) => (value ? new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null);
     return {
-      guestName: booking?.guest?.name || 'Guest Name',
-      hotelName: 'StayHaven Hotel',
-      bookingId: booking?.id || 'BK-0000',
-      roomNumber: booking?.room?.number || '101',
-      roomType: booking?.room?.type || 'Deluxe',
-      checkInDate: booking?.checkIn ? new Date(booking.checkIn).toLocaleDateString() : '01/01/2024',
-      checkOutDate: booking?.checkOut ? new Date(booking.checkOut).toLocaleDateString() : '01/05/2024',
-      totalAmount: booking?.totalAmount ? `$${booking.totalAmount}` : '$0',
-      paymentStatus: booking?.paymentStatus || 'pending',
+      guestName: booking?.guest?.name || '[guest name]',
+      hotelName: booking?.hotel?.name || booking?.hotelName || '[hotel name]',
+      bookingId: booking?.id || '[booking ID]',
+      roomNumber: booking?.room?.number || '[room]',
+      roomType: booking?.room?.type || '[room type]',
+      checkInDate: date(booking?.checkIn) || '[check-in date]',
+      checkOutDate: date(booking?.checkOut) || '[check-out date]',
+      totalAmount: Number.isFinite(Number(booking?.totalAmount)) && booking?.totalAmount != null
+        ? `NPR ${Number(booking.totalAmount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+        : '[total amount]',
+      paymentStatus: booking?.paymentStatus || '[payment status]',
     };
   };
 

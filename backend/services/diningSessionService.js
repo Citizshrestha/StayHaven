@@ -19,6 +19,8 @@ import { DiningSession, ReceiptCounter, DINING_PAYMENT_METHODS } from "../models
 import { Order } from "../models/order.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { HotelTable } from "../models/hotelTable.schema.js";
+import { Booking } from "../models/booking.schema.js";
+import { Room } from "../models/room.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { emitToHotelStaff, emitToGuestSession } from "../config/socket.js";
@@ -186,6 +188,11 @@ export const createTakeawaySession = async ({ hotel, user, customerName, custome
     charges: chargesFromHotel(hotel),
   });
 
+/**
+ * Legacy room tab keyed only by room number. Used for old room-service
+ * orders whose room has no checked-in stay any more; new orders always go to
+ * the stay's tab (openStayTab).
+ */
 export const openRoomSession = async ({
   hotel,
   roomNumber,
@@ -194,8 +201,9 @@ export const openRoomSession = async ({
   customerName,
   customerPhone,
 }) => {
-  const cleanRoom = String(roomNumber || "").trim().replace(/^room\s+/i, "") || "101";
-  const activeFilter = { hotel: hotel._id, roomNumber: cleanRoom, isActive: true, type: "roomService" };
+  const cleanRoom = String(roomNumber || "").trim().replace(/^room\s+/i, "");
+  if (!cleanRoom) throw new AppError("Room number is required", 400);
+  const activeFilter = { hotel: hotel._id, roomNumber: cleanRoom, isActive: true, type: "roomService", booking: { $exists: false } };
   let session = await DiningSession.findOne(activeFilter);
   let created = false;
   if (!session) {
@@ -206,7 +214,7 @@ export const openRoomSession = async ({
       roomNumber: cleanRoom,
       source,
       customerName: customerName || undefined,
-      customerPhone: customerPhone || undefined,
+      customerPhone: customerPhone ? String(customerPhone).slice(0, 20) : undefined,
       openedBy: user?._id,
       openedByName: user ? staffName(user) : "Guest",
       charges: chargesFromHotel(hotel),
@@ -221,6 +229,160 @@ export const openRoomSession = async ({
   return { session, created };
 };
 
+// ─────────────────────────────────────────────────────────────────────────
+// Room-service bills (one per stay)
+// ─────────────────────────────────────────────────────────────────────────
+
+/** The checked-in stay occupying a room right now, or null. */
+export const findStayForRoom = async ({ hotelId, roomId, roomNumber }) => {
+  let room = roomId && mongoose.isValidObjectId(roomId) ? roomId : null;
+  if (!room && roomNumber) {
+    const cleanRoom = String(roomNumber).trim().replace(/^room\s+/i, "");
+    const doc = await Room.findOne({ hotel: hotelId, roomNumber: cleanRoom }).select("_id").lean();
+    room = doc?._id || null;
+  }
+  if (!room) return null;
+  return Booking.findOne({ hotel: hotelId, room, status: "Checked-In" })
+    .sort({ checkIn: -1 })
+    .populate("room", "roomNumber")
+    .lean();
+};
+
+/**
+ * Returns the stay's open room-service bill, opening one if needed. Two
+ * first orders racing for the same stay converge on one bill (unique index
+ * on booking for open room tabs).
+ */
+export const openStayTab = async ({ hotel, booking, source = "staff", user = null }) => {
+  if (!booking?._id) throw new AppError("A checked-in stay is required for room service", 409);
+  const roomNumber = String(booking.room?.roomNumber || booking.roomNumber || "").trim();
+  if (!roomNumber) throw new AppError("This stay has no room assigned", 409);
+  const activeFilter = { type: "roomService", booking: booking._id, isActive: true };
+  let session = await DiningSession.findOne(activeFilter);
+  if (session) return { session, created: false };
+  try {
+    session = await DiningSession.create({
+      hotel: hotel._id,
+      company: hotel.company,
+      type: "roomService",
+      roomNumber,
+      booking: booking._id,
+      guestUser: booking.user || undefined,
+      source,
+      customerName: (booking.guestInfo?.name || "").slice(0, 100) || undefined,
+      customerPhone: booking.guestInfo?.phone ? String(booking.guestInfo.phone).slice(0, 20) : undefined,
+      openedBy: user?._id,
+      openedByName: user ? staffName(user) : "Guest",
+      charges: chargesFromHotel(hotel),
+    });
+    return { session, created: true };
+  } catch (err) {
+    if (err?.code !== 11000) throw err;
+    session = await DiningSession.findOne(activeFilter);
+    if (!session) throw new AppError("Could not open the room bill. Please try again.", 409);
+    return { session, created: false };
+  }
+};
+
+/** Live totals for a tab (open tabs are never trusted from the cache). */
+export const liveTotals = async (session, dbSession = null) => {
+  const orders = await sessionOrders(session._id, dbSession);
+  return {
+    orders,
+    totals: computeTotals({ orders, charges: session.charges, discount: session.discount, payments: session.payments, refunds: session.refunds }),
+  };
+};
+
+/** Room-service bills a guest account may see: its own stays' bills. */
+export const guestRoomTabFilter = async (userId) => {
+  const bookingIds = await Booking.find({ user: userId }).distinct("_id");
+  return { type: "roomService", $or: [{ guestUser: userId }, { booking: { $in: bookingIds } }] };
+};
+
+/** A room-service bill owned by this guest, or null. */
+export const findGuestRoomTab = async (userId, tabId, dbSession = null) => {
+  if (!mongoose.isValidObjectId(tabId)) return null;
+  const filter = await guestRoomTabFilter(userId);
+  return DiningSession.findOne({ _id: tabId, ...filter }).session(dbSession);
+};
+
+/**
+ * Adds one online/verified payment to a room bill INSIDE the caller's
+ * MongoDB transaction (wallet, card and bank-transfer finalizers). The ledger
+ * row is written by the caller with `transactionId` as its _id. Repeating the
+ * same idempotencyKey is a no-op. Throws 409 when the bill is no longer open
+ * or the amount is more than what is due.
+ */
+export const applyTabPaymentInTransaction = async ({
+  tabId, hotelId, method, amount, reference, idempotencyKey, transactionId, receivedByName, receivedBy, dbSession,
+}) => {
+  if (!DINING_PAYMENT_METHODS.includes(method)) throw new AppError("Unsupported payment method for a room bill", 400);
+  const tab = await DiningSession.findById(tabId).session(dbSession);
+  if (!tab || (hotelId && idOf(tab.hotel) !== idOf(hotelId))) throw new AppError("Room bill not found", 404);
+  const duplicate = tab.payments.find((p) => p.idempotencyKey === idempotencyKey);
+  if (duplicate) return { session: tab, payment: duplicate, duplicate: true };
+  if (tab.status !== "open") throw new AppError(`This room bill is already ${tab.status}`, 409);
+  const { orders, totals: before } = await liveTotals(tab, dbSession);
+  const payAmount = round2(amount);
+  if (!(payAmount > 0)) throw new AppError("Amount must be a positive number", 400);
+  if (payAmount > before.balance) {
+    throw new AppError(`The payment (Rs ${payAmount.toFixed(2)}) is more than the balance due (Rs ${before.balance.toFixed(2)})`, 409);
+  }
+  const payment = {
+    _id: new mongoose.Types.ObjectId(),
+    method,
+    amount: payAmount,
+    reference: reference ? String(reference).slice(0, 100) : undefined,
+    idempotencyKey,
+    transaction: transactionId,
+    receivedBy,
+    receivedByName: receivedByName || "Guest (online)",
+    receivedAt: new Date(),
+  };
+  const totals = computeTotals({
+    orders, charges: tab.charges, discount: tab.discount, payments: [...tab.payments, payment], refunds: tab.refunds,
+  });
+  const saved = await DiningSession.findOneAndUpdate(
+    { _id: tab._id, status: "open" },
+    { $push: { payments: payment }, $set: { totals }, $inc: { rev: 1 } },
+    { new: true, session: dbSession }
+  );
+  if (!saved) throw new AppError("This room bill was just closed", 409);
+  return { session: saved, payment, duplicate: false };
+};
+
+/**
+ * After an online or verified payment lands on a bill (outside its
+ * transaction): push the new totals to staff screens and close the bill if it
+ * is now fully paid with nothing left in the kitchen. Never throws.
+ */
+export const settleTabAfterPayment = async (tabId, hotelId, user = null) => {
+  try {
+    const tab = await DiningSession.findById(tabId).lean();
+    if (!tab) return;
+    broadcastSession(tab);
+    await closeIfSettled({ session: tab, hotel: { _id: hotelId || tab.hotel }, user });
+  } catch {
+    // The payment is already committed; staff can close the bill by hand.
+  }
+};
+
+/**
+ * Money still owed on a stay: room invoice balance plus open room-service
+ * bills. Used to stop a check-out that would let a guest leave without paying.
+ */
+export const stayOutstanding = async (booking, dbSession = null) => {
+  const tabs = await DiningSession.find({ type: "roomService", booking: booking._id, status: "open" }).session(dbSession).lean();
+  let roomService = 0;
+  let kitchenOrders = 0;
+  for (const tab of tabs) {
+    const { totals } = await liveTotals(tab, dbSession);
+    roomService = round2(roomService + Math.max(0, totals.balance));
+    kitchenOrders += totals.openKitchenOrders;
+  }
+  return { roomService, kitchenOrders, tabs: tabs.map((t) => t._id) };
+};
+
 /**
  * Ensures any real, unpaid, non-cancelled orders in `Order` that do not yet
  * have an associated `DiningSession` are attached to an open tab so they
@@ -232,7 +394,12 @@ export const ensureSessionsForOrphanOrders = async (hotelId) => {
     hotel: hotelId,
     status: { $ne: "cancelled" },
     paymentStatus: { $ne: "paid" },
-    $or: [{ session: null }, { session: { $exists: false } }],
+    $and: [
+      { $or: [{ session: null }, { session: { $exists: false } }] },
+      // An older per-order bank transfer awaiting verification is settled on
+      // its own and must not be billed again on a tab.
+      { $nor: [{ paymentStatus: "pending", paymentMethod: "bank" }] },
+    ],
   })
     .sort({ createdAt: 1 })
     .lean();
@@ -253,7 +420,8 @@ export const ensureSessionsForOrphanOrders = async (hotelId) => {
       if (!dineInGroups.has(cleanTable)) dineInGroups.set(cleanTable, []);
       dineInGroups.get(cleanTable).push(order);
     } else if (oType === "roomService" || order.roomNumber) {
-      const cleanRoom = String(order.roomNumber || "101").trim().replace(/^room\s+/i, "") || "101";
+      const cleanRoom = String(order.roomNumber || "").trim().replace(/^room\s+/i, "");
+      if (!cleanRoom) continue; // no room to bill: left for staff to review on the Orders screen
       if (!roomGroups.has(cleanRoom)) roomGroups.set(cleanRoom, []);
       roomGroups.get(cleanRoom).push(order);
     } else {
@@ -311,21 +479,37 @@ export const ensureSessionsForOrphanOrders = async (hotelId) => {
   }
 
   for (const [roomNumber, group] of roomGroups.entries()) {
-    const first = group[0];
-    const namedOrder = group.find((o) => o.customerName) || first;
-    const { session } = await openRoomSession({
-      hotel,
-      roomNumber,
-      source: first.isGuestOrder ? "qr" : "staff",
-      customerName: namedOrder.customerName,
-      customerPhone: namedOrder.customerPhone,
-    });
-    await Order.updateMany(
-      { _id: { $in: group.map((o) => o._id) } },
-      { $set: { session: session._id, roomNumber } }
-    );
-    const earliest = new Date(first.placedAt || first.createdAt || Date.now());
-    await refreshTotals(session, earliest);
+    // Bill orders to the stay now in that room when they were placed during
+    // it, so the guest sees them on their portal and check-out collects them.
+    // Older orders (a previous guest) go to a staff-only room tab instead.
+    const stay = await findStayForRoom({ hotelId: hotel._id, roomNumber });
+    const stayStart = stay ? new Date(stay.checkIn) : null;
+    if (stayStart) stayStart.setHours(0, 0, 0, 0);
+    const inStay = (o) => stay && (String(o.customerId || "") === String(stay.user || "-") || new Date(o.createdAt) >= stayStart);
+    const buckets = [
+      [true, group.filter(inStay)],
+      [false, group.filter((o) => !inStay(o))],
+    ];
+    for (const [toStay, orders] of buckets) {
+      if (orders.length === 0) continue;
+      const first = orders[0];
+      const namedOrder = orders.find((o) => o.customerName) || first;
+      const { session } = toStay
+        ? await openStayTab({ hotel, booking: stay, source: first.isGuestOrder ? "qr" : "staff" })
+        : await openRoomSession({
+          hotel,
+          roomNumber,
+          source: first.isGuestOrder ? "qr" : "staff",
+          customerName: namedOrder.customerName,
+          customerPhone: namedOrder.customerPhone,
+        });
+      await Order.updateMany(
+        { _id: { $in: orders.map((o) => o._id) }, $or: [{ session: null }, { session: { $exists: false } }] },
+        { $set: { session: session._id, roomNumber } }
+      );
+      const earliest = new Date(first.placedAt || first.createdAt || Date.now());
+      await refreshTotals(session, earliest);
+    }
   }
 
   for (const group of takeawayGroups.values()) {
