@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Heart, MapPin, Star, ArrowLeft, Loader } from 'lucide-react';
-import { getWishlist, toggleWishlist as toggleWishlistApi } from '../../../../core/api/services/user.service';
-import { getAllHotels } from '../../../../core/api/services/hotel.service';
-import { allProperties } from '../../../../core/utils/allProperties';
+import { Building2 } from 'lucide-react';
+import { getWishlistHotels, toggleWishlist as toggleWishlistApi } from '../../../../core/api/services/user.service';
+import SmartImage from '../../../../shared/components/SmartImage';
+
+// "Lakeside, Pokhara" — skips the city when the address already ends with it.
+const formatAddress = (location = {}) => {
+  const address = (location.address || '').trim();
+  const city = (location.city || '').trim();
+  if (!address) return city || 'Nepal';
+  if (!city || address.toLowerCase().includes(city.toLowerCase())) return address;
+  return `${address}, ${city}`;
+};
 import { toast } from 'react-toastify';
 import { usePageMeta } from '../lib/pageMeta';
 
@@ -13,6 +22,8 @@ const SavedHotels = () => {
   const [savedHotels, setSavedHotels] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isEmpty, setIsEmpty] = useState(false);
+  // Saved hotels that have since been taken down or suspended.
+  const [unavailableCount, setUnavailableCount] = useState(0);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -28,35 +39,10 @@ const SavedHotels = () => {
           return;
         }
 
-        // Fetch wishlist IDs from server
-        const { wishlist } = await getWishlist();
-
-        if (!wishlist || wishlist.length === 0) {
-          setIsEmpty(true);
-          setSavedHotels([]);
-          setIsLoading(false);
-          return;
-        }
-
-        // Try to fetch from backend API first
-        try {
-          const data = await getAllHotels({ limit: 100 });
-          const backendHotels = data?.hotels || [];
-          const saved = backendHotels.filter(h => wishlist.includes(String(h._id)));
-          if (saved.length > 0) {
-            setSavedHotels(saved);
-            setIsEmpty(false);
-            setIsLoading(false);
-            return;
-          }
-        } catch {
-          console.log('Backend hotels fetch failed, using local data');
-        }
-
-        // Fall back to local allProperties
-        const saved = allProperties.filter(h => wishlist.includes(String(h.id)));
-        setSavedHotels(saved);
-        setIsEmpty(saved.length === 0);
+        const { hotels = [], unavailable = 0 } = await getWishlistHotels();
+        setSavedHotels(hotels);
+        setIsEmpty(hotels.length === 0);
+        setUnavailableCount(unavailable);
       } catch (err) {
         console.error('Error loading saved hotels:', err);
         toast.error('Failed to load saved hotels');
@@ -74,7 +60,7 @@ const SavedHotels = () => {
     try {
       const { message } = await toggleWishlistApi(hotelId);
       setSavedHotels((current) => {
-        const next = current.filter((hotel) => String(hotel.id || hotel._id) !== String(hotelId));
+        const next = current.filter((hotel) => String(hotel._id) !== String(hotelId));
         setIsEmpty(next.length === 0);
         return next;
       });
@@ -124,6 +110,12 @@ const SavedHotels = () => {
             </div>
           </div>
 
+          {unavailableCount > 0 && (
+            <p role="status" className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              {unavailableCount === 1 ? 'One hotel you saved is' : `${unavailableCount} hotels you saved are`} no longer taking bookings, so {unavailableCount === 1 ? "it isn't" : "they aren't"} shown.
+            </p>
+          )}
+
           {/* Empty State */}
           {isEmpty ? (
             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 py-24 px-8 text-center">
@@ -154,21 +146,22 @@ const SavedHotels = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                 {savedHotels.map((hotel) => (
                   <div
-                    key={hotel.id || hotel._id}
-                    onClick={() => navigate(`/hotels/${hotel.id || hotel._id}`)}
+                    key={hotel._id}
+                    onClick={() => navigate(`/hotels/${hotel._id}`)}
                     className="group bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-200 hover:shadow-xl transition-all duration-300 cursor-pointer"
                   >
                     {/* Image Container */}
                     <div className="relative h-56 overflow-hidden bg-gray-200">
-                      <img
-                        src={hotel.images?.[0] || hotel.image || hotel.thumbnail}
+                      <SmartImage
+                        src={hotel.images?.[0]}
                         alt={hotel.name}
+                        icon={Building2}
                         className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                       />
 
                       {/* Wishlist Button */}
                       <button
-                        onClick={(e) => toggleWishlist(hotel.id || hotel._id, e)}
+                        onClick={(e) => toggleWishlist(hotel._id, e)}
                         className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white shadow-lg flex items-center justify-center hover:scale-110 transition-transform duration-200"
                         aria-label="Remove from wishlist"
                       >
@@ -176,10 +169,10 @@ const SavedHotels = () => {
                       </button>
 
                       {/* Category Badge */}
-                      {(hotel.category || hotel.type) && (
+                      {hotel.category && (
                         <div className="absolute top-4 left-4">
                           <span className="px-3 py-1 bg-teal-500 text-white text-xs font-bold rounded-full">
-                            {hotel.category || hotel.type}
+                            {hotel.category}
                           </span>
                         </div>
                       )}
@@ -194,7 +187,7 @@ const SavedHotels = () => {
                             <Star
                               key={i}
                               className={`w-4 h-4 ${
-                                i < Math.floor(hotel.rating || hotel.starRating || 0)
+                                i < Math.round(Number(hotel.rating) || 0)
                                   ? 'text-amber-400 fill-amber-400'
                                   : 'text-gray-300'
                               }`}
@@ -202,7 +195,7 @@ const SavedHotels = () => {
                           ))}
                         </div>
                         <span className="text-sm font-semibold text-gray-900">
-                          {hotel.rating || hotel.starRating || 'N/A'}
+                          {Number(hotel.rating) > 0 ? Number(hotel.rating).toFixed(1) : 'New'}
                         </span>
                       </div>
 
@@ -215,14 +208,14 @@ const SavedHotels = () => {
                       <div className="flex items-start gap-2 mb-4">
                         <MapPin className="w-4 h-4 text-teal-600 flex-shrink-0 mt-0.5" />
                         <span className="text-sm text-gray-600">
-                          {hotel.location?.address || hotel.location || hotel.address || hotel.city || '-'}
+                          {formatAddress(hotel.location)}
                         </span>
                       </div>
 
                       {/* Review Count */}
-                      {(hotel.reviews || hotel.reviewCount) && (
+                      {hotel.reviewCount > 0 && (
                         <p className="text-xs text-gray-500 mb-4">
-                          {hotel.reviews || hotel.reviewCount} reviews
+                          {hotel.reviewCount} review{hotel.reviewCount === 1 ? '' : 's'}
                         </p>
                       )}
 
@@ -230,7 +223,7 @@ const SavedHotels = () => {
                       <div className="pt-4 border-t border-gray-200">
                         <div className="flex items-baseline justify-between">
                           <span className="text-2xl font-bold text-teal-600">
-                            NPR {(hotel.priceRange?.min || hotel.price || hotel.pricePerNight || 0).toLocaleString()}
+                            {hotel.priceRange?.min > 0 ? `NPR ${hotel.priceRange.min.toLocaleString()}` : 'See rooms'}
                           </span>
                           <span className="text-sm text-gray-600">/night</span>
                         </div>
@@ -240,7 +233,7 @@ const SavedHotels = () => {
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          navigate(`/hotels/${hotel.id || hotel._id}`);
+                          navigate(`/hotels/${hotel._id}`);
                         }}
                         className="w-full mt-4 py-3 bg-teal-50 text-teal-600 font-semibold rounded-xl hover:bg-teal-100 transition-colors"
                       >

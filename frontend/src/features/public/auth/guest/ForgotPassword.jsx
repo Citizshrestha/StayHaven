@@ -2,8 +2,11 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { sendResetPasswordOtp } from '../../../../core/api/services/auth.service';
 import { toast } from 'react-toastify';
+import { useBannerImageCss } from '../../../../core/hooks/usePageBanner';
 
 const ForgotPassword = () => {
+  // Banner from Content → Hero banners ("Sign-in pages"), else the brand gradient.
+  const authBg = useBannerImageCss('auth');
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -45,7 +48,7 @@ const ForgotPassword = () => {
       <div
         className="absolute inset-0 w-full h-full bg-cover bg-center bg-no-repeat"
         style={{
-          backgroundImage: "url('https://images.unsplash.com/photo-1531971589569-0d9370cbe1e5?ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&q=80&w=1181')",
+          backgroundImage: authBg,
         }}
       />
 

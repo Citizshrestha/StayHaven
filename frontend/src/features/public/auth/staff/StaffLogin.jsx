@@ -4,8 +4,11 @@ import { staffLogin } from "../../../../core/api/services/staff.service";
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import { toast } from "react-toastify";
 import { usePageMeta } from "../../hotels/lib/pageMeta";
+import { useBannerImageCss } from '../../../../core/hooks/usePageBanner';
 
 const StaffLogin = () => {
+  // Banner from Content → Hero banners ("Sign-in pages"), else the brand gradient.
+  const authBg = useBannerImageCss('auth');
   const navigate = useNavigate();
   const { login } = useStaffAuth();
   usePageMeta({ title: "Staff sign in", description: "StayHaven staff portal sign in for hotel teams." });
@@ -98,7 +101,7 @@ const StaffLogin = () => {
         <div
           className="absolute inset-0 -z-10"
           style={{
-            backgroundImage: "url('https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=2070&auto=format&fit=crop')",
+            backgroundImage: authBg,
             backgroundSize: "cover",
             backgroundPosition: "center",
             backgroundRepeat: "no-repeat",
@@ -261,7 +264,7 @@ const StaffLogin = () => {
         <div
           className="lg:hidden absolute inset-0 -z-20"
           style={{
-            backgroundImage: "url('https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=2070&auto=format&fit=crop')",
+            backgroundImage: authBg,
             backgroundSize: "cover",
             backgroundPosition: "center",
           }}

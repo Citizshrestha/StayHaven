@@ -6,53 +6,11 @@ import { useNavigate } from "react-router-dom";
 import { useContent } from "../../../../core/hooks/useContent";
 import { getDestinations as getDestinationsApi } from "../../../../core/api/services/content.service";
 import { usePageMeta } from '../../hotels/lib/pageMeta';
+import { usePageBanner } from "../../../../core/hooks/usePageBanner";
+import SmartImage from "../../../../shared/components/SmartImage";
 import "./Destination.css";
 
 gsap.registerPlugin(ScrollTrigger);
-
-const FALLBACK_DESTINATION_IMAGE = "https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=900&q=80";
-
-const FALLBACK_DESTINATIONS = [
-  {
-    id: "pokhara",
-    name: "Pokhara",
-    description: "Lakeside stays, mountain views, paragliding, and relaxed cafés by Phewa Lake.",
-    images: [FALLBACK_DESTINATION_IMAGE],
-    popular: true,
-    category: "nature",
-    activities: ["Boating on Phewa Lake", "Paragliding", "Mountain viewpoints"],
-    bestTime: "September to November",
-    weather: "Mild and scenic",
-    hotelsCount: 24,
-    location: "Gandaki Province",
-  },
-  {
-    id: "kathmandu",
-    name: "Kathmandu",
-    description: "Historic temples, heritage squares, local food, and convenient city stays.",
-    images: ["https://images.unsplash.com/photo-1605640840605-14ac1855827b?auto=format&fit=crop&w=900&q=80"],
-    popular: true,
-    category: "cultural",
-    activities: ["Heritage walks", "Temple visits", "Local dining"],
-    bestTime: "October to April",
-    weather: "Cool and dry",
-    hotelsCount: 36,
-    location: "Bagmati Province",
-  },
-  {
-    id: "chitwan",
-    name: "Chitwan",
-    description: "Jungle safaris, wildlife lodges, Tharu culture, and peaceful riverside resorts.",
-    images: ["https://images.unsplash.com/photo-1535338454770-8be927b5a00b?auto=format&fit=crop&w=900&q=80"],
-    popular: false,
-    category: "adventure",
-    activities: ["Jungle safari", "Bird watching", "Canoe rides"],
-    bestTime: "October to March",
-    weather: "Warm and tropical",
-    hotelsCount: 18,
-    location: "Bagmati Province",
-  },
-];
 
 const Destination = () => {
   usePageMeta({ title: "Destinations", description: "Explore popular destinations across Nepal and find the right hotel for your trip." });
@@ -68,12 +26,14 @@ const Destination = () => {
   const gridRef = useRef(null);
 
   const { data: dynamicDestinations, loading } = useContent('destinations', getDestinationsApi);
+  const { banner } = usePageBanner('destinations');
 
-  const mergedDestinations = (dynamicDestinations?.length ? dynamicDestinations.map(d => ({
+  // Hotel counts come from the server, counted live from approved hotels in that city.
+  const mergedDestinations = (dynamicDestinations || []).map(d => ({
     id: d._id,
     name: d.name,
     description: d.description || '',
-    images: d.images?.length > 0 ? d.images : [FALLBACK_DESTINATION_IMAGE],
+    images: (d.images || []).filter(Boolean),
     popular: d.isPopular || false,
     category: d.type || 'cultural',
     activities: d.activities || [],
@@ -81,7 +41,7 @@ const Destination = () => {
     weather: d.weather || '',
     hotelsCount: d.hotelsCount || 0,
     location: d.province || '',
-  })) : FALLBACK_DESTINATIONS);
+  }));
 
   const handleCardClick = (destination) => {
     setSelectedDestination(destination);
@@ -196,14 +156,16 @@ const Destination = () => {
         ref={heroRef}
         className="relative min-h-[60vh] w-full overflow-hidden z-10"
       >
-        {/* Background Image */}
-        <div className="absolute inset-0 w-full h-full">
-          <img
-            src="https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=1400&q=80"
-            alt="Nepal landscape"
-            className="w-full h-full object-cover"
-            style={{ objectPosition: 'center 50%' }}
-          />
+        {/* Background: the page banner set in Content → Hero banners, else the brand colour */}
+        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-teal-800 via-teal-700 to-slate-900">
+          {banner?.backgroundImage && (
+            <img
+              src={banner.backgroundImage}
+              alt=""
+              className="w-full h-full object-cover"
+              style={{ objectPosition: 'center 50%' }}
+            />
+          )}
           {/* Gradient Overlay */}
           <div
             className="absolute inset-0"
@@ -218,11 +180,10 @@ const Destination = () => {
         <div className="relative z-10 container mx-auto px-4 sm:px-6 lg:px-8 xl:px-[6vw] min-h-[60vh] flex flex-col justify-center pt-[72px] pb-20">
           <div ref={headerRef} className="text-center max-w-3xl mx-auto">
             <h1 className="text-white font-extrabold text-[clamp(36px,4.5vw,64px)] leading-[1.1] mb-6">
-              Discover Nepal
+              {banner?.title || 'Discover Nepal'}
             </h1>
             <p className="text-white/90 text-lg md:text-xl leading-relaxed">
-              Discover cultural heritage, adventure, nature, and spiritual sites
-              across Nepal&apos;s most loved destinations.
+              {banner?.subtitle || "Cultural heritage, adventure, nature and spiritual sites across Nepal's most loved destinations."}
             </p>
           </div>
         </div>
@@ -278,9 +239,17 @@ const Destination = () => {
                 <h3 className="text-2xl font-bold text-gray-900 mb-3">No destinations found</h3>
                 <p className="text-gray-600 mb-6 max-w-md mx-auto">
                   {selectedFilter === 'all'
-                    ? 'Destinations will appear here once they are published by the admin.'
+                    ? 'Destination guides are on their way. In the meantime, you can browse every hotel on StayHaven.'
                     : `No ${selectedFilter} destinations are available yet. Try selecting a different category.`}
                 </p>
+                {selectedFilter === 'all' && (
+                  <button
+                    onClick={() => navigate('/hotels')}
+                    className="inline-flex items-center gap-2 px-6 py-3 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl transition-all"
+                  >
+                    Browse hotels
+                  </button>
+                )}
                 {selectedFilter !== 'all' && (
                   <button
                     onClick={() => setSelectedFilter('all')}
@@ -306,17 +275,12 @@ const Destination = () => {
 
                 {/* Image */}
                 <div className="relative w-full h-full">
-                  {dest.image ? (
-                    <img
-                      src={dest.image}
-                      alt={dest.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-teal-100 to-teal-200 flex items-center justify-center">
-                      <MapPin className="w-16 h-16 text-teal-600 opacity-50" />
-                    </div>
-                  )}
+                  <SmartImage
+                    src={dest.image}
+                    alt={dest.name}
+                    icon={MapPin}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent" />
 
                   {/* Hover Overlay */}
@@ -357,16 +321,14 @@ const Destination = () => {
             <div className="grid md:grid-cols-2 gap-0">
               {/* Left Side: Image Gallery */}
               <div className="relative h-[400px] md:h-auto bg-gray-100">
-                <img
+                <SmartImage
                   src={selectedDestination.images[currentImageIndex]}
                   alt={`${selectedDestination.name} - Image ${currentImageIndex + 1}`}
+                  icon={MapPin}
                   className="w-full h-full object-cover"
-                  onError={(e) => {
-                    e.target.src = "https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=800&q=80";
-                    e.target.onerror = null;
-                  }}
                 />
-                
+
+                {selectedDestination.images.length > 1 && (<>
                 {/* Navigation Arrows */}
                 <button
                   className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center z-20 transition-all"
@@ -410,6 +372,7 @@ const Destination = () => {
                     />
                   ))}
                 </div>
+                </>)}
                 
                 {selectedDestination.popular && (
                   <div className="absolute top-4 right-4 bg-orange-500 text-white px-4 py-1.5 rounded-full text-xs font-semibold z-20 flex items-center gap-1 shadow-lg">
@@ -474,7 +437,7 @@ const Destination = () => {
                     </div>
                     <div>
                       <h4 className="text-xs font-semibold text-gray-500 mb-1">Hotels</h4>
-                      <p className="text-sm font-semibold text-gray-900">{selectedDestination.hotelsCount} available</p>
+                      <p className="text-sm font-semibold text-gray-900">{selectedDestination.hotelsCount > 0 ? `${selectedDestination.hotelsCount} on StayHaven` : 'None listed yet'}</p>
                     </div>
                   </div>
                 </div>

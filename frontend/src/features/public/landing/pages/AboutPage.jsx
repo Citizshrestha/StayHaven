@@ -1,52 +1,54 @@
 import React from "react";
 import { useContent } from "../../../../core/hooks/useContent";
 import { getAboutContent } from "../../../../core/api/services/content.service";
-import LeadershipTestimonials from "../../../../shared/components/LeadershipTestimonials";
 import { usePageMeta } from '../../hotels/lib/pageMeta';
+import { usePageBanner, bannerBackground } from "../../../../core/hooks/usePageBanner";
+import { usePublicStats, formatCount } from "../../../../core/hooks/usePublicStats";
+import InitialsAvatar from "../../../../shared/components/InitialsAvatar";
 import "./AboutPage.css";
+
+// The people behind StayHaven, from Content → About → Team members.
+const TeamSection = ({ members }) => {
+  const team = (members || []).filter((m) => m?.name);
+  if (!team.length) return null;
+  return (
+    <section className="bg-white py-16 md:py-24">
+      <div className="container mx-auto px-4 sm:px-6 lg:px-8 xl:px-[6vw]">
+        <h2 className="mb-3 text-center text-[clamp(28px,3.2vw,40px)] font-bold text-gray-900">The team</h2>
+        <p className="mx-auto mb-12 max-w-2xl text-center text-gray-600">The people building StayHaven and working with our partner hotels.</p>
+        <ul className="mx-auto grid max-w-5xl grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {team.map((m) => (
+            <li key={`${m.name}-${m.role}`} className="flex flex-col items-center rounded-3xl border border-gray-100 bg-gray-50/60 p-6 text-center">
+              <InitialsAvatar name={m.name} src={m.image} size={96} className="mb-4 ring-4 ring-white shadow" />
+              <h3 className="text-lg font-bold text-gray-900">{m.name}</h3>
+              {m.role && <p className="mb-3 text-sm font-semibold text-teal-700">{m.role}</p>}
+              {m.bio && <p className="text-sm leading-relaxed text-gray-600">{m.bio}</p>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+};
 
 const AboutPage = () => {
   usePageMeta({ title: "About us", description: "Learn about StayHaven, the hotel booking and hotel operations platform built for Nepal." });
   const { data: aboutDataArray } = useContent('about', getAboutContent);
   const about = aboutDataArray?.[0] || null;
+  const { banner } = usePageBanner('about');
+  const { stats } = usePublicStats();
 
-  const statsList = about?.stats?.length > 0
-    ? about.stats
-    : [
-        { label: "Luxury Properties", value: "500+" },
-        { label: "Countries", value: "40+" },
-        { label: "Happy Members", value: "50,000+" }
-      ];
+  // Live figures only; zero or unknown figures are left out.
+  const statsList = [
+    stats?.hotels > 0 && { label: stats.hotels === 1 ? "Partner hotel" : "Partner hotels", value: formatCount(stats.hotels) },
+    stats?.cityCount > 0 && { label: stats.cityCount === 1 ? "City" : "Cities", value: formatCount(stats.cityCount) },
+    stats?.guests > 0 && { label: stats.guests === 1 ? "Guest hosted" : "Guests hosted", value: formatCount(stats.guests) },
+    stats?.reviews?.count > 0 && stats.reviews.average != null && { label: "Average guest rating", value: `${stats.reviews.average.toFixed(1)}/5` },
+  ].filter(Boolean);
 
   const missionText = about?.mission || "To showcase Nepal's finest hospitality by connecting travelers with exceptional hotels and resorts, while providing seamless booking experiences and personalized service that honors Nepali warmth and tradition.";
 
-  const milestones = [
-    {
-      year: "2020",
-      title: "StayHaven Founded",
-      description: "Started with 20 premium hotels in Kathmandu Valley"
-    },
-    {
-      year: "2021",
-      title: "Expansion to Pokhara",
-      description: "Extended services to lakeside resorts and mountain lodges"
-    },
-    {
-      year: "2022",
-      title: "100+ Partner Hotels",
-      description: "Reached milestone of 100 verified partner properties"
-    },
-    {
-      year: "2023",
-      title: "Nationwide Coverage",
-      description: "Expanded to Chitwan, Lumbini, and major tourist destinations"
-    },
-    {
-      year: "2024",
-      title: "500+ Properties",
-      description: "Now serving travelers across 40+ destinations in Nepal"
-    }
-  ];
+  const milestones = (about?.milestones || []).filter((m) => m?.title);
 
   const values = [
     {
@@ -60,7 +62,7 @@ const AboutPage = () => {
       description: "Honest pricing, genuine reviews, and reliable service form the foundation of our relationships with guests."
     },
     {
-      icon: "�️",
+      icon: "🏔️",
       title: "Celebrating Nepal",
       description: "We showcase the best of Nepali hospitality while honoring local culture, traditions, and sustainable tourism."
     },
@@ -75,11 +77,11 @@ const AboutPage = () => {
     <>
       <div className="about-page">
         {/* Hero Section */}
-        <section className="about-hero-section">
+        <section className="about-hero-section" style={bannerBackground(banner, 'linear-gradient(rgba(0, 120, 110, 0.65), rgba(15, 23, 42, 0.75))')}>
           <div className="hero-overlay"></div>
           <div className="hero-content">
-            <h1>Redefining Hospitality in Nepal</h1>
-            <p>Where tradition meets modern luxury, creating unforgettable experiences across the Himalayas</p>
+            <h1>{banner?.title || 'About StayHaven'}</h1>
+            <p>{banner?.subtitle || 'Hotel booking and hotel operations, built for Nepal.'}</p>
             <div className="hero-features">
               <div className="hero-feature">
                 <span className="feature-icon">🏔️</span>
@@ -106,14 +108,14 @@ const AboutPage = () => {
                 <p className="mission-statement">
                   {missionText}
                 </p>
-                <div className="mission-stats">
+                {statsList.length > 0 && <div className="mission-stats">
                   {statsList.map((stat, sIdx) => (
                     <div key={sIdx} className="mission-stat">
                       <h3>{stat.value}</h3>
                       <p>{stat.label}</p>
                     </div>
                   ))}
-                </div>
+                </div>}
               </div>
               <div className="mission-image">
                 <div className="image-placeholder">🏨</div>
@@ -123,10 +125,10 @@ const AboutPage = () => {
         </section>
 
         {/* Story Section */}
-        <section className="story-section">
+        {(about?.companyStory || milestones.length > 0) && <section className="story-section">
           <div className="container">
             <h2>Our Journey</h2>
-            <p className="section-subtitle">Building Nepal's premier hotel booking platform, one partnership at a time</p>
+            <p className="section-subtitle">How StayHaven grew, one partner hotel at a time</p>
 
             {about?.companyStory && (
               <p className="story-paragraph text-center max-w-3xl mx-auto mb-12 text-gray-600 leading-relaxed text-lg">
@@ -134,7 +136,7 @@ const AboutPage = () => {
               </p>
             )}
 
-            <div className="timeline">
+            {milestones.length > 0 && <div className="timeline">
               {milestones.map((milestone, index) => (
                 <div key={index} className={`timeline-item ${index % 2 === 0 ? 'left' : 'right'}`}>
                   <div className="timeline-content">
@@ -144,9 +146,9 @@ const AboutPage = () => {
                   </div>
                 </div>
               ))}
-            </div>
+            </div>}
           </div>
-        </section>
+        </section>}
 
         {/* Values Section */}
         <section className="values-section">
@@ -167,7 +169,7 @@ const AboutPage = () => {
         </section>
 
         {/* Team Section */}
-        <LeadershipTestimonials />
+        <TeamSection members={about?.teamMembers} />
 
         {/* Commitment Section */}
         <section className="commitment-section">

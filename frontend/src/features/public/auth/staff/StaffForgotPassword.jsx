@@ -2,8 +2,11 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { forgotPassword } from "../../../../core/api/services/staffAccount.service";
 import { toast } from "react-toastify";
+import { useBannerImageCss } from '../../../../core/hooks/usePageBanner';
 
 const StaffForgotPassword = () => {
+  // Banner from Content → Hero banners ("Sign-in pages"), else the brand gradient.
+  const authBg = useBannerImageCss('auth');
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
@@ -55,7 +58,7 @@ const StaffForgotPassword = () => {
         <div
           className="absolute inset-0 -z-10"
           style={{
-            backgroundImage: "url('https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=2070&auto=format&fit=crop')",
+            backgroundImage: authBg,
             backgroundSize: "cover",
             backgroundPosition: "center",
             backgroundRepeat: "no-repeat",
@@ -217,7 +220,7 @@ const StaffForgotPassword = () => {
         <div
           className="lg:hidden absolute inset-0 -z-20"
           style={{
-            backgroundImage: "url('https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=2070&auto=format&fit=crop')",
+            backgroundImage: authBg,
             backgroundSize: "cover",
             backgroundPosition: "center",
           }}

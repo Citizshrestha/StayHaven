@@ -9,7 +9,9 @@ import styles from './AuthPage.module.css';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 
 import { normalizeRole } from '../../../../core/utils/roles';
+import { useBannerImageCss } from '../../../../core/hooks/usePageBanner';
 const AuthPage = () => {
+  const authBg = useBannerImageCss('auth');
   const navigate = useNavigate();
   const location = useLocation();
   const paymentAttempt = new URLSearchParams(location.search).get('paymentAttempt');
@@ -457,7 +459,7 @@ const AuthPage = () => {
   return (
     <div className={styles.authContainer}>
       {/* Left Panel - Hotel Image */}
-      <div className={styles.leftPanel}>
+      <div className={styles.leftPanel} style={{ backgroundImage: authBg }}>
         <div className={styles.leftPanelContent}>
           {/* Logo */}
           <div className={styles.logo}>

@@ -8,7 +8,9 @@ const normalizePayload = (response) => {
   return [payload];
 };
 
-const typeMatches = (eventType, contentType) => {
+const typeMatches = (eventType, rawContentType) => {
+  // "hero-banners:about" is the hero-banners feed for one page.
+  const contentType = typeof rawContentType === 'string' ? rawContentType.split(':')[0] : rawContentType;
   if (!eventType || !contentType) return true;
   if (eventType === contentType) return true;
 
@@ -79,11 +81,13 @@ export const useContent = (contentType, fetchFn, options = {}) => {
       if (typeMatches(payload?.type, contentType)) refetch();
     };
 
+    const stopPolling = () => window.clearInterval(pollTimer);
+
     refetch();
     socket.on('content:updated', handleUpdate);
     socket.on('connect_error', schedulePolling);
     socket.on('disconnect', schedulePolling);
-    socket.on('connect', () => window.clearInterval(pollTimer));
+    socket.on('connect', stopPolling);
     schedulePolling();
 
     return () => {
@@ -92,7 +96,8 @@ export const useContent = (contentType, fetchFn, options = {}) => {
       socket.off('content:updated', handleUpdate);
       socket.off('connect_error', schedulePolling);
       socket.off('disconnect', schedulePolling);
-      socket.off('connect');
+      // Only this hook's listener: other components share the socket.
+      socket.off('connect', stopPolling);
     };
   }, [contentType, enabled, pollInterval, refetch]);
 

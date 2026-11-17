@@ -5,12 +5,11 @@ import { Tag, Calendar, Clock, AlertCircle, Inbox } from "lucide-react";
 import { useContent } from "../../../../core/hooks/useContent";
 import { getOffers } from "../../../../core/api/services/content.service";
 import { usePageMeta } from '../../hotels/lib/pageMeta';
+import { usePageBanner } from "../../../../core/hooks/usePageBanner";
+import SmartImage from "../../../../shared/components/SmartImage";
 import "./OffersPage.css";
 
 gsap.registerPlugin(ScrollTrigger);
-
-const FALLBACK_IMAGE =
-  "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80";
 
 const isExpired = (validUntil) =>
   validUntil && new Date(validUntil) < new Date();
@@ -88,12 +87,13 @@ const OffersPage = () => {
   const gridRef = useRef(null);
 
   const { data: rawOffers, loading, error } = useContent("offers", getOffers);
+  const { banner } = usePageBanner("offers");
 
   const offers = (rawOffers || []).map((o) => ({
     id: o._id,
     title: o.title || "Untitled Offer",
     description: o.description || "",
-    image: o.image || FALLBACK_IMAGE,
+    image: o.image || "",
     discount: formatDiscount(o),
     code: o.code || null,
     applicableTo: o.applicableTo || "all",
@@ -159,13 +159,15 @@ const OffersPage = () => {
         ref={heroRef}
         className="relative min-h-[60vh] w-full overflow-hidden z-10"
       >
-        <div className="absolute inset-0 w-full h-full">
-          <img
-            src="https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1400&q=80"
-            alt="Luxury hotel"
-            className="w-full h-full object-cover"
-            style={{ objectPosition: "center 50%" }}
-          />
+        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-teal-800 via-teal-700 to-slate-900">
+          {banner?.backgroundImage && (
+            <img
+              src={banner.backgroundImage}
+              alt=""
+              className="w-full h-full object-cover"
+              style={{ objectPosition: "center 50%" }}
+            />
+          )}
           <div
             className="absolute inset-0"
             style={{
@@ -177,11 +179,10 @@ const OffersPage = () => {
         <div className="relative z-10 container mx-auto px-4 sm:px-6 lg:px-8 xl:px-[6vw] min-h-[60vh] flex flex-col justify-center pt-[72px] pb-20">
           <div ref={headerRef} className="text-center max-w-3xl mx-auto">
             <h1 className="text-white font-extrabold text-[clamp(36px,4.5vw,64px)] leading-[1.1] mb-6">
-              Exclusive Offers & Deals
+              {banner?.title || "Offers & Deals"}
             </h1>
             <p className="text-white/90 text-lg md:text-xl leading-relaxed">
-              Discover the best hotel deals, discounts, and special packages to
-              make your next stay unforgettable.
+              {banner?.subtitle || "Current discounts and packages from hotels on StayHaven."}
             </p>
           </div>
         </div>
@@ -277,13 +278,11 @@ const OffersPage = () => {
                   )}
 
                   <div className="relative h-[240px] overflow-hidden">
-                    <img
+                    <SmartImage
                       src={offer.image}
                       alt={offer.title}
+                      icon={Tag}
                       className="w-full h-full object-cover hover:scale-105 transition-transform duration-700"
-                      onError={(e) => {
-                        e.currentTarget.src = FALLBACK_IMAGE;
-                      }}
                     />
                     <div className="absolute top-4 left-4 bg-teal-600 text-white px-4 py-2 rounded-xl font-bold text-sm shadow-lg">
                       {offer.discount}

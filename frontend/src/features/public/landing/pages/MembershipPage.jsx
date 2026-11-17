@@ -5,6 +5,7 @@ import { Check, X, Crown, Sparkles, AlertCircle, Inbox } from "lucide-react";
 import { useContent } from "../../../../core/hooks/useContent";
 import { getMemberships } from "../../../../core/api/services/content.service";
 import { usePageMeta } from '../../hotels/lib/pageMeta';
+import { usePageBanner } from "../../../../core/hooks/usePageBanner";
 import "./MembershipPage.css";
 
 gsap.registerPlugin(ScrollTrigger);
@@ -45,6 +46,7 @@ const MembershipPage = () => {
     loading,
     error,
   } = useContent("memberships", getMemberships);
+  const { banner } = usePageBanner("memberships");
 
   const memberships = [...(rawMemberships || [])]
     .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
@@ -140,14 +142,19 @@ const MembershipPage = () => {
         className="relative min-h-[50vh] w-full overflow-hidden z-10"
       >
         <div className="absolute inset-0 bg-gradient-to-r from-teal-500 to-teal-700" />
+        {banner?.backgroundImage && (
+          <>
+            <img src={banner.backgroundImage} alt="" className="absolute inset-0 h-full w-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-b from-slate-900/50 to-slate-900/70" />
+          </>
+        )}
         <div className="relative z-10 container mx-auto px-4 sm:px-6 lg:px-8 xl:px-[6vw] min-h-[50vh] flex flex-col justify-center pt-[72px] pb-20">
           <div ref={headerRef} className="text-center max-w-3xl mx-auto">
             <h1 className="text-white font-extrabold text-[clamp(36px,4.5vw,64px)] leading-[1.1] mb-6">
-              Membership Plans
+              {banner?.title || "Membership Plans"}
             </h1>
             <p className="text-white/90 text-lg md:text-xl leading-relaxed">
-              Join our membership program and enjoy exclusive benefits, special
-              discounts, and premium services at all our partner hotels.
+              {banner?.subtitle || "Member rates and perks at partner hotels."}
             </p>
           </div>
         </div>

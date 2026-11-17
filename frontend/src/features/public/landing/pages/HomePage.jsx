@@ -10,9 +10,12 @@ import {
   Building, Shield, Clock, BadgeCheck, ArrowRight,
   Star, Quote, BadgeDollarSign, CalendarX2,
   HeadphonesIcon, TrendingDown, Leaf, ConciergeBell,
-  BarChart3, MessageSquare, BadgePercent
+  BarChart3, MessageSquare, BadgePercent, Lock, CreditCard, Building2
 } from 'lucide-react';
 import { useContent } from '../../../../core/hooks/useContent';
+import { usePublicStats, formatCount } from '../../../../core/hooks/usePublicStats';
+import SmartImage from '../../../../shared/components/SmartImage';
+import InitialsAvatar from '../../../../shared/components/InitialsAvatar';
 import { usePageMeta } from '../../hotels/lib/pageMeta';
 import {
   getHeroBanners,
@@ -50,9 +53,6 @@ const cardReveal = {
 };
 
 const viewportReveal = { once: true, amount: 0.12, margin: '0px 0px -40px 0px' };
-
-const HERO_BG_URL =
-  'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1920&q=80';
 
 const heroFieldShell =
   'hero-field-shell flex h-12 w-full min-w-0 items-center gap-2 rounded-lg border border-[rgba(0,0,0,0.08)] bg-white px-3 pr-2 sm:h-9 sm:gap-1.5 sm:rounded-md sm:px-2 sm:pr-1 lg:h-8';
@@ -169,6 +169,7 @@ const Home = () => {
   const { data: banners, loading: heroLoading } = useContent('hero-banners', getHeroBanners);
   const { data: siteSettings } = useContent('site-settings', getSiteSettings);
   const { data: testimonials, loading: testimonialsLoading } = useContent('testimonials', () => getTestimonials(2));
+  const { stats } = usePublicStats();
   const hero = banners?.[0] || null;
   const settings = siteSettings?.[0] || null;
   const heroReady = !heroLoading;
@@ -399,7 +400,7 @@ const Home = () => {
           <div ref={headlineRef} className="flex w-full flex-col items-center antialiased">
             <div className="sh-eyebrow">
               <span className="sh-eyebrow-dot" aria-hidden />
-              <span>{hero?.eyebrowText || "NEPAL'S #1 HOTEL BOOKING PLATFORM"}</span>
+              <span>{hero?.eyebrowText || 'Hotels across Nepal'}</span>
             </div>
             <div className="mb-[14px] flex flex-col items-center gap-0 sm:mb-[18px]">
               <Motion.h1
@@ -445,36 +446,14 @@ const Home = () => {
             ref={badgesRef}
             className="mb-0 mt-1 flex w-full max-w-[860px] flex-wrap items-center justify-center gap-2 sm:mt-0 sm:gap-2.5"
           >
-            {settings?.trustBadges?.length > 0 ? (
-              settings.trustBadges.sort((a, b) => (a.order || 0) - (b.order || 0)).map((badge, i) => (
-                <div key={i} className="sh-trust-badge inline-flex items-center gap-2">
-                  <span aria-hidden>{badge.icon}</span>
-                  <span>{badge.text}</span>
-                </div>
-              ))
-            ) : (
-              <>
-                <div className="sh-trust-badge inline-flex items-center gap-2">
-                  <span aria-hidden>🏨</span>
-                  <span>{settings?.totalTravelers || '50,000+'} Happy Travelers</span>
-                </div>
-                <div className="sh-trust-badge inline-flex items-center gap-2">
-                  <span aria-hidden>⭐</span>
-                  <span>{settings?.avgRating || '4.8'}/5.0 Verified Reviews</span>
-                </div>
-                <div className="sh-trust-badge inline-flex items-center gap-2">
-                  <span className="sh-trust-dot" aria-hidden />
-                  <span>{settings?.liveViewers || 23} viewing now · Secure booking</span>
-                </div>
-              </>
-            )}
+            <HeroBadges settings={settings} stats={stats} />
           </div>
         </div>
       </section>
       )}
 
       {/* Trust Strip */}
-      <TrustStrip />
+      <TrustStrip stats={stats} />
 
       {/* Destinations */}
       <Destinations />
@@ -492,10 +471,10 @@ const Home = () => {
       <WhyChoose />
 
       {/* Testimonials */}
-      <Testimonials testimonials={testimonials} loading={testimonialsLoading} />
+      <Testimonials testimonials={testimonials} loading={testimonialsLoading} stats={stats} />
 
       {/* Inspiration */}
-      <Inspiration />
+      <Inspiration categories={stats?.categories} />
 
       {/* Final CTA */}
       <FinalCTA navigate={navigate} />
@@ -506,13 +485,53 @@ const Home = () => {
   );
 };
 
+// Badge icons a superadmin can pick by name (Content → Site settings).
+// Anything else is shown as typed, so emoji work too.
+const BADGE_ICONS = {
+  shield: Shield, clock: Clock, star: Star, check: BadgeCheck, card: CreditCard,
+  lock: Lock, support: HeadphonesIcon, map: MapPin,
+};
+
+const plural = (n, one, many) => `${formatCount(n)} ${n === 1 ? one : many}`;
+
+// Hero badges: the superadmin's trust badges if set, otherwise live figures.
+// Nothing is shown rather than a made-up number.
+const HeroBadges = ({ settings, stats }) => {
+  const configured = [...(settings?.trustBadges || [])]
+    .filter((b) => b?.text)
+    .sort((a, b) => (a.order || 0) - (b.order || 0))
+    .map((b, i) => ({ key: `b${i}`, icon: b.icon, text: b.text }));
+
+  const live = [];
+  if (stats?.hotels > 0) {
+    live.push({ key: 'hotels', icon: 'shield', text: `${plural(stats.hotels, 'verified hotel', 'verified hotels')} in ${plural(stats.cityCount, 'city', 'cities')}` });
+  }
+  if (stats?.reviews?.count > 0 && stats.reviews.average != null) {
+    live.push({ key: 'rating', icon: 'star', text: `${stats.reviews.average.toFixed(1)}/5 from ${plural(stats.reviews.count, 'guest review', 'guest reviews')}` });
+  }
+  if (settings?.secureBooking !== false) live.push({ key: 'secure', icon: 'lock', text: 'Secure booking' });
+
+  const items = configured.length ? configured : live;
+  return items.map(({ key, icon, text }) => {
+    const Icon = BADGE_ICONS[String(icon || '').toLowerCase()];
+    return (
+      <div key={key} className="sh-trust-badge inline-flex items-center gap-2">
+        {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden /> : icon ? <span aria-hidden>{icon}</span> : null}
+        <span>{text}</span>
+      </div>
+    );
+  });
+};
+
 // Trust Strip Component
-const TrustStrip = () => {
+const TrustStrip = ({ stats }) => {
   const trustItems = [
     {
       icon: Building,
       title: 'Trusted across Nepal',
-      description: '500+ properties nationwide',
+      description: stats?.hotels > 0
+        ? `${plural(stats.hotels, 'hotel', 'hotels')} in ${plural(stats.cityCount, 'city', 'cities')}`
+        : 'Every hotel approved before listing',
       gradient: 'from-teal-400 to-teal-600',
       glow: 'group-hover:shadow-teal-200',
     },
@@ -609,45 +628,21 @@ const TrustStrip = () => {
 };
 
 // Destinations Component
-const fallbackDestinations = [
-  {
-    id: 'pokhara',
-    name: 'Pokhara',
-    image: 'https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=900&q=80',
-    properties: 'Lakeside stays',
-  },
-  {
-    id: 'kathmandu',
-    name: 'Kathmandu',
-    image: 'https://images.unsplash.com/photo-1605640840605-14ac1855827b?auto=format&fit=crop&w=900&q=80',
-    properties: 'City & heritage stays',
-  },
-  {
-    id: 'chitwan',
-    name: 'Chitwan',
-    image: 'https://images.unsplash.com/photo-1535338454770-8be927b5a00b?auto=format&fit=crop&w=900&q=80',
-    properties: 'Jungle retreats',
-  },
-  {
-    id: 'nagarkot',
-    name: 'Nagarkot',
-    image: 'https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=900&q=80',
-    properties: 'Mountain-view stays',
-  },
-];
-
 const Destinations = () => {
   const scrollContainerRef = useRef(null);
 
   const { data: dynamicDestinations, loading } = useContent('destinations', getDestinationsApi);
 
-  const publishedDestinations = (dynamicDestinations || []).map((destination) => ({
+  const navigate = useNavigate();
+  const items = (dynamicDestinations || []).map((destination) => ({
     id: destination._id,
     name: destination.name,
     image: destination.images?.[0] || '',
-    properties: `${destination.hotelsCount || 0}+ stays`,
+    count: Number(destination.hotelsCount) || 0,
   }));
-  const items = publishedDestinations.length ? publishedDestinations : fallbackDestinations;
+
+  // Nothing published yet: leave the section out rather than show placeholders.
+  if (!loading && items.length === 0) return null;
 
   return (
     <Motion.section
@@ -694,28 +689,23 @@ const Destinations = () => {
             <Motion.button
               type="button"
               key={dest.id}
-              onClick={() => window.location.assign('/destinations')}
+              onClick={() => navigate(dest.count > 0 ? `/hotels?destination=${encodeURIComponent(dest.name)}` : '/destinations')}
               className="dest-card flex-shrink-0 w-[300px] md:w-[340px] group cursor-pointer text-left focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-200 rounded-[28px]"
               variants={cardReveal}
             >
               <div className="relative rounded-[28px] overflow-hidden h-[400px] shadow-xl hover:shadow-2xl transition-all duration-300 group-hover:-translate-y-1.5 group-hover:shadow-teal-900/20 bg-gray-100">
-                {dest.image ? (
-                  <img
-                    src={dest.image}
-                    alt={dest.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-teal-100 to-teal-200 flex items-center justify-center">
-                    <MapPin className="w-16 h-16 text-teal-600 opacity-50" />
-                  </div>
-                )}
+                <SmartImage
+                  src={dest.image}
+                  alt={dest.name}
+                  icon={MapPin}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
+                />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/20 to-transparent transition-opacity duration-300 group-hover:opacity-90" />
                 <div className="absolute bottom-8 left-8 right-8 transition-transform duration-300 group-hover:-translate-y-1">
                   <h3 className="text-white text-xl font-bold mb-2">
                     {dest.name}
                   </h3>
-                  <p className="text-white/90 text-sm">{dest.properties}</p>
+                  <p className="text-white/90 text-sm">{dest.count > 0 ? plural(dest.count, 'stay', 'stays') : 'Hotels coming soon'}</p>
                 </div>
               </div>
             </Motion.button>
@@ -1156,49 +1146,25 @@ const WhyChoose = () => {
 };
 
 // Testimonials Component
-const Testimonials = ({ testimonials: dynamicTestimonials = [] }) => {
+const Testimonials = ({ testimonials: dynamicTestimonials = [], stats: liveStats }) => {
+  // Live figures only; a figure that is zero or unknown is left out.
   const stats = [
-    { value: '500+', label: 'Properties', icon: Building, color: 'teal' },
-    { value: '50K+', label: 'Happy Guests', icon: Users, color: 'indigo' },
-    { value: '25+', label: 'Cities', icon: MapPin, color: 'purple' },
-    { value: '4.9', label: 'Avg Rating', icon: Star, color: 'amber', isStar: true },
-  ];
+    liveStats?.hotels > 0 && { value: formatCount(liveStats.hotels), label: liveStats.hotels === 1 ? 'Hotel' : 'Hotels', icon: Building, color: 'teal' },
+    liveStats?.guests > 0 && { value: formatCount(liveStats.guests), label: liveStats.guests === 1 ? 'Guest hosted' : 'Guests hosted', icon: Users, color: 'indigo' },
+    liveStats?.cityCount > 0 && { value: formatCount(liveStats.cityCount), label: liveStats.cityCount === 1 ? 'City' : 'Cities', icon: MapPin, color: 'purple' },
+    liveStats?.reviews?.count > 0 && liveStats.reviews.average != null && { value: liveStats.reviews.average.toFixed(1), label: 'Avg rating', icon: Star, color: 'amber', isStar: true },
+  ].filter(Boolean);
 
-  // Fallback testimonials if no dynamic data is available
-  const fallbackTestimonials = [
-    {
-      quote:
-        'The best booking experience I have had — clean app, great support, and amazing properties across Nepal. StayHaven makes travel planning effortless.',
-      author: 'Aayush S.',
-      role: 'Frequent traveler',
-      image:
-        'https://images.unsplash.com/photo-1557862921-37829c790f19?w=200&h=200&fit=crop&crop=faces&q=80',
-      imageAlt: 'Portrait of Aayush, frequent traveler',
-      rating: 5,
-    },
-    {
-      quote:
-        'We listed our boutique hotel in Pokhara and saw a 30% uplift in direct bookings within the first quarter. The dashboard is incredibly intuitive.',
-      author: 'Priya T.',
-      role: 'Hotel owner, Pokhara',
-      image:
-        'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&h=200&fit=crop&crop=faces&q=80',
-      imageAlt: 'Portrait of Priya, hotel owner in Pokhara',
-      rating: 5,
-    },
-  ];
+  // Featured, approved guest reviews (Superadmin → Reviews → Feature).
+  const testimonials = dynamicTestimonials.filter((t) => t?.quote).map((t) => ({
+    quote: t.quote,
+    author: t.author,
+    role: t.role,
+    avatar: t.avatar,
+    rating: Math.min(5, Math.max(1, Math.round(Number(t.rating) || 0))),
+  }));
 
-  // Use dynamic testimonials if available, otherwise fallback
-  const testimonials = dynamicTestimonials.length > 0
-    ? dynamicTestimonials.map(t => ({
-        quote: t.quote,
-        author: t.author,
-        role: t.role,
-        image: `https://ui-avatars.com/api/?name=${encodeURIComponent(t.author)}&size=200&background=0ea5a0&color=fff`,
-        imageAlt: `Portrait of ${t.author}`,
-        rating: t.rating || 5,
-      }))
-    : fallbackTestimonials;
+  if (!stats.length && !testimonials.length) return null;
 
   return (
     <Motion.section
@@ -1212,15 +1178,16 @@ const Testimonials = ({ testimonials: dynamicTestimonials = [] }) => {
         {/* Section Header */}
         <div className="text-center mb-16 md:mb-20">
           <h2 className="text-[clamp(32px,4vw,56px)] font-bold text-gray-900 mb-4 tracking-tight">
-            Trusted by thousands
+            {testimonials.length ? 'What guests say' : 'StayHaven in numbers'}
           </h2>
           <p className="text-gray-500 text-lg md:text-xl max-w-2xl mx-auto">
-            See what our guests and hotel partners say about their StayHaven experience
+            {testimonials.length ? 'Reviews from guests who stayed at StayHaven hotels' : 'Live figures from hotels on StayHaven'}
           </p>
         </div>
 
         {/* Stats Row */}
-        <Motion.div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6 mb-16 md:mb-24 max-w-5xl mx-auto" variants={staggerReveal}>
+        {stats.length > 0 && (
+        <Motion.div className={`grid grid-cols-2 ${stats.length >= 4 ? 'md:grid-cols-4' : stats.length === 3 ? 'md:grid-cols-3' : ''} gap-4 md:gap-6 ${testimonials.length ? 'mb-16 md:mb-24' : ''} max-w-5xl mx-auto`} variants={staggerReveal}>
           {stats.map((stat, index) => {
             const IconComponent = stat.icon;
             const themes = {
@@ -1278,8 +1245,10 @@ const Testimonials = ({ testimonials: dynamicTestimonials = [] }) => {
             );
           })}
         </Motion.div>
+        )}
 
         {/* Testimonials Grid */}
+        {testimonials.length > 0 && (
         <Motion.div className="grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-8 max-w-6xl mx-auto" variants={staggerReveal}>
           {testimonials.map((testimonial, index) => (
             <Motion.div
@@ -1317,16 +1286,11 @@ const Testimonials = ({ testimonials: dynamicTestimonials = [] }) => {
               <div className="relative z-10 flex items-center gap-4 pt-6 border-t border-gray-100 group-hover:border-teal-50 transition-colors duration-300">
                 <div className="relative">
                   <div className="absolute inset-0 bg-gradient-to-tr from-teal-500 to-amber-400 rounded-full blur-[2px] opacity-0 group-hover:opacity-70 transition-opacity duration-300" />
-                  <img
-                    src={testimonial.image}
-                    alt={testimonial.imageAlt}
-                    className="relative h-14 w-14 rounded-full object-cover ring-2 ring-gray-100 group-hover:ring-teal-200 transition-all duration-300"
-                    width={56}
-                    height={56}
-                    loading="lazy"
-                    onError={(e) => {
-                      e.target.src = 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&h=200&fit=crop&crop=faces&q=80';
-                    }}
+                  <InitialsAvatar
+                    name={testimonial.author}
+                    src={testimonial.avatar}
+                    size={56}
+                    className="relative ring-2 ring-gray-100 group-hover:ring-teal-200 transition-all duration-300"
                   />
                   <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-teal-500 rounded-full flex items-center justify-center ring-2 ring-white">
                     <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1346,30 +1310,23 @@ const Testimonials = ({ testimonials: dynamicTestimonials = [] }) => {
             </Motion.div>
           ))}
         </Motion.div>
+        )}
       </div>
     </Motion.section>
   );
 };
 
 // Inspiration Component
-const Inspiration = () => {
-  const inspirations = [
-    {
-      name: 'Lakeside retreats',
-      image: 'https://images.unsplash.com/photo-1605640840605-14ac1855827b?q=80&w=2070&auto=format&fit=crop',
-      size: 'large',
-    },
-    {
-      name: 'Heritage stays',
-      image: 'https://images.unsplash.com/photo-1558799401-1dcba79834c2?q=80&w=2070&auto=format&fit=crop',
-      size: 'small',
-    },
-    {
-      name: 'Mountain lodges',
-      image: 'https://images.unsplash.com/photo-1544735716-392fe2489ffa?q=80&w=2070&auto=format&fit=crop',
-      size: 'small',
-    },
-  ];
+const Inspiration = ({ categories = [] }) => {
+  const navigate = useNavigate();
+  // Property types that actually have hotels, each shown with one of its hotels' photos.
+  const inspirations = (categories || []).slice(0, 3).map((c, i) => ({
+    name: c.name,
+    count: c.count,
+    image: c.image,
+    size: i === 0 ? 'large' : 'small',
+  }));
+  if (!inspirations.length) return null;
 
   return (
     <Motion.section
@@ -1385,29 +1342,33 @@ const Inspiration = () => {
             Get inspired
           </h2>
           <p className="text-gray-600 text-base">
-            Discover unique stays for every occasion
+            Browse stays by type
           </p>
         </div>
 
-        <Motion.div className="grid grid-cols-1 lg:grid-cols-2 gap-8" variants={staggerReveal}>
-          {inspirations.map((insp, index) => (
-            <Motion.div
-              key={index}
+        <Motion.div className={`grid grid-cols-1 ${inspirations.length > 1 ? 'lg:grid-cols-2' : ''} gap-8`} variants={staggerReveal}>
+          {inspirations.map((insp) => (
+            <Motion.button
+              type="button"
+              key={insp.name}
               variants={cardReveal}
               whileHover={{ y: -7, scale: 1.01 }}
-              className={`insp-image relative rounded-[28px] overflow-hidden cursor-pointer group shadow-xl hover:shadow-2xl hover:shadow-teal-900/20 transition-shadow duration-300 ${insp.size === 'large' ? 'lg:row-span-2 h-[540px]' : 'h-[260px]'
+              onClick={() => navigate(`/hotels?category=${encodeURIComponent(insp.name)}`)}
+              className={`insp-image relative block w-full text-left rounded-[28px] overflow-hidden cursor-pointer group shadow-xl hover:shadow-2xl hover:shadow-teal-900/20 transition-shadow duration-300 focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-200 ${insp.size === 'large' && inspirations.length > 1 ? 'lg:row-span-2 h-[320px] lg:h-[540px]' : 'h-[260px]'
                 }`}
             >
-              <img
+              <SmartImage
                 src={insp.image}
-                alt={insp.name}
+                alt=""
+                icon={Building2}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
-              <div className="insp-label absolute bottom-8 left-8">
-                <h3 className="text-white text-xl font-bold">{insp.name}</h3>
+              <div className="insp-label absolute bottom-8 left-8 right-8">
+                <h3 className="text-white text-xl font-bold">{insp.name} stays</h3>
+                <p className="text-white/85 text-sm">{plural(insp.count, 'property', 'properties')}</p>
               </div>
-            </Motion.div>
+            </Motion.button>
           ))}
         </Motion.div>
       </div>

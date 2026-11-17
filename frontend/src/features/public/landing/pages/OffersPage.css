@@ -9,9 +9,7 @@
 
 .offers-header {
   text-align: center;
-  background: linear-gradient(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.4)),
-    url("https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1400&q=80")
-      center/cover;
+  background: linear-gradient(135deg, #115e59 0%, #0f172a 100%);
   color: #fff;
   padding: 100px 20px;
 }

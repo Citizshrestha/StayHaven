@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { User, Mail, Phone, FileText, MessageSquare, Send, MapPin, Clock, CheckCircle2 } from 'lucide-react';
 import axiosClient from '../../../../core/api/client';
 import { usePageMeta } from '../../hotels/lib/pageMeta';
+import { useContent } from '../../../../core/hooks/useContent';
+import { getFooterContent } from '../../../../core/api/services/content.service';
 import './Contactus.css';
 
 const EMPTY = { name: '', email: '', phone: '', subject: '', message: '' };
@@ -12,6 +14,10 @@ const ContactUs = () => {
   const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  // Contact details are edited in Content → Footer, shared with the site footer.
+  const { data: footerData, loading: contactLoading } = useContent('footer', getFooterContent);
+  const contact = footerData?.[0]?.contactInfo || {};
+  const telHref = contact.phone ? `tel:${contact.phone.replace(/[^\d+]/g, '')}` : null;
 
   usePageMeta({
     title: 'Contact us',
@@ -139,34 +145,45 @@ const ContactUs = () => {
                 </div>
 
                 <div className="contact-methods">
-                  <div className="contact-method">
-                    <div className="method-icon"><Phone size={20} aria-hidden="true" /></div>
-                    <div className="method-content">
-                      <h4>Phone</h4>
-                      <a href="tel:+97701-2136567">+977 01-2136 567</a>
+                  {contact.phone && (
+                    <div className="contact-method">
+                      <div className="method-icon"><Phone size={20} aria-hidden="true" /></div>
+                      <div className="method-content">
+                        <h4>Phone</h4>
+                        <a href={telHref}>{contact.phone}</a>
+                      </div>
                     </div>
-                  </div>
-                  <div className="contact-method">
-                    <div className="method-icon"><Mail size={20} aria-hidden="true" /></div>
-                    <div className="method-content">
-                      <h4>Email</h4>
-                      <a href="mailto:support@stayhaven.com.np">support@stayhaven.com.np</a>
+                  )}
+                  {contact.email && (
+                    <div className="contact-method">
+                      <div className="method-icon"><Mail size={20} aria-hidden="true" /></div>
+                      <div className="method-content">
+                        <h4>Email</h4>
+                        <a href={`mailto:${contact.email}`}>{contact.email}</a>
+                      </div>
                     </div>
-                  </div>
-                  <div className="contact-method">
-                    <div className="method-icon"><MapPin size={20} aria-hidden="true" /></div>
-                    <div className="method-content">
-                      <h4>Office</h4>
-                      <p>Thamel, Kathmandu, Nepal</p>
+                  )}
+                  {contact.address && (
+                    <div className="contact-method">
+                      <div className="method-icon"><MapPin size={20} aria-hidden="true" /></div>
+                      <div className="method-content">
+                        <h4>Office</h4>
+                        <p>{contact.address}</p>
+                      </div>
                     </div>
-                  </div>
-                  <div className="contact-method">
-                    <div className="method-icon"><Clock size={20} aria-hidden="true" /></div>
-                    <div className="method-content">
-                      <h4>Support hours</h4>
-                      <p>Sunday - Friday: 9AM - 6PM (Nepal time)</p>
+                  )}
+                  {contact.hours && (
+                    <div className="contact-method">
+                      <div className="method-icon"><Clock size={20} aria-hidden="true" /></div>
+                      <div className="method-content">
+                        <h4>Support hours</h4>
+                        <p>{contact.hours}</p>
+                      </div>
                     </div>
-                  </div>
+                  )}
+                  {!contactLoading && !contact.phone && !contact.email && !contact.address && (
+                    <p className="text-sm text-gray-600">Send us a message with the form and we&apos;ll reply by e-mail.</p>
+                  )}
                 </div>
               </div>
             </div>

@@ -8,9 +8,7 @@
 
 /* Header */
 .destination-header {
-  background: linear-gradient(rgba(0,0,0,0.7), rgba(0,0,0,0.7)),
-    url("https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=1400&q=80")
-      center/cover no-repeat;
+  background: linear-gradient(135deg, #115e59 0%, #0f172a 100%);
   color: white;
   text-align: center;
   padding: 80px 20px;

@@ -15,7 +15,9 @@ export const CONTENT_TYPES = {
 
 const getContent = (type) => apiClient.get(`${BASE_PATH}/${type}`);
 
-export const getHeroBanners = () => getContent(CONTENT_TYPES.heroBanners);
+/** placement: home | hotels | destinations | offers | memberships | about | contact | auth */
+export const getHeroBanners = (placement = 'home') =>
+  apiClient.get(`${BASE_PATH}/${CONTENT_TYPES.heroBanners}`, { params: { placement } });
 export const getFeaturedHotels = () => getContent(CONTENT_TYPES.featuredHotels);
 export const getDestinations = () => getContent(CONTENT_TYPES.destinations);
 export const getOffers = () => getContent(CONTENT_TYPES.offers);
@@ -23,6 +25,21 @@ export const getMemberships = () => getContent(CONTENT_TYPES.memberships);
 export const getAboutContent = () => getContent(CONTENT_TYPES.about);
 export const getFooterContent = () => getContent(CONTENT_TYPES.footer);
 export const getSiteSettings = () => getContent(CONTENT_TYPES.siteSettings);
+
+/** Live public figures: hotels, cities, categories, guests, reviews. */
+export const getPublicStats = () => apiClient.get(`${BASE_PATH}/stats`);
+
+export const subscribeToNewsletter = (email, source = 'footer') =>
+  apiClient.post('/api/v1/newsletter/subscribe', { email, source });
+
+export const unsubscribeFromNewsletter = (token) =>
+  apiClient.post('/api/v1/newsletter/unsubscribe', { token });
+
+export const getNewsletterSubscribers = (params = {}) =>
+  apiClient.get('/api/v1/newsletter/subscribers', { params });
+
+export const deleteNewsletterSubscriber = (id) =>
+  apiClient.delete(`/api/v1/newsletter/subscribers/${id}`);
 
 export const getTestimonials = (limit = 10) =>
   apiClient.get('/api/v1/testimonials', { params: { limit } });

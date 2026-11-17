@@ -23,7 +23,8 @@
 .leftPanel {
   flex: 1;
   position: relative;
-  background-image: url('https://images.unsplash.com/photo-1571003123894-1f0594d2b5d9?w=1200&q=85');
+  /* Photo comes from the "auth" page banner (inline style); this is the fallback. */
+  background-image: linear-gradient(135deg, #115e59 0%, #0f172a 100%);
   background-size: cover;
   background-position: center;
   overflow: hidden;
