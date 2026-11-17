@@ -47,10 +47,7 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
       ? orders.filter((order) => order.status === "confirmed" || order.status === "preparing")
       : orders.filter((order) => order.status === activeFilter)
   ).sort((a, b) => {
-    // Real orders (isReal: true) come first
-    if (a.isReal && !b.isReal) return -1;
-    if (!a.isReal && b.isReal) return 1;
-    // If both are same type, sort by date (newest first)
+    // Newest first
     return new Date(b.placedAt) - new Date(a.placedAt);
   });
 

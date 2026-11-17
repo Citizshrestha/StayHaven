@@ -103,8 +103,6 @@ const DashboardContent = ({
     ? orders.filter((o) => o.status === "cancelled")
     : activeOrders.filter((order) => order.status === activeFilter)
   ).sort((a, b) => {
-    if (a.isReal && !b.isReal) return -1;
-    if (!a.isReal && b.isReal) return 1;
     // Newest first — latest orders must be at the top of the list
     return new Date(b.placedAt || b.createdAt) - new Date(a.placedAt || a.createdAt);
   });

@@ -1,4 +1,5 @@
-import { X, Clock, MapPin, User, Check, Printer, Send, ChefHat } from "lucide-react";
+import { X, Clock, MapPin, User, Check, Printer, Send, ChefHat, UtensilsCrossed } from "lucide-react";
+import SmartImage from "../../../../../shared/components/SmartImage";
 import { useState } from "react";
 
 const OrderDetailsModal = ({ order, onClose, isDarkMode = false, onPrintBill, onSendBill }) => {
@@ -361,18 +362,16 @@ const OrderDetailsModal = ({ order, onClose, isDarkMode = false, onPrintBill, on
               >
                 {/* Item Image */}
                 {item.image && (
-                  <img
+                  <SmartImage
                     src={item.image}
                     alt={item.name}
+                    icon={UtensilsCrossed}
                     style={{
                       width: "52px",
                       height: "52px",
                       borderRadius: "10px",
                       objectFit: "cover",
                       flexShrink: 0,
-                    }}
-                    onError={(e) => {
-                      e.target.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop";
                     }}
                   />
                 )}
@@ -555,16 +554,14 @@ const OrderDetailsModal = ({ order, onClose, isDarkMode = false, onPrintBill, on
                   border: isDarkMode ? "1px solid #334155" : "1px solid #E0E7EB",
                 }}
               >
-                <img
+                <SmartImage
                   src={images[currentImageIndex].url}
                   alt={images[currentImageIndex].name}
+                  icon={UtensilsCrossed}
                   style={{
                     width: "100%",
                     height: "220px",
                     objectFit: "cover",
-                  }}
-                  onError={(e) => {
-                    e.target.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800&h=600&fit=crop";
                   }}
                 />
                 <div

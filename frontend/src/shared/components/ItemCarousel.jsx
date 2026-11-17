@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, UtensilsCrossed } from "lucide-react";
+import SmartImage from "./SmartImage";
 
 /**
  * ItemCarousel - A beautiful horizontal carousel to display multiple order items
@@ -51,9 +52,10 @@ const ItemCarousel = ({ items = [], width = 280, height = 200 }) => {
     return (
       <div style={{ width: widthStyle, maxWidth: "100%", flexShrink: 0 }}>
         <div style={{ position: "relative" }}>
-          <img
+          <SmartImage
             src={item.image}
             alt={item.name}
+            icon={UtensilsCrossed}
             style={{
               width: "100%",
               height: `${height}px`,
@@ -170,9 +172,10 @@ const ItemCarousel = ({ items = [], width = 280, height = 200 }) => {
       {/* Main carousel container */}
       <div style={{ position: "relative" }}>
         {/* Image */}
-        <img
+        <SmartImage
           src={currentItem.image}
           alt={currentItem.name}
+          icon={UtensilsCrossed}
           style={{
             width: "100%",
             height: `${height}px`,

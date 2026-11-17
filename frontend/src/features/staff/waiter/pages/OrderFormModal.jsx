@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { X, Minus, Plus, ShoppingBag, Search, ChefHat } from "lucide-react";
+import { X, Minus, Plus, ShoppingBag, Search, ChefHat, UtensilsCrossed } from "lucide-react";
+import SmartImage from "../../../../shared/components/SmartImage";
 import { useOrderContext } from "../../../../core/context/useOrderContext";
 import { getMenuItems, getActiveProperty } from "../../../../core/api/services/staff.service";
 import { getHotelTables, newIdempotencyKey } from "../../../../core/api/services/dining.service";
@@ -594,17 +595,15 @@ const OrderFormModal = ({ onClose }) => {
                                                 position: "relative",
                                             }}
                                         >
-                                            <img
-                                                src={item.image || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop"}
+                                            <SmartImage
+                                                src={item.image}
                                                 alt={item.name}
+                                                icon={UtensilsCrossed}
                                                 style={{
                                                     width: "100%",
                                                     height: "70px",
                                                     objectFit: "cover",
                                                     borderRadius: "8px",
-                                                }}
-                                                onError={(e) => {
-                                                    e.target.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop";
                                                 }}
                                             />
                                             <div style={{ fontSize: "11px", fontWeight: "600", color: colors.text, lineHeight: "1.3", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
@@ -666,18 +665,16 @@ const OrderFormModal = ({ onClose }) => {
                                         padding: "10px 0",
                                         borderBottom: index < selectedItems.length - 1 ? `1px solid ${colors.border}` : "none",
                                     }}>
-                                        <img
-                                            src={item.image || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop"}
+                                        <SmartImage
+                                            src={item.image}
                                             alt={item.name}
+                                            icon={UtensilsCrossed}
                                             style={{
                                                 width: "48px",
                                                 height: "48px",
                                                 borderRadius: "8px",
                                                 objectFit: "cover",
                                                 flexShrink: 0,
-                                            }}
-                                            onError={(e) => {
-                                                e.target.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop";
                                             }}
                                         />
                                         <div style={{ flex: "1 1 calc(100% - 64px)", minWidth: 0 }}>
