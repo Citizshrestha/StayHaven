@@ -421,6 +421,7 @@ const UserManagement = () => {
                               className="um-action-btn um-view"
                               onClick={() => handleOpenModal('view', user)}
                               title="View details"
+                              aria-label={`View ${user.fullname || user.username}`}
                             >
                               <span className="material-symbols-outlined">visibility</span>
                             </button>
@@ -428,6 +429,7 @@ const UserManagement = () => {
                               className="um-action-btn um-edit"
                               onClick={() => handleOpenModal('edit', user)}
                               title="Edit user"
+                              aria-label={`Edit ${user.fullname || user.username}`}
                             >
                               <span className="material-symbols-outlined">edit</span>
                             </button>
@@ -438,6 +440,7 @@ const UserManagement = () => {
                                 setShowDeleteModal(true);
                               }}
                               title="Delete user"
+                              aria-label={`Delete ${user.fullname || user.username}`}
                             >
                               <span className="material-symbols-outlined">delete</span>
                             </button>

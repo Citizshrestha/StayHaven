@@ -11,7 +11,9 @@
   font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }
 
-/* CSS Variables */
+/* CSS Variables. Also on :root so dialogs and pop-ups drawn outside the
+   layout (createPortal to <body>) get the same colours instead of none. */
+:root,
 .sa-layout {
   --sa-primary: #00BFA6;
   --sa-primary-light: #00E5CC;
