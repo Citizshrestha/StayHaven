@@ -8,6 +8,8 @@ import { Invoice } from '../models/invoice.schema.js';
 import { Hotel } from '../models/hotel.schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { toPaisa } from '../utils/paymentMoney.js';
+import { MembershipPurchase } from '../models/membershipPurchase.schema.js';
+import { findPurchasableTier, openPurchase, activatePurchase, sendMembershipConfirmation } from './membershipService.js';
 import { findGuestRoomTab, liveTotals, applyTabPaymentInTransaction, settleTabAfterPayment } from './diningSessionService.js';
 import { createStripePaymentIntent, verifyStripePayment, getPaymentGatewayConfig } from './paymentGatewayService.js';
 
@@ -80,6 +82,48 @@ export async function initiateCardTarget({ user, targetId }) {
   return { success: true, requiresClientConfirmation: true, clientSecret: attempt.clientSecret, paymentIntentId: attempt.paymentIntentId, method: 'card' };
 }
 
+// A guest buys (or renews) a StayHaven membership by card. The money goes to
+// StayHaven, so the attempt has no hotel or company. Calling this again while
+// the first attempt is still open returns the same card form, not a second charge.
+export async function initiateCardMembership({ user, tierId }) {
+  if (!mongoose.isValidObjectId(tierId)) throw new AppError('Choose a membership plan', 400);
+  const gateway = getPaymentGatewayConfig().stripe;
+  if (!gateway?.enabled) throw new AppError('Card payments are unavailable', 503);
+  const mode = gateway.testMode ? 'test' : 'live';
+  await Attempt.createIndexes();
+  await MembershipPurchase.createIndexes();
+  let attempt;
+  const openPurchaseRow = await MembershipPurchase.findOne({ user: user._id, openKey: String(user._id), method: 'card', status: 'pending_payment', tier: tierId });
+  if (openPurchaseRow?.paymentAttempt) {
+    const existing = await Attempt.findOne({ _id: openPurchaseRow.paymentAttempt, status: { $in: ['initiated', 'pending'] }, mode }).select('+clientSecret');
+    if (existing && Date.now() - existing.createdAt < 60 * 60 * 1000) attempt = existing;
+  }
+  if (!attempt) {
+    const session = await mongoose.startSession();
+    try {
+      attempt = await session.withTransaction(async () => {
+        const tier = await findPurchasableTier(tierId, session);
+        const purchase = await openPurchase({ user, tier, method: 'card', session });
+        const [record] = await Attempt.create([{
+          user: user._id, targetType: 'membership', targetId: purchase._id, amountPaisa: purchase.pricePaisa, mode,
+          stripeIdempotencyKey: `stayhaven-card-${crypto.randomUUID()}`, activeTarget: activeKey('membership', purchase._id),
+        }], { session });
+        await MembershipPurchase.updateOne({ _id: purchase._id }, { $set: { paymentAttempt: record._id } }, { session });
+        return record;
+      });
+    } catch (error) {
+      if (error.code === 11000) throw new AppError('A membership payment is already in progress. Check its status before retrying.', 409);
+      throw error;
+    } finally { await session.endSession(); }
+  }
+  if (!attempt.paymentIntentId || !attempt.clientSecret) {
+    const intent = await createStripePaymentIntent({ amount: attempt.amountPaisa / 100, currency: 'npr', cardOnly: true, idempotencyKey: attempt.stripeIdempotencyKey, metadata: { cardAttemptId: String(attempt._id), targetType: 'membership', targetId: String(attempt.targetId) } });
+    if (intent.amountMinor !== attempt.amountPaisa || intent.currency !== 'npr' || intent.mode !== mode) throw new AppError('Gateway payment details changed', 409);
+    attempt = await Attempt.findOneAndUpdate({ _id: attempt._id, status: 'initiated' }, { $set: { paymentIntentId: intent.paymentIntentId, clientSecret: intent.clientSecret, status: 'pending' } }, { new: true }).select('+clientSecret') || await Attempt.findById(attempt._id).select('+clientSecret');
+  }
+  return { success: true, requiresClientConfirmation: true, clientSecret: attempt.clientSecret, paymentIntentId: attempt.paymentIntentId, purchaseId: String(attempt.targetId), method: 'card' };
+}
+
 export async function finalizeCardPayment(paymentIntentId, userId) {
   if (typeof paymentIntentId !== 'string' || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId)) throw new AppError('Invalid card payment reference', 400);
   const attempt = await Attempt.findOne({ paymentIntentId, ...(userId ? { user: userId } : {}) });
@@ -94,6 +138,13 @@ export async function finalizeCardPayment(paymentIntentId, userId) {
     await session.withTransaction(async () => {
       const locked = await Attempt.findOneAndUpdate({ _id: attempt._id, status: { $in: ['initiated', 'pending'] } }, { $set: { status: 'succeeded', settledAt: new Date() }, $unset: { activeTarget: 1 } }, { new: true, session });
       if (!locked) return;
+      if (locked.targetType === 'membership') {
+        const purchase = await MembershipPurchase.findById(locked.targetId).session(session);
+        if (!purchase || !same(purchase.user, locked.user) || purchase.pricePaisa !== locked.amountPaisa) throw new AppError('Membership payment details changed; reconciliation required', 409);
+        const out = await activatePurchase(purchase._id, { session, reference: paymentIntentId });
+        if (!out.ok) throw new AppError('Membership payment details changed; reconciliation required', 409);
+        return;
+      }
       if (locked.targetType === 'tab') {
         const ledgerId = new mongoose.Types.ObjectId();
         await applyTabPaymentInTransaction({
@@ -122,10 +173,14 @@ export async function finalizeCardPayment(paymentIntentId, userId) {
   } catch (error) {
     if (error.statusCode === 409 && /details changed|reconciliation required/.test(error.message)) {
       await Attempt.updateOne({ _id: attempt._id, status: { $in: ['initiated', 'pending'] } }, { $set: { status: 'review', reviewReason: 'paid_intent_target_changed' }, $unset: { activeTarget: 1 } });
+      if (attempt.targetType === 'membership') {
+        await MembershipPurchase.updateOne({ _id: attempt.targetId, status: { $in: ['pending_payment', 'awaiting_verification'] } }, { $set: { status: 'review', reviewReason: 'paid_intent_target_changed', paymentReference: paymentIntentId } });
+      }
     }
     throw error;
   } finally { await session.endSession(); }
   const settled = await Attempt.findById(attempt._id);
+  if (settled?.targetType === 'membership' && settled.status === 'succeeded') sendMembershipConfirmation(settled.targetId);
   if (settled?.targetType === 'tab' && settled.status === 'succeeded') await settleTabAfterPayment(settled.targetId, settled.hotel, { fullname: 'Online payment' });
   return { success: true, attempt: settled };
 }

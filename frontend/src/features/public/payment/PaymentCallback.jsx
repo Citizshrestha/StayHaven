@@ -129,6 +129,10 @@ const PaymentCallback = () => {
               replace: true,
               state: confirmationState(booking),
             }), 1500);
+          } else if (payment.targetType === 'membership') {
+            finish();
+            setMessage('Opening your membership…');
+            navigationTimer = setTimeout(() => navigate('/guest-dashboard/membership', { replace: true }), 1500);
           } else if (['order', 'invoice', 'tab'].includes(payment.targetType)) {
             finish();
             setMessage('Returning to your billing page…');
@@ -194,7 +198,7 @@ const PaymentCallback = () => {
   const succeeded = status === 'succeeded';
   const unsuccessful = ['failed', 'cancelled', 'expired'].includes(status);
   const Icon = checking ? Loader2 : succeeded ? CheckCircle : unsuccessful ? XCircle : Clock;
-  const destination = targetType === 'booking' ? '/guest-dashboard/bookings' : '/guest-dashboard/billing';
+  const destination = targetType === 'booking' ? '/guest-dashboard/bookings' : targetType === 'membership' ? '/guest-dashboard/membership' : '/guest-dashboard/billing';
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/40 backdrop-blur-md">
@@ -232,7 +236,7 @@ const PaymentCallback = () => {
             </button>
           )}
           <button onClick={() => navigate(destination)} className="px-6 py-3 border border-teal-600 text-teal-700 font-semibold rounded-xl">
-            {targetType === 'booking' ? 'View my bookings' : 'View my billing'}
+            {targetType === 'booking' ? 'View my bookings' : targetType === 'membership' ? 'View my membership' : 'View my billing'}
           </button>
           <button onClick={() => navigate('/')} className="flex items-center justify-center gap-2 text-gray-600 py-2">
             <Home className="w-4 h-4" /> Go to home

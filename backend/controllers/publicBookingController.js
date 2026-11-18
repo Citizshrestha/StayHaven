@@ -18,6 +18,7 @@ import { createLogger } from "../utils/logger.js";
 import { validateStayDates, findReservationConflict } from "../services/bookingAvailability.js";
 import { bookingQuote } from "../utils/paymentMoney.js";
 import { getBookingTaxRate } from "../services/bookingTax.js";
+import { getMemberDiscount } from "../services/membershipService.js";
 
 const logger = createLogger('PublicBookingController');
 import {
@@ -207,7 +208,9 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
     const nights = Math.ceil((checkOutDate - checkInDate) / (1000 * 60 * 60 * 24));
-    const priceBreakdown = bookingQuote(room.price, nights, bookingTaxRate);
+    // Members get their plan's discount off the room price, before VAT.
+    const memberDiscount = await getMemberDiscount(authenticatedUser._id, { session });
+    const priceBreakdown = bookingQuote(room.price, nights, bookingTaxRate, memberDiscount?.percent || 0);
     const totalAmount = priceBreakdown.totalPaisa / 100;
 
     // ============================================
@@ -637,7 +640,10 @@ export const generateBookingConfirmationPDF = asyncHandler(async (req, res) => {
 
   const paymentData = [
     ...(quote ? [
-      ['Room Charges', `NPR ${(quote.subtotalPaisa / 100).toFixed(2)}`],
+      ...(quote.discountPaisa > 0 ? [
+        ['Room Charges', `NPR ${(quote.listPricePaisa / 100).toFixed(2)}`],
+        [`Member discount (${quote.discountPercent}%)`, `- NPR ${(quote.discountPaisa / 100).toFixed(2)}`],
+      ] : [['Room Charges', `NPR ${(quote.subtotalPaisa / 100).toFixed(2)}`]]),
       [`VAT (${quote.taxRate}%)`, `NPR ${(quote.taxPaisa / 100).toFixed(2)}`],
     ] : []),
     ['Total Amount', `NPR ${booking.totalAmount.toFixed(2)}`],

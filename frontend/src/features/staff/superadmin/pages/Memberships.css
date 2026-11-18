@@ -1,0 +1,23 @@
+/* Memberships: builds on Finance.css (tabs, KPI cards, tables, buttons). */
+.mem-count { margin-left: 0.4rem; background: #ef4444; color: #fff; border-radius: 999px; padding: 0.05rem 0.45rem; font-size: 0.6875rem; font-weight: 700; }
+.mem-sub { color: #64748b; font-size: 0.75rem; }
+.mem-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.mem-search { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.mem-search input { min-height: 36px; padding: 0 0.75rem; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 0.8125rem; min-width: 200px; }
+.mem-pager { display: flex; align-items: center; justify-content: center; gap: 1rem; padding: 1rem 0 0.25rem; font-size: 0.8125rem; color: #475569; }
+.mem-form { max-width: 720px; }
+.mem-check { display: flex; align-items: center; gap: 0.6rem; margin: 0.5rem 0 1rem; font-weight: 600; color: #334155; cursor: pointer; }
+.mem-check input { width: 18px; height: 18px; }
+.mem-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+.mem-grid label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.75rem; font-weight: 600; color: #475569; }
+.mem-grid input { min-height: 40px; padding: 0 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.875rem; font-weight: 400; color: #0f172a; }
+.mem-grid input:focus, .mem-search input:focus { outline: 2px solid #00bfa6; outline-offset: 1px; }
+.mem-actions { margin-top: 1.25rem; }
+.btn-danger { background: #fee2e2; color: #dc2626; }
+.btn-success { background: #d1fae5; color: #059669; }
+.btn-small:disabled { opacity: 0.5; cursor: not-allowed; }
+.mem-status-active { background: #d1fae5; color: #059669; }
+.mem-status-awaiting_verification, .mem-status-pending_payment, .mem-status-review { background: #fef3c7; color: #b45309; }
+.mem-status-rejected, .mem-status-failed { background: #fee2e2; color: #dc2626; }
+.mem-status-cancelled, .mem-status-expired, .mem-status-superseded { background: #f1f5f9; color: #64748b; }
+@media (max-width: 640px) { .mem-search input { min-width: 0; flex: 1; } }

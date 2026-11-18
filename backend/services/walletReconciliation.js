@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { WalletPaymentAttempt as Attempt } from '../models/walletPaymentAttempt.schema.js';
 import { Booking } from '../models/booking.schema.js';
 import { reconcilePayment } from './walletPaymentService.js';
+import { expireDueMemberships, sendMembershipConfirmation } from './membershipService.js';
 import { createLogger } from '../utils/logger.js';
 
 const logger = createLogger('WalletReconciliation');
@@ -26,6 +27,7 @@ export async function reconcileWalletBatch() {
     }
   }
   await deliverWalletNotifications();
+  try { await expireDueMemberships(); } catch { logger.warn('Membership expiry sweep will retry'); }
 }
 
 async function deliverWalletNotifications() {
@@ -36,7 +38,11 @@ async function deliverWalletNotifications() {
     try {
       const event = { paymentAttemptId: String(attempt._id), amount: attempt.amountPaisa / 100, paymentMethod: attempt.gateway,
         [`${attempt.targetType}Id`]: String(attempt.targetId), status: attempt.status };
-      if (attempt.status === 'succeeded') {
+      if (attempt.targetType === 'membership') {
+        // StayHaven's own revenue: no hotel to tell, only the member.
+        emitToUser(String(attempt.user), attempt.status === 'succeeded' ? 'payment-confirmed' : 'payment-review-required', event);
+        if (attempt.status === 'succeeded') await sendMembershipConfirmation(attempt.targetId);
+      } else if (attempt.status === 'succeeded') {
         // Stable attempt id lets subscribers deduplicate at-least-once events.
         emitToUser(String(attempt.user), 'payment-confirmed', event);
         emitToHotel(String(attempt.hotel), attempt.targetType === 'booking' ? 'booking-confirmed' : 'payment-received', event);

@@ -19,6 +19,8 @@ const invoiceSchema = new mongoose.Schema(
     nights: { type: Number },
     charges: {
       room: { type: Number, default: 0 },
+      // Member discount already taken off `room` (informational).
+      discount: { type: Number, default: 0 },
       extras: { type: Number, default: 0 },
       taxRate: { type: Number, default: 0 },
       tax: { type: Number, default: 0 },

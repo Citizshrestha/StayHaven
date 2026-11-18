@@ -3,9 +3,10 @@ import mongoose from 'mongoose';
 // Immutable expected amount and ownership survive redirects and process restarts.
 const schema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  hotel: { type: mongoose.Schema.Types.ObjectId, ref: 'Hotel', required: true },
-  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', required: true },
-  targetType: { type: String, enum: ['booking', 'order', 'invoice', 'tab'], required: true },
+  // Membership payments go to StayHaven itself, so they have no hotel or company.
+  hotel: { type: mongoose.Schema.Types.ObjectId, ref: 'Hotel', required() { return this.targetType !== 'membership'; } },
+  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', required() { return this.targetType !== 'membership'; } },
+  targetType: { type: String, enum: ['booking', 'order', 'invoice', 'tab', 'membership'], required: true },
   targetId: { type: mongoose.Schema.Types.ObjectId, required: true },
   gateway: { type: String, enum: ['esewa', 'khalti'], required: true },
   environment: { type: String, enum: ['sandbox', 'production'], required: true },

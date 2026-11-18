@@ -38,6 +38,8 @@ import systemConfigRoutes from "./routes/systemConfig.routes.js";
 import contentRoutes from "./routes/content/index.js";
 import profileRoutes from "./routes/profileRoutes.js";
 import walletPaymentRoutes from "./routes/walletPaymentRoutes.js";
+import membershipRoutes from "./routes/membershipRoutes.js";
+import superadminMembershipRoutes from "./routes/superadminMembershipRoutes.js";
 import { startWalletReconciliation } from "./services/walletReconciliation.js";
 import { handleStripeWebhook } from "./controllers/paymentController.js";
 import cookieParser from "cookie-parser";
@@ -367,6 +369,7 @@ app.use("/api/v1/user", userRoutes);
 app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/profile", profileRoutes);
 app.use("/api/v1/payments", walletPaymentRoutes);
+app.use("/api/v1/memberships", membershipRoutes); // Guest membership purchase and status (guest only)
 app.use("/api/v1/hotels", hotelRoutes);
 app.use("/api/v1/company", companyRoutes);
 app.use("/api/v1/staff/dining", diningRoutes); // Restaurant tabs, payments, receipts (authenticated)
@@ -384,6 +387,7 @@ app.use("/api/v1/feedback", feedbackRoutes);   // Feedback submission (public + 
 app.use("/api/v1/superadmin", superadminRoutes); // Super Admin platform management (superadmin only)
 app.use("/api/v1/superadmin/finance", financeRoutes); // Super Admin finance module
 app.use("/api/v1/superadmin/reviews", reviewModerationRoutes); // Super Admin review moderation
+app.use("/api/v1/superadmin/memberships", superadminMembershipRoutes); // Memberships: bank transfers, members, bank account
 app.use("/api/v1/superadmin/system", systemConfigRoutes); // Super Admin system configuration
 app.use("/api/v1/content", contentRoutes);
 app.use("/api/content", contentRoutes);

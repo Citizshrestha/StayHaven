@@ -1244,6 +1244,7 @@ const OFFER_FIELDS = [
 const MEMBERSHIP_FIELDS = [
   { key: 'tierName', label: 'Tier Name', type: 'text', placeholder: 'e.g. Gold Member' },
   { key: 'price', label: 'Price (Rs)', type: 'number', placeholder: '5999' },
+  { key: 'discountPercent', label: 'Room discount % (0 to 50, taken off before VAT)', type: 'number', placeholder: '10' },
   { key: 'billingCycle', label: 'Billing Cycle', type: 'select', options: [
     { value: 'monthly', label: 'Monthly' },
     { value: 'yearly', label: 'Yearly' },
@@ -1361,7 +1362,7 @@ const TABS = [
     accent: '#8B5CF6',
     fields: MEMBERSHIP_FIELDS,
     cardTitle: (item) => item.tierName || 'Untitled Tier',
-    cardSubtitle: (item) => item.price != null ? `Rs ${Number(item.price).toLocaleString()} / ${item.billingCycle || 'year'}` : '',
+    cardSubtitle: (item) => item.price != null ? `Rs ${Number(item.price).toLocaleString()} / ${item.billingCycle || 'year'}${item.discountPercent > 0 ? ` · ${item.discountPercent}% off rooms` : ''}` : '',
   },
   {
     id: 'about',

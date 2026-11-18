@@ -20,6 +20,33 @@ test('client quote equals the server bookingQuote for many prices and stay lengt
   }
 });
 
+// A member's discount comes off the room price before VAT, and the preview must equal the charge.
+test('client quote equals the server bookingQuote with a member discount', () => {
+  const prices = [1, 99, 500, 999.5, 1234.56, 4500, 7777, 12500.5];
+  for (const discount of [5, 10, 15, 12.5]) {
+    for (const price of prices) {
+      for (let nights = 1; nights <= 14; nights += 1) {
+        const server = bookingQuote(price, nights, 13, discount);
+        const client = quoteStay(price, nights, 13, discount);
+        assert.equal(client.total, server.totalPaisa / 100, `total ${price} x ${nights} - ${discount}%`);
+        assert.equal(client.subtotal, server.subtotalPaisa / 100, `subtotal ${price} x ${nights} - ${discount}%`);
+        assert.equal(client.taxes, server.taxPaisa / 100, `tax ${price} x ${nights} - ${discount}%`);
+        assert.equal(client.discount, (server.discountPaisa || 0) / 100, `discount ${price} x ${nights} - ${discount}%`);
+      }
+    }
+  }
+});
+
+test('a member discount that is missing, zero or out of range changes nothing', () => {
+  const plain = quoteStay(2500, 2, 13);
+  for (const bad of [undefined, null, 0, -5, 80, NaN, 'abc']) {
+    assert.equal(quoteStay(2500, 2, 13, bad).total, plain.total, `discount ${String(bad)}`);
+    assert.equal(quoteStay(2500, 2, 13, bad).discount, 0);
+  }
+  const member = quoteStay(2500, 2, 13, 10);
+  assert.deepEqual([member.listPrice, member.discount, member.subtotal, member.taxes, member.total], [5000, 500, 4500, 585, 5085]);
+});
+
 test('without the hotel\'s VAT rate the preview shows the room subtotal only, never a guessed tax', () => {
   const quote = quoteStay(2500, 2, undefined);
   assert.equal(quote.taxKnown, false);
@@ -33,7 +60,7 @@ test('nights are whole calendar nights and invalid ranges are zero', () => {
   assert.equal(nightsBetween('2030-01-04', '2030-01-01'), 0);
   assert.equal(nightsBetween('', '2030-01-01'), 0);
   assert.equal(nightsBetween('2030-02-28', '2030-03-01'), 1);
-  assert.deepEqual(quoteStay(5000, 0, 13), { nights: 0, subtotal: 0, taxes: 0, total: 0, taxRate: 13, taxKnown: true });
+  assert.deepEqual(quoteStay(5000, 0, 13), { nights: 0, listPrice: 0, discount: 0, discountPercent: 0, subtotal: 0, taxes: 0, total: 0, taxRate: 13, taxKnown: true });
 });
 
 test('cancellation wording follows the server refund tiers (48h full, 24-48h half, none inside 24h)', () => {
