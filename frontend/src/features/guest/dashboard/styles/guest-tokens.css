@@ -192,6 +192,13 @@ html:has(.guestPortal) { overscroll-behavior-y: contain; }
   outline: 2px solid var(--g-primary);
   outline-offset: 2px;
 }
+/* A field inside a wrapper that already shows focus (focus-within ring, e.g.
+   the chat composer) skips its own outline, so there is no box inside the pill. */
+.guestPortal .g-bare-input:focus,
+.guestPortal .g-bare-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 
 /* Native controls (scrollbars, date pickers, autofill) follow the portal theme */
 .guestPortal { color-scheme: light; }

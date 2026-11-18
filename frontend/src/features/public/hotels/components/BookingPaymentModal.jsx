@@ -172,7 +172,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   const handleLoginRedirect = useCallback(() => {
     sessionStorage.setItem('pendingBooking', JSON.stringify({ ...bookingData, returnUrl: window.location.pathname }));
     onClose();
-    navigate('/login', { state: { from: window.location.pathname, message: 'Please login to complete your booking' } });
+    navigate('/guest/login', { state: { from: window.location.pathname, message: 'Sign in to finish your booking. Your dates and room are saved.' } });
   }, [bookingData, navigate, onClose]);
 
   if (!bookingData) return null;

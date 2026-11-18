@@ -46,6 +46,10 @@ export async function authorizeSocketPacket(socket, packet) {
   if (event === 'join-hotel') return canJoinHotel(socket, data);
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
   if (event === 'join-role') {
+    // Guests never join hotel rooms (staff traffic). Their presence is tracked
+    // per stay instead (see guest presence in socket.js), so drop the hotel
+    // rather than rejecting the whole join.
+    if (auth.role === 'guest') delete data.hotelId;
     if (data.hotelId && !(await canJoinHotel(socket, data.hotelId))) return false;
     Object.assign(data, { userId: auth.userId, role: auth.role, fullname: auth.fullname });
     return true;

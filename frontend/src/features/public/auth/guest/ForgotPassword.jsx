@@ -120,7 +120,7 @@ const ForgotPassword = () => {
                 Remember your password?{' '}
                 <button
                   type="button"
-                  onClick={() => navigate('/login')}
+                  onClick={() => navigate('/guest/login')}
                   className="text-[#08f0d9] font-semibold transition-colors duration-200 hover:underline"
                 >
                   Sign in

@@ -318,7 +318,7 @@ const Destination = () => {
               <X className="w-5 h-5" />
             </button>
 
-            <div className="grid md:grid-cols-2 gap-0">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-0">
               {/* Left Side: Image Gallery */}
               <div className="relative h-[400px] md:h-auto bg-gray-100">
                 <SmartImage

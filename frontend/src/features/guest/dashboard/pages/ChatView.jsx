@@ -687,7 +687,7 @@ const ChatView = () => {
               placeholder={`Message ${meta.label}…`}
               enterKeyHint="send"
               style={{ resize: 'none' }}
-              className="flex-1 min-w-0 bg-transparent py-2 max-h-[132px] text-base leading-[22px] text-(--g-text) placeholder:text-(--g-text-subtle) outline-none"
+              className="g-bare-input flex-1 min-w-0 border-0 bg-transparent py-2 max-h-[132px] text-base leading-[22px] text-(--g-text) placeholder:text-(--g-text-subtle) outline-none"
             />
             <button
               type="submit"

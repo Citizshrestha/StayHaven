@@ -70,7 +70,7 @@ const NoBookingsModal = ({ isOpen, onClose }) => {
                   <span className="text-white text-xs font-bold">✓</span>
                 </div>
                 <p className="text-gray-700 dark:text-gray-300">
-                  <span className="font-semibold">50,000+ Happy Travelers</span> trust our platform
+                  <span className="font-semibold">Hotels across Nepal</span>, from city stays to lakeside retreats
                 </p>
               </div>
               <div className="flex items-start gap-3">

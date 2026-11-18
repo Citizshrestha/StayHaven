@@ -35,7 +35,7 @@ const SavedHotels = () => {
       try {
         const token = localStorage.getItem('accessToken');
         if (!token) {
-          navigate('/login');
+          navigate('/guest/login', { state: { from: '/saved-hotels', message: 'Sign in to see your saved hotels' } });
           return;
         }
 

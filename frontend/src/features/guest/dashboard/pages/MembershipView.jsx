@@ -414,7 +414,7 @@ const MembershipView = () => {
       {loading && !me && (
         <div className="space-y-4" aria-busy="true">
           <Skeleton className="h-32 w-full" />
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><SkeletonCard /><SkeletonCard /></div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"><SkeletonCard /><SkeletonCard /></div>
         </div>
       )}
 
@@ -476,7 +476,7 @@ const MembershipView = () => {
             {plans.length === 0 ? (
               <EmptyState icon={Crown} title="No plans yet" description="Membership plans will appear here once they are published." />
             ) : (
-              <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {plans.map((plan) => {
                   const s = planState(plan);
                   const unavailable = plan.price < 1;

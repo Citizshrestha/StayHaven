@@ -287,7 +287,7 @@ const ContactCard = ({ profile }) => {
         title="Contact details"
         action={<TextLink to={`${SETTINGS}#details`} label="Edit contact details in Settings">Edit</TextLink>}
       />
-      <dl className="grid gap-4 sm:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {rows.map(({ icon: Icon, label, value, empty, breakAll }) => (
           <div key={label} className="flex items-start gap-3 min-w-0">
             <span className="w-10 h-10 shrink-0 rounded-(--g-radius-sm) bg-(--g-surface-sunken) text-(--g-text-muted) flex items-center justify-center">
@@ -311,7 +311,7 @@ ContactCard.propTypes = { profile: PropTypes.object.isRequired };
 /* ─────────────────────────────── page ─────────────────────────────── */
 
 const ProfileSkeleton = () => (
-  <div role="status" aria-live="polite" className="grid gap-5 lg:gap-6 lg:grid-cols-12 items-start">
+  <div role="status" aria-live="polite" className="grid grid-cols-1 gap-5 lg:gap-6 lg:grid-cols-12 items-start">
     <span className="sr-only">Loading your profile…</span>
     <div className="lg:col-span-4 space-y-5 lg:space-y-6" aria-hidden="true">
       <div className={cn(CARD, 'overflow-hidden')}>
@@ -379,7 +379,7 @@ const ProfileView = () => {
     <div>
       {header}
 
-      <div className="grid gap-5 lg:gap-6 lg:grid-cols-12 items-start">
+      <div className="grid grid-cols-1 gap-5 lg:gap-6 lg:grid-cols-12 items-start">
         <div className="lg:col-span-4 space-y-5 lg:space-y-6">
           <IdentityCard profile={profile} />
           <CompletenessCard profile={profile} />

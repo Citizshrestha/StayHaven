@@ -1,18 +1,29 @@
 /**
- * Guest Dashboard Login
- * Dedicated login page for guests with confirmed bookings to access their dashboard
+ * Guest sign-in. The one sign-in page for guests (/login forwards here).
+ * Returns the guest to an unfinished payment or booking, or the page that
+ * sent them; staff accounts go to their dashboard.
  * Route: /guest/login
  */
 
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { login } from '../../../../core/api/services/auth.service';
+import { GoogleLogin } from '@react-oauth/google';
+import { login, googleLogin } from '../../../../core/api/services/auth.service';
+import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import { toast } from 'react-toastify';
-import { Hotel, Lock, Mail, Eye, EyeOff, ArrowRight, Shield, Clock, Star } from 'lucide-react';
+import { Lock, Mail, Eye, EyeOff, ArrowRight, Shield, Clock, Star, Info } from 'lucide-react';
+import { finishSignIn } from './afterSignIn';
+
+const GOOGLE_ENABLED = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
+const Logo = ({ className }) => <img src="/logo.png" alt="" aria-hidden="true" width="64" height="64" className={className} />;
 
 const GuestDashboardLogin = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { login: staffLogin } = useStaffAuth();
+  const notice = typeof location.state?.message === 'string' ? location.state.message.slice(0, 160) : '';
+  // Keep the return details (payment, page) when switching to "Create account".
+  const toRegister = () => navigate(`/register${location.search}`, { state: location.state });
 
   const [formData, setFormData] = useState({
     email: '',
@@ -41,33 +52,34 @@ const GuestDashboardLogin = () => {
     setLoading(true);
     try {
       const response = await login(formData.email, formData.password);
-      
       if (response.success) {
-        // Check if user has guest role
-        if (response.role === 'guest') {
-          toast.success('Welcome to your dashboard!');
-          // Return to the guest page that sent the user here (only same-app
-          // guest-dashboard paths, never an arbitrary URL).
-          const from = location.state?.from;
-          const target = typeof from === 'string' && from.startsWith('/guest-dashboard') ? from : '/guest-dashboard';
-          navigate(target, { replace: true });
-        } else {
-          // Not a guest - redirect to appropriate dashboard
-          toast.info(`Redirecting to ${response.role} dashboard...`);
-          if (response.role === 'receptionist' || response.role === 'manager') {
-            navigate('/reception-dashboard');
-          } else if (response.role === 'waiter') {
-            navigate('/waiter-dashboard');
-          } else if (response.role === 'chief') {
-            navigate('/kitchen-dashboard');
-          } else {
-            navigate('/');
-          }
-        }
+        toast.success('Welcome back!');
+        finishSignIn({ response, navigate, location, staffLogin });
       }
     } catch (error) {
       const errorMessage = error.response?.data?.message || 'Login failed. Please check your credentials.';
       toast.error(errorMessage);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogle = async (credentialResponse) => {
+    if (!credentialResponse?.credential) { toast.error('Google sign-in did not complete. Please try again.'); return; }
+    setLoading(true);
+    try {
+      const result = await googleLogin(credentialResponse.credential);
+      if (result?.success) {
+        toast.success('Welcome back!');
+        finishSignIn({ response: result, navigate, location, staffLogin });
+      } else if (result?.needsRegistration) {
+        toast.info('This Google account has no StayHaven account yet. Create one to continue.');
+        toRegister();
+      }
+    } catch (error) {
+      const message = error.response?.data?.message || 'Google sign-in failed. Please try again.';
+      if (/not registered/i.test(message)) { toast.info('This Google account has no StayHaven account yet. Create one to continue.'); toRegister(); }
+      else toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -82,13 +94,13 @@ const GuestDashboardLogin = () => {
         }}></div>
       </div>
 
-      <div className="relative z-10 w-full max-w-6xl grid md:grid-cols-2 gap-8 items-center">
+      <div className="relative z-10 w-full max-w-6xl grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
         {/* Left Side - Branding & Features */}
         <div className="hidden md:block space-y-8">
           <div>
             <div className="flex items-center gap-3 mb-6">
-              <div className="w-16 h-16 bg-linear-to-br from-teal-500 via-emerald-500 to-cyan-500 rounded-2xl flex items-center justify-center shadow-xl">
-                <Hotel className="w-8 h-8 text-white" />
+              <div className="w-16 h-16 bg-white dark:bg-slate-100 rounded-2xl flex items-center justify-center shadow-xl p-2">
+                <Logo className="w-full h-full object-contain" />
               </div>
               <div>
                 <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100">
@@ -129,8 +141,8 @@ const GuestDashboardLogin = () => {
         <div className="bg-white dark:bg-gray-900 rounded-3xl shadow-2xl p-8 md:p-10 border border-gray-100 dark:border-gray-800">
           {/* Mobile Logo */}
           <div className="md:hidden flex items-center justify-center gap-3 mb-8">
-            <div className="w-12 h-12 bg-linear-to-br from-teal-500 to-emerald-500 rounded-xl flex items-center justify-center shadow-lg">
-              <Hotel className="w-6 h-6 text-white" />
+            <div className="w-12 h-12 bg-white dark:bg-slate-100 rounded-xl flex items-center justify-center shadow-lg p-1.5 border border-gray-100">
+              <Logo className="w-full h-full object-contain" />
             </div>
             <span className="text-2xl font-bold text-gray-900 dark:text-gray-100">
               Stay<span className="text-teal-600">Haven</span>
@@ -138,9 +150,14 @@ const GuestDashboardLogin = () => {
           </div>
 
           <div className="text-center mb-8">
-            <h3 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Guest Dashboard Login</h3>
-            <p className="text-gray-600 dark:text-gray-400">Enter your credentials to access your dashboard</p>
+            <h3 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Sign in to StayHaven</h3>
+            <p className="text-gray-600 dark:text-gray-400">Manage your bookings, stay and room service</p>
           </div>
+          {notice && (
+            <p role="status" className="mb-6 flex items-start gap-2 rounded-xl border border-teal-100 bg-teal-50 px-4 py-3 text-sm text-teal-800 dark:border-teal-900/40 dark:bg-teal-900/20 dark:text-teal-200">
+              <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />{notice}
+            </p>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Email Field */}
@@ -221,42 +238,39 @@ const GuestDashboardLogin = () => {
                 </>
               ) : (
                 <>
-                  Sign In to Dashboard
+                  Sign In
                   <ArrowRight className="w-5 h-5" />
                 </>
               )}
             </button>
           </form>
 
-          {/* Divider */}
-          <div className="relative my-8">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-gray-200 dark:border-gray-700"></div>
-            </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-4 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400">Need to book a room?</span>
-            </div>
-          </div>
+          {GOOGLE_ENABLED && (
+            <>
+              <div className="relative my-6">
+                <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-gray-200 dark:border-gray-700"></div></div>
+                <div className="relative flex justify-center text-sm"><span className="px-4 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400">or</span></div>
+              </div>
+              <div className="flex justify-center">
+                <GoogleLogin onSuccess={handleGoogle} onError={() => toast.error('Google sign-in failed. Please try again.')} text="signin_with" shape="pill" width="300" />
+              </div>
+            </>
+          )}
 
-          {/* Public Login Link */}
-          <div className="text-center">
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="min-h-[44px] text-teal-600 hover:text-teal-700 font-medium transition-colors inline-flex items-center gap-2"
-            >
-              Browse Hotels & Book Now
-              <ArrowRight className="w-4 h-4" />
+          <p className="mt-8 text-center text-sm text-gray-600 dark:text-gray-400">
+            New to StayHaven?{' '}
+            <button type="button" onClick={toRegister} className="min-h-[44px] font-semibold text-teal-600 hover:text-teal-700 transition-colors">
+              Create an account
             </button>
-          </div>
-
-          {/* Help Text */}
-          <div className="mt-8 p-4 bg-teal-50 dark:bg-teal-900/20 rounded-xl border border-teal-100 dark:border-teal-900/40">
-            <p className="text-sm text-gray-700 dark:text-gray-300 text-center">
-              <strong>Note:</strong> This login is for guests with confirmed bookings. 
-              Check your email for login credentials sent by the hotel staff.
-            </p>
-          </div>
+          </p>
+          <p className="text-center text-sm text-gray-600 dark:text-gray-400">
+            <button type="button" onClick={() => navigate('/hotels')} className="min-h-[44px] text-teal-600 hover:text-teal-700 font-medium transition-colors inline-flex items-center gap-2">
+              Browse hotels <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </p>
+          <p className="mt-4 p-3 bg-teal-50 dark:bg-teal-900/20 rounded-xl border border-teal-100 dark:border-teal-900/40 text-xs text-gray-700 dark:text-gray-300 text-center">
+            Booked at the hotel desk? Sign in with the email and password the hotel sent you.
+          </p>
         </div>
       </div>
     </div>

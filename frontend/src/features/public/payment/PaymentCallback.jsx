@@ -220,7 +220,7 @@ const PaymentCallback = () => {
           </div>
         )}
         <div className="flex flex-col gap-3">
-          {needsLogin && <button className="px-6 py-3 bg-teal-600 text-white rounded-xl" onClick={() => navigate(`/login?paymentAttempt=${attemptId}`)}>Sign in to check this payment</button>}
+          {needsLogin && <button className="px-6 py-3 bg-teal-600 text-white rounded-xl" onClick={() => navigate(`/guest/login?paymentAttempt=${attemptId}`)}>Sign in to check this payment</button>}
           {validAttempt && (
             <button
               disabled={checking}

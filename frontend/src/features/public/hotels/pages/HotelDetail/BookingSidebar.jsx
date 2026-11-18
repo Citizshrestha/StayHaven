@@ -134,8 +134,8 @@ const BookingSidebar = ({
         hotelName, hotelAddress, hotelImage, totalAmount: quote.total,
         returnUrl: window.location.pathname,
       }));
-      toast.info('Please sign in to continue with your booking', { position: 'top-center', autoClose: 2000 });
-      navigate('/login', { state: { from: window.location.pathname, message: 'Please login to complete your booking' } });
+      // The sign-in page shows this message; your dates and room are kept.
+      navigate('/guest/login', { state: { from: window.location.pathname, message: 'Sign in to finish your booking. Your dates and room are saved.' } });
       return;
     }
     setShowGuestForm(true);

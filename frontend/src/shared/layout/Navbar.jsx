@@ -100,7 +100,7 @@ const Navbar = () => {
   }, []);
 
   const handleLogin = () => {
-    navigate("/login");
+    navigate("/guest/login");
   };
 
   useEffect(() => {
