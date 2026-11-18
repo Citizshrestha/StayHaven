@@ -104,6 +104,7 @@ const ReceptionDashboard = lazy(() => import("../features/staff/reception/pages/
 const ContentManagement = lazy(() => import("../features/staff/superadmin/pages/ContentManagement"));
 const Finance = lazy(() => import("../features/staff/superadmin/pages/Finance"));
 const Memberships = lazy(() => import("../features/staff/superadmin/pages/Memberships"));
+const HotelBilling = lazy(() => import("../features/staff/superadmin/pages/HotelBilling"));
 const ReviewModeration = lazy(() => import("../features/staff/superadmin/pages/ReviewModeration"));
 const SystemConfiguration = lazy(() => import("../features/staff/superadmin/pages/SystemConfiguration"));
 
@@ -154,6 +155,7 @@ const Layout = ({ children }) => {
     '/hotelmanagement',
     '/finance',
     '/member-management',
+    '/hotel-billing',
     '/reviews',
     '/system-config',
     '/contentmanagement',
@@ -364,6 +366,14 @@ const App = () => {
                         element={
                           <ProtectedStaffRoute allowedRoles={DASHBOARD_ROLES.superadmin}>
                             <Memberships />
+                          </ProtectedStaffRoute>
+                        }
+                      />
+                      <Route
+                        path="/hotel-billing"
+                        element={
+                          <ProtectedStaffRoute allowedRoles={DASHBOARD_ROLES.superadmin}>
+                            <HotelBilling />
                           </ProtectedStaffRoute>
                         }
                       />

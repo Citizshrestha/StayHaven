@@ -23,6 +23,7 @@ import LoyaltyManagement from './LoyaltyManagement';
 import ReportsAnalytics from './ReportsAnalytics';
 import NotificationsManagement from './NotificationsManagement';
 import PaymentSettings from './PaymentSettings';
+import StayHavenBills from './StayHavenBills';
 
 const SECTION_TITLES = {
   dashboard: 'Dashboard',
@@ -35,6 +36,7 @@ const SECTION_TITLES = {
   staff: 'Staff Management',
   billing: 'Billing & Payments',
   payments: 'Payment Settings',
+  'stayhaven-bills': 'StayHaven Bills',
   loyalty: 'Loyalty Points',
   reports: 'Reports & Analytics',
   notifications: 'Notifications',
@@ -175,6 +177,8 @@ const HoteladminDashboard = () => {
         return <BillingManagement />;
       case 'payments':
         return <PaymentSettings />;
+      case 'stayhaven-bills':
+        return <StayHavenBills />;
       case 'loyalty':
         return <LoyaltyManagement embedded />;
       case 'reports':

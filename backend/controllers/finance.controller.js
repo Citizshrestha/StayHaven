@@ -11,10 +11,10 @@ import {
   isObjectId,
   toPaisa,
   fromPaisa,
-  getCommissionRate,
-  splitGross,
-  splitGrossRupees,
   sumPaisa,
+  commissionPricer,
+  isCollectedByStayHaven,
+  COMMISSION_BOOKING_FIELDS,
   parseDate,
   csvCell,
 } from "../services/platformFinance.js";
@@ -36,15 +36,15 @@ export const getFinanceOverview = async (req, res) => {
   try {
     const { startDate, endDate } = resolveFinanceDateRange(req.query);
 
-    const [pendingPayouts, outstandingRefunds, failedPayments, bookings, rate] = await Promise.all([
+    const [pendingPayouts, outstandingRefunds, failedPayments, bookings, pricer] = await Promise.all([
       Payout.find({ status: { $in: ["pending", "scheduled", "processing"] } }).select("netPayout").lean(),
       Refund.find({ status: { $in: ["requested", "under_review", "approved"] } }).select("amount").lean(),
       PaymentTransaction.find({ createdAt: { $gte: startDate, $lte: endDate }, status: "failed" }).select("amount").lean(),
-      Booking.find(paidRevenueMatch(startDate, endDate)).select("totalAmount").lean(),
-      getCommissionRate(),
+      Booking.find(paidRevenueMatch(startDate, endDate)).select(COMMISSION_BOOKING_FIELDS).lean(),
+      commissionPricer(endDate),
     ]);
-
-    const split = splitGrossRupees(sumPaisa(bookings, (b) => b.totalAmount), rate);
+    const rate = pricer.rate;
+    const split = pricer.totalsRupees(bookings);
 
     res.json({
       success: true,
@@ -83,12 +83,12 @@ export const getRevenueSummary = async (req, res) => {
   try {
     const { startDate, endDate } = resolveFinanceDateRange(req.query);
 
-    const [bookings, rate] = await Promise.all([
-      Booking.find(paidRevenueMatch(startDate, endDate)).select("totalAmount createdAt").lean(),
-      getCommissionRate(),
+    const [bookings, pricer] = await Promise.all([
+      Booking.find(paidRevenueMatch(startDate, endDate)).select(`${COMMISSION_BOOKING_FIELDS} createdAt`).lean(),
+      commissionPricer(endDate),
     ]);
-
-    const split = splitGrossRupees(sumPaisa(bookings, (b) => b.totalAmount), rate);
+    const rate = pricer.rate;
+    const split = pricer.totalsRupees(bookings);
 
     const byDay = {};
     bookings.forEach((booking) => {
@@ -132,7 +132,7 @@ export const getRevenueByHotel = async (req, res) => {
       matchStage.hotel = new mongoose.Types.ObjectId(hotelId);
     }
 
-    const [aggregation, total, rate] = await Promise.all([
+    const [aggregation, total, pricer] = await Promise.all([
       Booking.aggregate([
         { $match: matchStage },
         {
@@ -150,13 +150,22 @@ export const getRevenueByHotel = async (req, res) => {
         { $limit: limit },
       ]),
       Booking.aggregate([{ $match: matchStage }, { $group: { _id: "$hotel" } }, { $count: "total" }]),
-      getCommissionRate(),
+      commissionPricer(endDate),
     ]);
+    const pageBookings = aggregation.length
+      ? await Booking.find({ ...matchStage, hotel: { $in: aggregation.map((a) => a._id) } }).select(COMMISSION_BOOKING_FIELDS).lean()
+      : [];
+    const byHotel = new Map();
+    for (const b of pageBookings) {
+      const key = String(b.hotel);
+      if (!byHotel.has(key)) byHotel.set(key, []);
+      byHotel.get(key).push(b);
+    }
 
     res.json({
       success: true,
-      data: aggregation.map(({ grossPaisa, ...item }) => {
-        const split = splitGross(grossPaisa, rate);
+      data: aggregation.map(({ grossPaisa: _grossPaisa, ...item }) => {
+        const split = pricer.totals(byHotel.get(String(item._id)) || []);
         return {
           ...item,
           grossRevenue: fromPaisa(split.gross),
@@ -340,19 +349,24 @@ export const createPayout = async (req, res) => {
       return res.status(409).json({ success: false, message: "A payout already covers part of this period for this hotel" });
     }
 
-    const [bookings, rate] = await Promise.all([
+    const [checkedOut, pricer] = await Promise.all([
       Booking.find({
         hotel: hotelId,
         checkOut: { $gte: from, $lte: to },
         status: "Checked-Out",
         paymentStatus: "paid",
       })
-        .select("totalAmount")
+        .select(COMMISSION_BOOKING_FIELDS)
         .lean(),
-      getCommissionRate(),
+      commissionPricer(to),
     ]);
-
-    const split = splitGrossRupees(sumPaisa(bookings, (b) => b.totalAmount), rate);
+    // A payout hands over only money StayHaven itself received online. Stays the
+    // hotel was paid for directly are billed on the monthly StayHaven bill instead.
+    const bookings = checkedOut.filter(isCollectedByStayHaven);
+    if (!bookings.length) {
+      return badRequest(res, "No online-paid stays checked out in this period, so there is nothing to pay out");
+    }
+    const split = pricer.totalsRupees(bookings);
 
     const payout = new Payout({
       hotel: hotelId,
@@ -746,20 +760,21 @@ export const getFinancialReport = async (req, res) => {
     const { format = "json" } = req.query;
     const { startDate, endDate } = resolveFinanceDateRange(req.query);
 
-    const [bookings, refunds, rate] = await Promise.all([
-      Booking.find(paidRevenueMatch(startDate, endDate)).select("createdAt totalAmount").lean(),
+    const [bookings, refunds, pricer] = await Promise.all([
+      Booking.find(paidRevenueMatch(startDate, endDate)).select(`createdAt ${COMMISSION_BOOKING_FIELDS}`).lean(),
       Refund.find({ requestedAt: { $gte: startDate, $lte: endDate }, status: "processed" }).select("requestedAt amount").lean(),
-      getCommissionRate(),
+      commissionPricer(endDate),
     ]);
 
     const groupedData = {};
     bookings.forEach((booking) => {
       const date = new Date(booking.createdAt).toISOString().split("T")[0];
       if (!groupedData[date]) {
-        groupedData[date] = { date, bookings: 0, gross: 0, refunds: 0 };
+        groupedData[date] = { date, bookings: 0, gross: 0, refunds: 0, items: [] };
       }
       groupedData[date].bookings++;
       groupedData[date].gross += toPaisa(booking.totalAmount);
+      groupedData[date].items.push(booking);
     });
 
     refunds.forEach((refund) => {
@@ -770,7 +785,7 @@ export const getFinancialReport = async (req, res) => {
     const report = Object.values(groupedData)
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((row) => {
-        const split = splitGross(row.gross, rate);
+        const split = pricer.totals(row.items);
         return {
           date: row.date,
           bookings: row.bookings,

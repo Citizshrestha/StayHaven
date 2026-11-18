@@ -1,0 +1,40 @@
+/* Hotel Bills: builds on Finance.css and Memberships.css. */
+.hb-due { background: #fef3c7; color: #b45309; }
+.hb-check { background: #dbeafe; color: #1d4ed8; }
+.hb-paid { background: #d1fae5; color: #059669; }
+.hb-none, .hb-void { background: #f1f5f9; color: #64748b; }
+.hb-overdue { background: #fee2e2; color: #dc2626; margin-left: 0.35rem; }
+.hb-warn { color: #b45309; }
+.hb-banner { margin: 0 0 1rem; padding: 0.75rem 1rem; border-radius: 10px; background: #fef3c7; color: #92400e; font-size: 0.8125rem; }
+.hb-toolbar { flex-wrap: wrap; gap: 0.75rem; }
+.hb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.hb-month { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; font-weight: 600; color: #475569; }
+.hb-month input { min-height: 36px; padding: 0 0.6rem; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 0.8125rem; color: #0f172a; background: #fff; }
+.hb-generate .fin-panel-header p { max-width: 640px; }
+.hb-facts { margin: 1rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.4rem; font-size: 0.8125rem; color: #475569; }
+.hb-facts a { color: #047857; font-weight: 600; }
+.hb-fee { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.hb-fee input { width: 170px; min-height: 34px; padding: 0 0.6rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.8125rem; }
+.hb-detail { max-width: 860px; }
+.hb-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.hb-h3 { margin: 1.25rem 0 0.5rem; font-size: 0.875rem; font-weight: 700; }
+.hb-lines td, .hb-lines th { font-size: 0.8125rem; }
+.hb-totals { margin: 1rem 0 0 auto; max-width: 340px; display: grid; gap: 0.35rem; font-size: 0.875rem; }
+.hb-totals > div { display: flex; justify-content: space-between; gap: 1rem; }
+.hb-totals dt { color: #64748b; }
+.hb-totals dd { margin: 0; font-variant-numeric: tabular-nums; }
+.hb-total { border-top: 1px solid #e2e8f0; padding-top: 0.4rem; font-weight: 700; }
+.hb-total dt { color: inherit; }
+.hb-note { margin: 1rem 0 0; padding: 0.75rem 1rem; border-radius: 10px; background: #f8fafc; font-size: 0.8125rem; }
+.hb-note ul { margin: 0.35rem 0 0; padding-left: 1.1rem; }
+.sa-layout.dark .hb-month input, .sa-layout.dark .hb-fee input { background: #0f172a; border-color: #475569; color: #f8fafc; }
+.sa-layout.dark .hb-month, .sa-layout.dark .hb-facts { color: #cbd5e1; }
+.sa-layout.dark .hb-banner { background: rgba(245, 158, 11, 0.15); color: #fcd34d; }
+.sa-layout.dark .hb-facts a { color: #5eead4; }
+@media (max-width: 640px) {
+  .hb-tools, .hb-tools .mem-search { width: 100%; }
+  .hb-month { flex: 1; }
+  .hb-month input { flex: 1; }
+  .hb-totals { max-width: none; }
+  .hb-fee input { flex: 1; width: auto; }
+}

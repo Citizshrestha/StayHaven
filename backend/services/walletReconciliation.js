@@ -3,6 +3,7 @@ import { WalletPaymentAttempt as Attempt } from '../models/walletPaymentAttempt.
 import { Booking } from '../models/booking.schema.js';
 import { reconcilePayment } from './walletPaymentService.js';
 import { expireDueMemberships, sendMembershipConfirmation } from './membershipService.js';
+import { hotelBillingTick } from './hotelBillingService.js';
 import { createLogger } from '../utils/logger.js';
 
 const logger = createLogger('WalletReconciliation');
@@ -72,6 +73,9 @@ export function startWalletReconciliation() {
     running = true;
     try { await reconcileWalletBatch(); }
     catch { logger.error('Wallet reconciliation batch failed; next interval will retry'); }
+    // Monthly StayHaven bills to hotels: generation, emails and reminders.
+    try { await hotelBillingTick(); }
+    catch (err) { logger.error('Hotel billing run failed; next interval will retry', { reason: err?.message }); }
     finally { running = false; }
   }, 60000);
   timer.unref();

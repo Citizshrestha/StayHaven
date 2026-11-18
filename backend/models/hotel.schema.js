@@ -129,6 +129,10 @@ const hotelSchema = new mongoose.Schema({
     accountNumber: { type: String, trim: true, maxlength: 64 },
     branch: { type: String, trim: true, maxlength: 120 },
   },
+  // When the superadmin last approved the hotel; the listing fee is pro-rated from here.
+  approvedAt: { type: Date },
+  // Monthly listing fee for this hotel only, in paisa; null means the platform default.
+  listingFeePaisa: { type: Number, default: null, min: 0, max: 100000000 },
   // Which payment QRs the hotel has uploaded (images live in HotelPaymentQr).
   paymentQrProviders: { type: [{ type: String, enum: ['esewa', 'khalti', 'bank'] }], default: [] },
   // Restaurant bill configuration (dine-in + takeaway tabs). Menu prices are

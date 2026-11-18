@@ -19,3 +19,8 @@ export const savePaymentQr = (hotelId, provider, { file, payeeName, payeeId }) =
   return api.put(`${base(hotelId)}/qr/${provider}`, form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60000 });
 };
 export const deletePaymentQr = (hotelId, provider) => api.delete(`${base(hotelId)}/qr/${provider}`);
+
+// StayHaven's monthly bills to this hotel.
+export const getStayHavenBills = (hotelId, params = {}) => api.get(`/hotels/${encodeURIComponent(hotelId)}/stayhaven-bills`, { params });
+export const getStayHavenBill = (hotelId, billId) => api.get(`/hotels/${encodeURIComponent(hotelId)}/stayhaven-bills/${encodeURIComponent(billId)}`);
+export const reportStayHavenPayment = (hotelId, billId, body) => api.post(`/hotels/${encodeURIComponent(hotelId)}/stayhaven-bills/${encodeURIComponent(billId)}/payment`, body);

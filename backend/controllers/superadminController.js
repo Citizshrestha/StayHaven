@@ -4,7 +4,7 @@ import { User } from '../models/user.schema.js';
 import { Guest } from '../models/guest.schema.js';
 import { Review } from '../models/review.model.js';
 import { parsePaging } from '../utils/searchQuery.js';
-import { getCommissionRate, splitGross, sumPaisa, toPaisa, fromPaisa } from '../services/platformFinance.js';
+import { sumPaisa, fromPaisa, commissionPricer, COMMISSION_BOOKING_FIELDS } from '../services/platformFinance.js';
 
 /**
  * Super Admin Controller
@@ -58,17 +58,21 @@ export const getDashboardMetrics = async (req, res) => {
       status: { $in: ['Confirmed', 'Checked-In', 'Checked-Out'] },
       paymentStatus: 'paid',
     });
-    const [currentBookings, previousBookings, rate] = await Promise.all([
-      Booking.find(revenueQuery(startDate, now)).select('totalAmount user').lean(),
-      Booking.find(revenueQuery(previousStartDate, startDate, '$lt')).select('totalAmount user').lean(),
-      getCommissionRate(),
+    const [currentBookings, previousBookings, pricer] = await Promise.all([
+      Booking.find(revenueQuery(startDate, now)).select(`${COMMISSION_BOOKING_FIELDS} user`).lean(),
+      Booking.find(revenueQuery(previousStartDate, startDate, '$lt')).select(`${COMMISSION_BOOKING_FIELDS} user`).lean(),
+      commissionPricer(now),
     ]);
 
     const currentGross = sumPaisa(currentBookings, (b) => b.totalAmount);
     const previousGross = sumPaisa(previousBookings, (b) => b.totalAmount);
-    const currentCommission = splitGross(currentGross, rate).commission;
+    const currentCommission = pricer.totals(currentBookings).commission;
+    const previousCommission = pricer.totals(previousBookings).commission;
 
-    // Commission is a fixed share of gross, so both change by the same %.
+    // Commission now depends on each booking's source and hotel rate, so it has its own change %.
+    const commissionChange = previousCommission > 0
+      ? ((currentCommission - previousCommission) / previousCommission) * 100
+      : 0;
     const revenueChange = previousGross > 0
       ? ((currentGross - previousGross) / previousGross) * 100
       : 0;
@@ -107,9 +111,9 @@ export const getDashboardMetrics = async (req, res) => {
       },
       commission: {
         value: fromPaisa(currentCommission),
-        change: parseFloat(revenueChange.toFixed(1)),
-        trend: revenueChange >= 0 ? 'up' : 'down',
-        averageRate: rate,
+        change: parseFloat(commissionChange.toFixed(1)),
+        trend: commissionChange >= 0 ? 'up' : 'down',
+        averageRate: pricer.rate,
         currency: 'NPR'
       },
       activeUsers: {
@@ -148,14 +152,14 @@ export const getRecentBookings = async (req, res) => {
   try {
     const { limit } = parsePaging(req.query, { defaultLimit: 10, maxLimit: 50 });
 
-    const [bookings, rate] = await Promise.all([
+    const [bookings, pricer] = await Promise.all([
       Booking.find()
         .populate('hotel', 'name')
         .populate('user', 'fullname email')
         .sort({ createdAt: -1 })
         .limit(limit)
         .lean(),
-      getCommissionRate(),
+      commissionPricer(),
     ]);
 
     // Payment status label/colour; a cancelled booking is shown as cancelled
@@ -176,7 +180,7 @@ export const getRecentBookings = async (req, res) => {
     const formattedBookings = bookings.map(booking => {
       const guestName = booking.user?.fullname || booking.guestInfo?.name || 'Guest';
       const guestEmail = booking.user?.email || booking.guestInfo?.email || 'N/A';
-      const commission = fromPaisa(splitGross(toPaisa(booking.totalAmount), rate).commission);
+      const commission = fromPaisa(pricer.line(booking).commissionPaisa);
       const [status, statusType] = paymentLabel(booking);
 
       return {
@@ -331,16 +335,16 @@ export const getRevenueAnalytics = async (req, res) => {
     }
 
     const statusFilter = { status: { $in: ['Confirmed', 'Checked-In', 'Checked-Out'] }, paymentStatus: 'paid' };
-    const [bookings, previousBookings, rate] = await Promise.all([
-      Booking.find({ createdAt: { $gte: startDate, $lte: now }, ...statusFilter }).select('totalAmount createdAt').lean(),
+    const [bookings, previousBookings, pricer] = await Promise.all([
+      Booking.find({ createdAt: { $gte: startDate, $lte: now }, ...statusFilter }).select(`${COMMISSION_BOOKING_FIELDS} createdAt`).lean(),
       Booking.find({ createdAt: { $gte: previousStartDate, $lt: startDate }, ...statusFilter }).select('totalAmount').lean(),
-      getCommissionRate(),
+      commissionPricer(now),
     ]);
 
-    // Calculate net sales and commission (integer paisa, configured rate)
+    // Net sales and StayHaven's commission (integer paisa, room price of StayHaven bookings only)
     const netSalesPaisa = sumPaisa(bookings, (b) => b.totalAmount);
     const netSales = fromPaisa(netSalesPaisa);
-    const platformFee = fromPaisa(splitGross(netSalesPaisa, rate).commission);
+    const platformFee = fromPaisa(pricer.totals(bookings).commission);
     const previousSales = fromPaisa(sumPaisa(previousBookings, (b) => b.totalAmount));
     const growthRate = previousSales > 0
       ? ((netSales - previousSales) / previousSales) * 100

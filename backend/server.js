@@ -40,6 +40,7 @@ import profileRoutes from "./routes/profileRoutes.js";
 import walletPaymentRoutes from "./routes/walletPaymentRoutes.js";
 import membershipRoutes from "./routes/membershipRoutes.js";
 import superadminMembershipRoutes from "./routes/superadminMembershipRoutes.js";
+import superadminHotelBillingRoutes from "./routes/superadminHotelBillingRoutes.js";
 import { startWalletReconciliation } from "./services/walletReconciliation.js";
 import { handleStripeWebhook } from "./controllers/paymentController.js";
 import cookieParser from "cookie-parser";
@@ -388,6 +389,7 @@ app.use("/api/v1/superadmin", superadminRoutes); // Super Admin platform managem
 app.use("/api/v1/superadmin/finance", financeRoutes); // Super Admin finance module
 app.use("/api/v1/superadmin/reviews", reviewModerationRoutes); // Super Admin review moderation
 app.use("/api/v1/superadmin/memberships", superadminMembershipRoutes); // Memberships: bank transfers, members, bank account
+app.use("/api/v1/superadmin/hotel-bills", superadminHotelBillingRoutes); // Monthly StayHaven bills to hotels
 app.use("/api/v1/superadmin/system", systemConfigRoutes); // Super Admin system configuration
 app.use("/api/v1/content", contentRoutes);
 app.use("/api/content", contentRoutes);
