@@ -14,6 +14,7 @@ import {
   Star,
   Users,
   UtensilsCrossed,
+  Wallet,
   X,
 } from 'lucide-react';
 import ThemeToggle from '../../../../shared/ui/ThemeToggle';
@@ -138,6 +139,7 @@ const Sidebar = ({
 
         <span className={styles.sectionLabel}>Finance</span>
         <NavItem {...nav} id="billing" label="Billing & Payments" Icon={CreditCard} iconClass="iconBilling" />
+        <NavItem {...nav} id="payments" label="Payment Settings" Icon={Wallet} iconClass="iconBilling" />
         <NavItem {...nav} id="loyalty" label="Loyalty Points" Icon={Star} iconClass="iconLoyalty" />
 
         <span className={styles.sectionLabel}>Insights</span>

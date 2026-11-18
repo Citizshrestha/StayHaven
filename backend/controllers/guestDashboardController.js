@@ -28,6 +28,7 @@ import { emitToHotel, emitToUser } from "../config/socket.js";
 import { announceGuestOrder } from "../services/guestOrderAlerts.js";
 import { priceMenuLines, sendPricingError } from "../services/orderPricing.js";
 import * as Sentry from "@sentry/node";
+import { acceptsDirectPayment } from "../utils/hotelPayments.js";
 
 
 // ──────────────────────────────────────────────────────────────────────
@@ -403,7 +404,7 @@ export const getUserOrders = asyncHandler(async (req, res) => {
 
   const [orders, total] = await Promise.all([
     Order.find(query)
-      .populate("hotel", "name bankTransferAccount")
+      .populate("hotel", "name bankTransferAccount paymentQrProviders")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -462,7 +463,7 @@ export const getUserInvoices = asyncHandler(async (req, res) => {
   // Rs 0 outstanding whenever the "paid" filter was active.
   const [invoices, invoiceTotal, balanceAgg] = await Promise.all([
     Invoice.find(invoiceQuery)
-      .populate("hotel", "name bankTransferAccount")
+      .populate("hotel", "name bankTransferAccount paymentQrProviders")
       .populate("booking", "bookingId status")
       .sort({ issuedAt: -1 })
       .skip(skip)
@@ -495,7 +496,7 @@ export const getUserInvoices = asyncHandler(async (req, res) => {
   // exactly what the hotel's Bills screen shows and collects.
   const tabFilter = await guestRoomTabFilter(userId);
   const tabs = await DiningSession.find({ ...tabFilter, status: { $in: ["open", "closed"] } })
-    .populate("hotel", "name bankTransferAccount")
+    .populate("hotel", "name bankTransferAccount paymentQrProviders")
     .populate("booking", "bookingId status")
     .sort({ openedAt: -1 })
     .limit(100)
@@ -759,9 +760,8 @@ export const payOrder = asyncHandler(async (req, res) => {
 
   if (paymentMethod === 'bank') {
     const targetHotelId = order?.hotel || roomTab?.hotel || (await Invoice.findById(targetId).select('hotel').lean())?.hotel;
-    const hotelAccount = await Hotel.findById(targetHotelId).select('bankTransferAccount').lean();
-    const account = hotelAccount?.bankTransferAccount;
-    if (!account?.enabled || !account.accountName || !account.bankName || !account.accountNumber) {
+    const hotelAccount = await Hotel.findById(targetHotelId).select('bankTransferAccount paymentQrProviders').lean();
+    if (!acceptsDirectPayment(hotelAccount)) {
       return res.status(400).json({ success: false, message: 'Bank transfer is not configured for this hotel' });
     }
   }

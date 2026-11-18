@@ -17,6 +17,10 @@ import { createAdminHotel, getAdminHotelById, getAdminHotels, getAdminHotelStats
 import { protect, authorize } from '../middleware/authMiddleware.js';
 import { writeOperationLimiter } from '../middleware/rateLimiter.js';
 import { sanitizeAll } from '../middleware/sanitization.js';
+import multer from 'multer';
+import { csrfProtection } from '../middleware/csrf.js';
+import { getPaymentSettings, saveBankAccount, saveQr, deleteQr } from '../controllers/hotelPaymentSettingsController.js';
+import { QR_MAX_BYTES } from '../utils/hotelPayments.js';
 
 const router = express.Router();
 
@@ -41,6 +45,27 @@ router.get('/owner/my-hotels', protect, authorize('owner', 'hoteladmin'), getMyH
 router.put('/:id', protect, authorize('owner', 'hoteladmin'), writeOperationLimiter, updateHotel);
 router.delete('/:id', protect, authorize('owner'), writeOperationLimiter, deleteHotel);
 router.get('/:id/statistics', protect, authorize('owner', 'hoteladmin'), getHotelStatistics);
+
+// Where guests pay the hotel directly: bank account and the hotel's own QR codes.
+const qrUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: QR_MAX_BYTES, files: 1 },
+  fileFilter: (req, file, cb) => (['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.mimetype)
+    ? cb(null, true)
+    : cb(Object.assign(new Error('Only PNG, JPEG or WEBP images are allowed'), { status: 400 }), false)),
+});
+const singleQrImage = (req, res, next) => qrUpload.single('image')(req, res, (err) => {
+  if (!err) return next();
+  const message = err.code === 'LIMIT_FILE_SIZE'
+    ? `QR image must be ${Math.round(QR_MAX_BYTES / 1024)} KB or smaller`
+    : err.message || 'Invalid image upload';
+  return res.status(400).json({ success: false, message });
+});
+const paymentStaff = [protect, authorize('owner', 'hoteladmin')];
+router.get('/:id/payment-settings', ...paymentStaff, getPaymentSettings);
+router.put('/:id/payment-settings/bank-account', ...paymentStaff, csrfProtection, writeOperationLimiter, saveBankAccount);
+router.put('/:id/payment-settings/qr/:provider', ...paymentStaff, csrfProtection, writeOperationLimiter, singleQrImage, saveQr);
+router.delete('/:id/payment-settings/qr/:provider', ...paymentStaff, csrfProtection, writeOperationLimiter, deleteQr);
 
 // Admin only routes
 // Platform moderation is superadmin-only: `admin` is a company-level role and

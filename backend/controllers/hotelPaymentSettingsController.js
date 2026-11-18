@@ -1,0 +1,135 @@
+import mongoose from 'mongoose';
+import { Hotel } from '../models/hotel.schema.js';
+import { HotelPaymentQr } from '../models/hotelPaymentQr.schema.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { logAudit } from '../middleware/auditLogger.js';
+import { isAllowedImageBuffer } from '../middleware/upload.js';
+import { hotelWriteFilter } from './hotelController.js';
+import { cleanBankAccount, QR_PROVIDERS, QR_PROVIDER_LABELS } from '../utils/hotelPayments.js';
+
+// Where a hotel tells guests to pay it directly: its bank account and its own
+// eSewa / Khalti / bank QR codes. Edited by the hotel's admin or owner.
+
+const roleOf = (req) => req.user?.role?.name || req.user?.companyRole;
+
+const findEditableHotel = async (req) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return null;
+  return Hotel.findOne(hotelWriteFilter(req, roleOf(req), { allowHotelAdmin: true }))
+    .select('name bankTransferAccount paymentQrProviders');
+};
+
+const notFound = (res) => res.status(404).json({ success: false, message: 'Hotel not found or access denied' });
+
+const imageMime = (buf) => {
+  if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg';
+  if (buf[0] === 0x89 && buf[1] === 0x50) return 'image/png';
+  return 'image/webp';
+};
+
+const qrView = (q) => ({
+  provider: q.provider,
+  label: QR_PROVIDER_LABELS[q.provider],
+  payeeName: q.payeeName,
+  payeeId: q.payeeId || '',
+  updatedAt: q.updatedAt,
+  image: `data:${q.mimeType};base64,${Buffer.from(q.image.buffer || q.image).toString('base64')}`,
+});
+
+const accountView = (a = {}) => ({
+  enabled: a.enabled === true,
+  accountName: a.accountName || '',
+  bankName: a.bankName || '',
+  accountNumber: a.accountNumber || '',
+  branch: a.branch || '',
+});
+
+// @route GET /api/v1/hotels/:id/payment-settings
+export const getPaymentSettings = asyncHandler(async (req, res) => {
+  const hotel = await findEditableHotel(req);
+  if (!hotel) return notFound(res);
+  const qrs = await HotelPaymentQr.find({ hotel: hotel._id }).lean();
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    data: {
+      hotelName: hotel.name,
+      bankAccount: accountView(hotel.bankTransferAccount),
+      qrs: qrs.sort((x, y) => QR_PROVIDERS.indexOf(x.provider) - QR_PROVIDERS.indexOf(y.provider)).map(qrView),
+      providers: QR_PROVIDERS.map((id) => ({ id, label: QR_PROVIDER_LABELS[id] })),
+    },
+  });
+});
+
+// @route PUT /api/v1/hotels/:id/payment-settings/bank-account
+export const saveBankAccount = asyncHandler(async (req, res) => {
+  const hotel = await findEditableHotel(req);
+  if (!hotel) return notFound(res);
+  const { account, error } = cleanBankAccount(req.body);
+  if (error) return res.status(400).json({ success: false, message: error });
+  const before = accountView(hotel.bankTransferAccount);
+  hotel.bankTransferAccount = account;
+  await hotel.save({ validateModifiedOnly: true });
+  await logAudit(req.user._id, 'hotel_bank_account_update', 'hotel', hotel._id, before, account, req);
+  res.json({ success: true, message: account.enabled ? 'Bank account saved' : 'Bank account saved (bank transfer is off)', data: accountView(account) });
+});
+
+const text = (v, max) => (typeof v === 'string' ? v.replace(/[<>]/g, '').trim().slice(0, max) : '');
+
+// @route PUT /api/v1/hotels/:id/payment-settings/qr/:provider  (multipart: image, payeeName, payeeId)
+export const saveQr = asyncHandler(async (req, res) => {
+  const { provider } = req.params;
+  if (!QR_PROVIDERS.includes(provider)) return res.status(400).json({ success: false, message: 'Unknown QR type' });
+  const hotel = await findEditableHotel(req);
+  if (!hotel) return notFound(res);
+
+  const payeeName = text(req.body?.payeeName, 120);
+  const payeeId = text(req.body?.payeeId, 64);
+  if (payeeName.length < 3) {
+    return res.status(400).json({ success: false, message: 'Enter the name shown when guests scan this QR (at least 3 characters)' });
+  }
+  if (payeeId && !/^[A-Za-z0-9 +@._-]{3,64}$/.test(payeeId)) {
+    return res.status(400).json({ success: false, message: 'The wallet ID or account number has characters that are not allowed' });
+  }
+
+  const existing = await HotelPaymentQr.findOne({ hotel: hotel._id, provider }).select('_id payeeName payeeId').lean();
+  const file = req.file?.buffer;
+  if (file && !isAllowedImageBuffer(file)) {
+    return res.status(400).json({ success: false, message: 'The file is not a valid PNG, JPEG or WEBP image' });
+  }
+  if (!file && !existing) {
+    return res.status(400).json({ success: false, message: 'Upload the QR image' });
+  }
+
+  const set = { payeeName, payeeId, updatedBy: req.user._id };
+  if (file) Object.assign(set, { image: file, mimeType: imageMime(file) });
+  let saved;
+  try {
+    saved = await HotelPaymentQr.findOneAndUpdate(
+      { hotel: hotel._id, provider },
+      { $set: set, $setOnInsert: { hotel: hotel._id, provider } },
+      { upsert: true, new: true, runValidators: true },
+    ).lean();
+  } catch (err) {
+    // Two uploads racing for a brand-new QR: the loser retries as an update.
+    if (err?.code !== 11000) throw err;
+    saved = await HotelPaymentQr.findOneAndUpdate({ hotel: hotel._id, provider }, { $set: set }, { new: true, runValidators: true }).lean();
+  }
+  await Hotel.updateOne({ _id: hotel._id }, { $addToSet: { paymentQrProviders: provider } });
+  await logAudit(req.user._id, existing ? 'hotel_payment_qr_update' : 'hotel_payment_qr_add', 'hotel', hotel._id,
+    existing ? { provider, payeeName: existing.payeeName, payeeId: existing.payeeId } : null,
+    { provider, payeeName, payeeId, imageReplaced: Boolean(file) }, req);
+  res.status(existing ? 200 : 201).json({ success: true, message: `${QR_PROVIDER_LABELS[provider]} QR saved`, data: qrView(saved) });
+});
+
+// @route DELETE /api/v1/hotels/:id/payment-settings/qr/:provider
+export const deleteQr = asyncHandler(async (req, res) => {
+  const { provider } = req.params;
+  if (!QR_PROVIDERS.includes(provider)) return res.status(400).json({ success: false, message: 'Unknown QR type' });
+  const hotel = await findEditableHotel(req);
+  if (!hotel) return notFound(res);
+  const removed = await HotelPaymentQr.findOneAndDelete({ hotel: hotel._id, provider }).select('payeeName payeeId').lean();
+  await Hotel.updateOne({ _id: hotel._id }, { $pull: { paymentQrProviders: provider } });
+  if (!removed) return res.status(404).json({ success: false, message: 'That QR was already removed' });
+  await logAudit(req.user._id, 'hotel_payment_qr_delete', 'hotel', hotel._id, { provider, payeeName: removed.payeeName }, null, req);
+  res.json({ success: true, message: `${QR_PROVIDER_LABELS[provider]} QR removed` });
+});
