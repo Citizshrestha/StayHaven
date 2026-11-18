@@ -72,7 +72,7 @@ const clearPendingBooking = () => {
 
 const BookingSidebar = ({
   pricePerNight, hotelName, hotelAddress, hotelImage, hotelId, roomId, roomName,
-  maxGuests = 2, soldOut = false, onDatesChange, taxRate = null,
+  maxGuests = 2, soldOut = false, onDatesChange, taxRate = null, memberDiscount = null,
 }) => {
   const navigate = useNavigate();
   const [pending] = useState(() => takePendingBooking(hotelId));
@@ -98,7 +98,7 @@ const BookingSidebar = ({
 
   const nights = nightsBetween(checkIn, checkOut);
   const datesValid = nights > 0 && nights <= MAX_STAY_NIGHTS;
-  const quote = useMemo(() => quoteStay(pricePerNight, datesValid ? nights : 0, taxRate), [pricePerNight, nights, datesValid, taxRate]);
+  const quote = useMemo(() => quoteStay(pricePerNight, datesValid ? nights : 0, taxRate, memberDiscount?.percent), [pricePerNight, nights, datesValid, taxRate, memberDiscount?.percent]);
   const vatLabel = quote.taxKnown ? `VAT (${quote.taxRate}%)` : 'VAT';
 
   useEffect(() => {
@@ -253,8 +253,14 @@ const BookingSidebar = ({
               <>
                 <div className="flex justify-between gap-3 mb-2.5 text-[15px]">
                   <span className="text-[#546E7A]">{formatRs(pricePerNight)} &times; {nights} night{nights > 1 ? 's' : ''}</span>
-                  <span className="font-semibold text-[#263238] tabular-nums">{formatRs(quote.subtotal)}</span>
+                  <span className="font-semibold text-[#263238] tabular-nums">{formatRs(quote.discount > 0 ? quote.listPrice : quote.subtotal)}</span>
                 </div>
+                {quote.discount > 0 && (
+                  <div className="flex justify-between gap-3 mb-2.5 text-[15px]">
+                    <span className="text-emerald-700">{memberDiscount?.tierName ? `${memberDiscount.tierName} member` : 'Member'} discount ({quote.discountPercent}%)</span>
+                    <span className="font-semibold text-emerald-700 tabular-nums">- {formatRs(quote.discount)}</span>
+                  </div>
+                )}
                 {quote.taxKnown && (
                   <div className="flex justify-between gap-3 mb-4 text-[15px]">
                     <span className="text-[#546E7A]">{vatLabel}</span>
@@ -383,6 +389,7 @@ const BookingSidebar = ({
 BookingSidebar.propTypes = {
   pricePerNight: PropTypes.number.isRequired,
   taxRate: PropTypes.number,
+  memberDiscount: PropTypes.shape({ percent: PropTypes.number, tierName: PropTypes.string }),
   hotelName: PropTypes.string,
   hotelAddress: PropTypes.string,
   hotelImage: PropTypes.string,

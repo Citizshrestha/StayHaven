@@ -32,16 +32,26 @@ export const nightsBetween = (checkIn, checkOut) => {
 /**
  * Mirror of the server's bookingQuote(): same rounding, so the preview equals the charge.
  * `taxRatePercent` is the hotel response's bookingTaxRate. Without it, `taxKnown` is false and
- * the caller shows the room subtotal only.
+ * the caller shows the room subtotal only. `discountPercent` is the signed-in member's plan
+ * discount: it comes off the room price BEFORE VAT, and `subtotal` is the price after it
+ * (the same figure the server stores), with `listPrice` and `discount` showing how it was reached.
  */
-export const quoteStay = (pricePerNight, nights, taxRatePercent) => {
+export const quoteStay = (pricePerNight, nights, taxRatePercent, discountPercent = 0) => {
   const price = Number(pricePerNight);
   const rate = Number(taxRatePercent);
   const taxKnown = taxRatePercent !== null && taxRatePercent !== undefined && Number.isFinite(rate) && rate >= 0;
-  if (!Number.isFinite(price) || price <= 0 || nights <= 0) return { nights: 0, subtotal: 0, taxes: 0, total: 0, taxRate: taxKnown ? rate : null, taxKnown };
-  const subtotalPaisa = Math.round(price * 100) * nights;
+  const percent = Number(discountPercent);
+  const validPercent = Number.isFinite(percent) && percent > 0 && percent <= 50 ? percent : 0;
+  if (!Number.isFinite(price) || price <= 0 || nights <= 0) return { nights: 0, listPrice: 0, discount: 0, discountPercent: 0, subtotal: 0, taxes: 0, total: 0, taxRate: taxKnown ? rate : null, taxKnown };
+  const listPaisa = Math.round(price * 100) * nights;
+  const discountPaisa = Math.round((listPaisa * validPercent) / 100 / 100) * 100;
+  const subtotalPaisa = listPaisa - discountPaisa;
   const taxPaisa = taxKnown ? Math.round((subtotalPaisa * rate) / 100 / 100) * 100 : 0;
-  return { nights, subtotal: subtotalPaisa / 100, taxes: taxPaisa / 100, total: (subtotalPaisa + taxPaisa) / 100, taxRate: taxKnown ? rate : null, taxKnown };
+  return {
+    nights, listPrice: listPaisa / 100, discount: discountPaisa / 100, discountPercent: discountPaisa > 0 ? validPercent : 0,
+    subtotal: subtotalPaisa / 100, taxes: taxPaisa / 100, total: (subtotalPaisa + taxPaisa) / 100,
+    taxRate: taxKnown ? rate : null, taxKnown,
+  };
 };
 
 /**

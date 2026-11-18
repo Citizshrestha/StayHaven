@@ -12,6 +12,7 @@ const STAFF_AND_OPERATIONAL_PREFIXES = [
   '/usermanagement',
   '/hotelmanagement',
   '/finance',
+  '/member-management',
   '/reviews',
   '/system-config',
   '/contentmanagement',

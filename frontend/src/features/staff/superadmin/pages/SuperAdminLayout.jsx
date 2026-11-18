@@ -48,6 +48,7 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
     { id: 'users', label: 'User Management', icon: 'group', path: '/usermanagement' },
     { id: 'hotels', label: 'Hotel Management', icon: 'apartment', path: '/hotelmanagement' },
     { id: 'finance', label: 'Finance', icon: 'payments', path: '/finance' },
+    { id: 'memberships', label: 'Memberships', icon: 'workspace_premium', path: '/member-management' },
     { id: 'reviews', label: 'Review Moderation', icon: 'rate_review', path: '/reviews' },
     { id: 'content', label: 'Content Management', icon: 'wysiwyg', path: '/contentmanagement' },
     { id: 'config', label: 'System Configuration', icon: 'tune', path: '/system-config' },

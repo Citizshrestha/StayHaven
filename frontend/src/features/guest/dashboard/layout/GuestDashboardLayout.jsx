@@ -11,7 +11,7 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, UtensilsCrossed, CalendarDays, Receipt, MessageSquare, MessagesSquare, User, LogOut, HelpCircle, Moon, Sun, Settings,
+  LayoutDashboard, UtensilsCrossed, CalendarDays, Receipt, MessageSquare, MessagesSquare, User, LogOut, HelpCircle, Moon, Sun, Settings, Crown,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { logout } from '../../../../core/api/services/auth.service';
@@ -37,6 +37,7 @@ const navItems = [
   { path: '/guest-dashboard/room-service', icon: UtensilsCrossed, label: 'Room Service', tone: 'g-tone-orange' },
   { path: '/guest-dashboard/bookings', icon: CalendarDays, label: 'My Bookings', tone: 'g-tone-sky' },
   { path: '/guest-dashboard/billing', icon: Receipt, label: 'Billing', tone: 'g-tone-teal' },
+  { path: '/guest-dashboard/membership', icon: Crown, label: 'Membership', tone: 'g-tone-indigo' },
   { path: '/guest-dashboard/requests', icon: MessageSquare, label: 'Requests', tone: 'g-tone-amber' },
   { path: '/guest-dashboard/profile', icon: User, label: 'Profile', tone: 'g-tone-rose' },
   { path: '/guest-dashboard/settings', icon: Settings, label: 'Settings', tone: 'bg-(--g-neutral-bg) text-(--g-neutral-text)' },

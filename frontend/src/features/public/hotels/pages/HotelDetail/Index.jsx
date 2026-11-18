@@ -11,6 +11,7 @@ import { getHotelById } from '../../../../../core/api/services/hotel.service';
 import { getWishlist, toggleWishlist } from '../../../../../core/api/services/user.service';
 import { fetchHotelReviews, fetchRoomAvailability } from '../../lib/publicHotelApi';
 import { formatRs } from '../../lib/money';
+import { useMemberDiscount } from '../../lib/useMemberDiscount';
 import { usePageMeta } from '../../lib/pageMeta';
 
 const AMENITY_LABELS = {
@@ -34,6 +35,7 @@ const formatReviewDate = (value) => {
 const HotelDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const memberDiscount = useMemberDiscount();
   const [activeTab, setActiveTab] = useState('overview');
   const [mobileBookingOpen, setMobileBookingOpen] = useState(false);
   const [expandedReviews, setExpandedReviews] = useState({});
@@ -202,6 +204,7 @@ const HotelDetail = () => {
       key={hotel._id}
       pricePerNight={Number(pricePerNight) || 0}
       taxRate={Number.isFinite(hotel.bookingTaxRate) ? hotel.bookingTaxRate : null}
+      memberDiscount={memberDiscount}
       hotelName={hotel.name}
       hotelAddress={[hotel.location?.address, hotel.location?.city].filter(Boolean).join(', ')}
       hotelImage={hotel.images?.[0]}

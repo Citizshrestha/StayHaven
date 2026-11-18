@@ -275,7 +275,7 @@ async function fulfillBooking(txn, session) {
         quote.totalPaisa !== totalPaisa || quote.subtotalPaisa + quote.taxPaisa !== totalPaisa) {
       throw new AppError("Stored booking quote is inconsistent", 409);
     }
-    charges = { room: quote.subtotalPaisa / 100, extras: 0, tax: quote.taxPaisa / 100, taxRate: quote.taxRate, total: totalPaisa / 100 };
+    charges = { room: quote.subtotalPaisa / 100, discount: (quote.discountPaisa || 0) / 100, extras: 0, tax: quote.taxPaisa / 100, taxRate: quote.taxRate, total: totalPaisa / 100 };
   }
   await Invoice.findOneAndUpdate(
     { booking: booking._id },

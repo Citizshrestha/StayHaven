@@ -34,6 +34,7 @@ const DashboardView = lazy(() => import("../features/guest/dashboard/pages/Dashb
 const RoomServiceView = lazy(() => import("../features/guest/dashboard/pages/RoomServiceView"));
 const BookingsView = lazy(() => import("../features/guest/dashboard/pages/BookingsView"));
 const BillingView = lazy(() => import("../features/guest/dashboard/pages/BillingView"));
+const MembershipView = lazy(() => import("../features/guest/dashboard/pages/MembershipView"));
 const ProfileView = lazy(() => import("../features/guest/dashboard/pages/ProfileView"));
 const RequestsView = lazy(() => import("../features/guest/dashboard/pages/RequestsView"));
 const ChatView = lazy(() => import("../features/guest/dashboard/pages/ChatView"));
@@ -102,6 +103,7 @@ const ReceptionDashboard = lazy(() => import("../features/staff/reception/pages/
 // ============================================
 const ContentManagement = lazy(() => import("../features/staff/superadmin/pages/ContentManagement"));
 const Finance = lazy(() => import("../features/staff/superadmin/pages/Finance"));
+const Memberships = lazy(() => import("../features/staff/superadmin/pages/Memberships"));
 const ReviewModeration = lazy(() => import("../features/staff/superadmin/pages/ReviewModeration"));
 const SystemConfiguration = lazy(() => import("../features/staff/superadmin/pages/SystemConfiguration"));
 
@@ -151,6 +153,7 @@ const Layout = ({ children }) => {
     '/usermanagement',
     '/hotelmanagement',
     '/finance',
+    '/member-management',
     '/reviews',
     '/system-config',
     '/contentmanagement',
@@ -357,6 +360,14 @@ const App = () => {
                         }
                       />
                       <Route
+                        path="/member-management"
+                        element={
+                          <ProtectedStaffRoute allowedRoles={DASHBOARD_ROLES.superadmin}>
+                            <Memberships />
+                          </ProtectedStaffRoute>
+                        }
+                      />
+                      <Route
                         path="/reviews"
                         element={
                           <ProtectedStaffRoute allowedRoles={DASHBOARD_ROLES.superadmin}>
@@ -410,6 +421,7 @@ const App = () => {
                         <Route path="room-service" element={withSuspense(<RoomServiceView />)} />
                         <Route path="bookings" element={withSuspense(<BookingsView />)} />
                         <Route path="billing" element={withSuspense(<BillingView />)} />
+                        <Route path="membership" element={withSuspense(<MembershipView />)} />
                         <Route path="requests" element={withSuspense(<RequestsView />)} />
                         <Route path="profile" element={withSuspense(<ProfileView />)} />
                         <Route path="settings" element={withSuspense(<SettingsView />)} />

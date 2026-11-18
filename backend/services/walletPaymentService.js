@@ -13,6 +13,8 @@ import { AppError } from '../middleware/errorHandler.js';
 import { toPaisa, bookingQuote } from '../utils/paymentMoney.js';
 import { getBookingTaxRate } from './bookingTax.js';
 import { DiningSession } from '../models/diningSession.schema.js';
+import { MembershipPurchase } from '../models/membershipPurchase.schema.js';
+import { getMemberDiscount, findPurchasableTier, openPurchase, activatePurchase, closePurchase, sendMembershipConfirmation } from './membershipService.js';
 import { findGuestRoomTab, liveTotals, applyTabPaymentInTransaction, settleTabAfterPayment } from './diningSessionService.js';
 import { initiateKhaltiPayment, generateEsewaPaymentData, verifyKhaltiPayment, checkEsewaTransactionStatus, getPaymentGatewayConfig } from './paymentGatewayService.js';
 
@@ -99,7 +101,8 @@ export async function createWalletBooking({ user, body, idempotencyKey }) {
           { status: 'Pending', $or: [{ paymentHoldExpiresAt: { $exists: false } }, { paymentHoldExpiresAt: null }, { paymentHoldExpiresAt: { $gt: new Date() } }] },
         ] }).session(session);
         if (conflict) throw new AppError('Room is already booked for selected dates', 409);
-        const priceBreakdown = bookingQuote(room.price, nights, taxRate);
+        const memberDiscount = await getMemberDiscount(user._id, { session });
+        const priceBreakdown = bookingQuote(room.price, nights, taxRate, memberDiscount?.percent || 0);
         const [booking] = await Booking.create([{
           bookingId: `BK-${crypto.randomUUID()}`, confirmationCode: `SH-${crypto.randomBytes(8).toString('hex').toUpperCase()}`,
           user: user._id, hotel: hotel._id, company: hotel.company, room: room._id,
@@ -177,6 +180,41 @@ export async function initiateWalletTarget({ user, targetId, gateway, idempotenc
   });
 }
 
+// A guest buys (or renews) a StayHaven membership with eSewa or Khalti. The
+// money goes to StayHaven, so the attempt has no hotel or company.
+export async function initiateMembershipWallet({ user, tierId, gateway, idempotencyKey }) {
+  enabled(gateway); key(idempotencyKey); objectId(tierId);
+  await ensureWalletIndexes();
+  await MembershipPurchase.createIndexes();
+  const requestHash = hash({ membership: tierId, gateway });
+  let attempt = await existingRequest(user, idempotencyKey, requestHash);
+  if (!attempt) {
+    try {
+      attempt = await transaction(async session => {
+        const tier = await findPurchasableTier(tierId, session);
+        const purchase = await openPurchase({ user, tier, method: gateway, session });
+        const [record] = await Attempt.create([{
+          user: user._id, gateway, environment: environment(gateway), targetType: 'membership', targetId: purchase._id,
+          amountPaisa: purchase.pricePaisa, idempotencyKey, requestHash, merchantReference: crypto.randomUUID(),
+          activeTarget: `membership:${purchase._id}`, expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        }], { session });
+        await MembershipPurchase.updateOne({ _id: purchase._id }, { $set: { paymentAttempt: record._id } }, { session });
+        return record;
+      });
+    } catch (error) {
+      attempt = await existingRequest(user, idempotencyKey, requestHash);
+      if (!attempt) {
+        if (error.code === 11000) throw new AppError('A membership payment is already in progress. Check its status before retrying.', 409);
+        throw error;
+      }
+    }
+  }
+  return initiateAttempt(attempt, {
+    name: user.fullname || user.username, email: user.email,
+    phone: user.phone || user.contact || user.phoneNumber || '',
+  });
+}
+
 async function checkoutResult(attempt) {
   const booking = attempt.targetType === 'booking' ? await Booking.findById(attempt.targetId).select('bookingId confirmationCode') : null;
   return { success: true, paymentAttemptId: String(attempt._id), status: attempt.status, ...(booking ? { booking } : {}),
@@ -212,6 +250,7 @@ async function initiateAttempt(attempt, customer) {
       await transaction(async session => {
         await Attempt.updateOne({ _id: claimed._id, status: { $in: unresolved } }, { $set: { status: 'failed', reviewReason: 'gateway_rejected_initiation' }, $unset: { activeTarget: 1 } }, { session });
         if (claimed.targetType === 'booking') await Booking.updateOne({ _id: claimed.targetId, status: 'Pending', paymentStatus: 'unpaid' }, { $set: { status: 'Cancelled', cancellationReason: 'Gateway rejected payment initiation', cancelledAt: new Date() } }, { session });
+        if (claimed.targetType === 'membership') await closePurchase(claimed.targetId, 'failed', { session, reason: 'Gateway rejected payment initiation' });
       });
       return { success: true, paymentAttemptId: String(claimed._id), requiresStatusCheck: true, status: 'failed', message: 'The payment provider rejected checkout. No payment was confirmed.' };
     }
@@ -261,6 +300,7 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
       if (terminal[verification.status] || attempt.status === 'expired') {
         attempt.activeTarget = undefined;
         if (attempt.targetType === 'booking') await Booking.updateOne({ _id: attempt.targetId, status: 'Pending', paymentStatus: 'unpaid' }, { $set: { status: 'Cancelled', cancellationReason: `Wallet payment ${attempt.status}`, cancelledAt: new Date() } }, { session });
+        if (attempt.targetType === 'membership') await closePurchase(attempt.targetId, attempt.status === 'cancelled' ? 'cancelled' : 'failed', { session, reason: `Wallet payment ${attempt.status}` });
       }
       await attempt.save({ session });
       return attempt;
@@ -274,6 +314,7 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
       return attempt;
     }
     if (attempt.targetType === 'tab') return finalizeTabAttempt(attempt, providerTransactionId, session);
+    if (attempt.targetType === 'membership') return finalizeMembershipAttempt(attempt, providerTransactionId, session);
     const model = { booking: Booking, order: Order, invoice: Invoice }[attempt.targetType];
     const target = await model.findOneAndUpdate({ _id: attempt.targetId }, { $inc: { paymentLockVersion: 1 } }, { new: true, session });
     if (!target || !same(target.hotel, attempt.hotel)) throw new AppError('Payment target is unavailable', 409);
@@ -312,7 +353,7 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
       [invoice] = await Invoice.create([{
         invoiceId: `INV-${crypto.randomUUID()}`, hotel: target.hotel, company: target.company, booking: target._id, guest: target.guest,
         bookingRef: target.bookingId, guestName: target.guestInfo.name, checkIn: target.checkIn, checkOut: target.checkOut, nights: target.durationNights,
-        charges: { room: quote.subtotalPaisa / 100, tax: quote.taxPaisa / 100, taxRate: quote.taxRate, extras: 0, total: attempt.amountPaisa / 100 },
+        charges: { room: quote.subtotalPaisa / 100, discount: (quote.discountPaisa || 0) / 100, tax: quote.taxPaisa / 100, taxRate: quote.taxRate, extras: 0, total: attempt.amountPaisa / 100 },
         paid: attempt.amountPaisa / 100, balance: 0, status: 'paid', paidAt: new Date(), paymentMethod: 'Online Payment',
       }], { session });
       target.status = 'Confirmed';
@@ -356,6 +397,30 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
     await attempt.save({ session });
     return attempt;
   });
+}
+
+// A verified wallet charge for a membership: the plan starts now, or the
+// purchase is held for a person to review (never silently dropped).
+async function finalizeMembershipAttempt(attempt, providerTransactionId, session) {
+  const purchase = await MembershipPurchase.findById(attempt.targetId).session(session);
+  if (!purchase || !same(purchase.user, attempt.user)) throw new AppError('Payment target is unavailable', 409);
+  let reason = purchase.pricePaisa !== attempt.amountPaisa ? 'target_balance_changed' : null;
+  if (!reason) {
+    const out = await activatePurchase(purchase._id, { session, reference: attempt.providerReference });
+    if (!out.ok) reason = out.reason;
+  }
+  if (reason) {
+    await MembershipPurchase.updateOne({ _id: purchase._id, status: { $in: ['pending_payment', 'awaiting_verification'] } },
+      { $set: { status: 'review', reviewReason: reason, paymentReference: attempt.providerReference } }, { session });
+  }
+  attempt.providerTransactionId = String(providerTransactionId);
+  attempt.verifiedAt = new Date();
+  attempt.status = reason ? 'review' : 'succeeded';
+  attempt.reviewReason = reason || undefined;
+  if (!reason) attempt.activeTarget = undefined;
+  attempt.notificationPending = true;
+  await attempt.save({ session });
+  return attempt;
 }
 
 // A verified wallet charge for a room-service bill: becomes one payment on the
@@ -405,6 +470,7 @@ export async function finalizeVerifiedPayment(attemptId, verification) {
     if (result?.targetType === 'tab' && result.status === 'succeeded') {
       await settleTabAfterPayment(result.targetId, result.hotel, { fullname: 'Online payment' });
     }
+    if (result?.targetType === 'membership' && result.status === 'succeeded') sendMembershipConfirmation(result.targetId);
     return result;
   } catch (error) {
     // A provider transaction may only settle one local payment. A duplicate-key

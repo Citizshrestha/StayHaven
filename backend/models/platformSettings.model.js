@@ -18,6 +18,14 @@ const platformSettingsSchema = new mongoose.Schema(
       min: 0,
       max: 50,
     },
+    // StayHaven's own account for membership payments by bank transfer.
+    membershipBankAccount: {
+      enabled: { type: Boolean, default: false },
+      accountName: { type: String, trim: true, maxlength: 120 },
+      bankName: { type: String, trim: true, maxlength: 120 },
+      accountNumber: { type: String, trim: true, maxlength: 64 },
+      branch: { type: String, trim: true, maxlength: 120 },
+    },
     timezone: {
       type: String,
       default: "Asia/Kathmandu",

@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { Check, X, Crown, Sparkles, AlertCircle, Inbox } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Check, Crown, Sparkles, AlertCircle, Inbox, Percent } from "lucide-react";
 import { useContent } from "../../../../core/hooks/useContent";
 import { getMemberships } from "../../../../core/api/services/content.service";
 import { usePageMeta } from '../../hotels/lib/pageMeta';
@@ -28,14 +29,7 @@ const SkeletonCard = () => (
 
 const MembershipPage = () => {
   usePageMeta({ title: "Memberships", description: "StayHaven membership plans and benefits." });
-  const [selectedMembership, setSelectedMembership] = useState(null);
-  const [showModal, setShowModal] = useState(false);
-  const [formData, setFormData] = useState({
-    fullName: "",
-    email: "",
-    phone: "",
-    address: "",
-  });
+  const navigate = useNavigate();
 
   const heroRef = useRef(null);
   const headerRef = useRef(null);
@@ -61,30 +55,14 @@ const MembershipPage = () => {
       features: Array.isArray(m.features) ? m.features : [],
       highlightFeature: m.highlightFeature || "",
       isPopular: m.isPopular || false,
+      discountPercent: Number(m.discountPercent) || 0,
+      purchasable: Number(m.price) >= 1,
     }));
 
+  // Joining happens in the guest dashboard, where the payment is made. Guests
+  // who are not signed in are sent to sign in first and brought back here.
   const handleSelectMembership = (membership) => {
-    setSelectedMembership(membership);
-    setShowModal(true);
-  };
-
-  const closeModal = () => {
-    setShowModal(false);
-    setSelectedMembership(null);
-    setFormData({ fullName: "", email: "", phone: "", address: "" });
-  };
-
-  const handleInputChange = (e) => {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    alert(
-      `Thank you for choosing ${selectedMembership.name}!\nWe will contact you shortly at ${formData.email}`
-    );
-    closeModal();
+    navigate(`/guest-dashboard/membership?plan=${encodeURIComponent(membership.id)}`);
   };
 
   useEffect(() => {
@@ -247,6 +225,12 @@ const MembershipPage = () => {
                         {membership.duration}
                       </span>
                     </div>
+                    {membership.discountPercent > 0 && (
+                      <div className="mt-3 inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 text-xs font-semibold px-3 py-1.5 rounded-full border border-emerald-200">
+                        <Percent className="w-3 h-3" />
+                        {membership.discountPercent}% off room prices
+                      </div>
+                    )}
                     {membership.highlightFeature && (
                       <div className="mt-3 inline-flex items-center gap-1 bg-teal-50 text-teal-700 text-xs font-semibold px-3 py-1.5 rounded-full border border-teal-200">
                         <Sparkles className="w-3 h-3" />
@@ -289,8 +273,9 @@ const MembershipPage = () => {
                           : "bg-gradient-to-r from-teal-500 to-teal-700 hover:from-teal-600 hover:to-teal-800 text-white"
                       }`}
                       onClick={() => handleSelectMembership(membership)}
+                      disabled={!membership.purchasable}
                     >
-                      Choose Plan
+                      {membership.purchasable ? "Choose Plan" : "Not available online"}
                     </button>
                   </div>
                 </div>
@@ -299,128 +284,6 @@ const MembershipPage = () => {
           )}
         </div>
       </section>
-
-      {/* Modal */}
-      {showModal && selectedMembership && (
-        <div
-          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[1000] flex items-center justify-center p-4"
-          onClick={closeModal}
-        >
-          <div
-            className="bg-white rounded-[28px] max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl relative"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              className="absolute top-4 right-4 w-10 h-10 rounded-full bg-gray-900/70 hover:bg-gray-900 text-white flex items-center justify-center z-10 transition-all"
-              onClick={closeModal}
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <div className="p-8">
-              <h2 className="text-2xl font-bold text-gray-900 mb-2">
-                Join {selectedMembership.name}
-              </h2>
-              <p className="text-xl font-semibold text-teal-600 mb-6">
-                {selectedMembership.price}{" "}
-                <span className="text-sm font-normal text-gray-500">
-                  {selectedMembership.duration}
-                </span>
-              </p>
-
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Full Name
-                  </label>
-                  <input
-                    type="text"
-                    name="fullName"
-                    value={formData.fullName}
-                    onChange={handleInputChange}
-                    placeholder="Enter your full name"
-                    className="w-full px-4 py-3 rounded-2xl border border-gray-200 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleInputChange}
-                    placeholder="your@email.com"
-                    className="w-full px-4 py-3 rounded-2xl border border-gray-200 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Phone Number
-                  </label>
-                  <input
-                    type="tel"
-                    name="phone"
-                    value={formData.phone}
-                    onChange={handleInputChange}
-                    placeholder="+977 XXXXXXXXXX"
-                    className="w-full px-4 py-3 rounded-2xl border border-gray-200 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Address
-                  </label>
-                  <textarea
-                    name="address"
-                    value={formData.address}
-                    onChange={handleInputChange}
-                    placeholder="Enter your address"
-                    rows="3"
-                    className="w-full px-4 py-3 rounded-2xl border border-gray-200 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all resize-none"
-                    required
-                  />
-                </div>
-
-                {selectedMembership.features.length > 0 && (
-                  <div className="bg-gray-50 rounded-2xl p-5 border-l-4 border-teal-600">
-                    <h4 className="text-sm font-semibold text-gray-900 mb-3">
-                      You&apos;ll get:
-                    </h4>
-                    <ul className="space-y-2">
-                      {selectedMembership.features.slice(0, 3).map((f, i) => (
-                        <li
-                          key={i}
-                          className="flex items-start gap-2 text-sm text-gray-700"
-                        >
-                          <Check className="w-4 h-4 text-teal-600 flex-shrink-0 mt-0.5" />
-                          <span>{f}</span>
-                        </li>
-                      ))}
-                      {selectedMembership.features.length > 3 && (
-                        <li className="text-sm font-semibold text-teal-600">
-                          + {selectedMembership.features.length - 3} more
-                          benefits
-                        </li>
-                      )}
-                    </ul>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  className="w-full bg-gradient-to-r from-teal-500 to-teal-700 hover:from-teal-600 hover:to-teal-800 text-white font-semibold py-4 px-6 rounded-2xl transition-all duration-300 shadow-lg hover:shadow-xl mt-4"
-                >
-                  Complete Registration
-                </button>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

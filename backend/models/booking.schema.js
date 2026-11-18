@@ -84,6 +84,10 @@ const bookingSchema = new mongoose.Schema({
     taxPaisa: Number,
     totalPaisa: Number,
     taxRate: Number,
+    // Member discount already taken off subtotalPaisa (informational).
+    listPricePaisa: Number,
+    discountPaisa: Number,
+    discountPercent: Number,
   },
   confirmationCode: {
     type: String,

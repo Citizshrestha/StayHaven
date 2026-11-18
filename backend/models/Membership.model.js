@@ -10,6 +10,15 @@ const membershipSchema = new mongoose.Schema(
     price: {
       type: Number,
       required: true,
+      min: 0,
+    },
+    // Percentage taken off the room price (before VAT) on every booking a
+    // member makes while their membership is active.
+    discountPercent: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 50,
     },
     billingCycle: {
       type: String,
