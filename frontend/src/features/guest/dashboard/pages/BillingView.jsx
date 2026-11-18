@@ -35,6 +35,8 @@ import EmptyState from '../components/ui/EmptyState';
 import Sheet from '../components/ui/Sheet';
 import PullIndicator from '../components/ui/PullIndicator';
 import { Skeleton, SkeletonCard } from '../components/ui/Skeleton';
+import DirectPaymentPanel from '../../../../shared/components/payments/DirectPayment';
+import { useDirectPayment, directPaymentOptions, detailsForOption, validateDirectPayment } from '../../../../shared/components/payments/directPaymentData';
 
 // loadStripe(undefined) throws on import, which broke every page that loaded
 // this chunk when no publishable key is configured.
@@ -508,14 +510,7 @@ const PAYMENT_METHODS = [
   { id: 'esewa', name: 'eSewa', icon: Wallet, description: 'Pay with eSewa wallet', badge: 'Popular' },
   { id: 'khalti', name: 'Khalti', icon: Wallet, description: 'Pay with Khalti wallet', badge: 'Secure' },
   { id: 'card', name: 'Credit/Debit Card', icon: CreditCard, description: 'Visa, Mastercard, etc.' },
-  { id: 'bank', name: 'Bank Transfer', icon: Building2, description: 'Manual verification' },
-];
-
-const BANK_FIELDS = [
-  { key: 'accountName', label: 'Your account name', autoComplete: 'name' },
-  { key: 'accountNumber', label: 'Your account number', inputMode: 'numeric', transform: (v) => v.replace(/\D/g, '') },
-  { key: 'bankName', label: 'Your bank name' },
-  { key: 'transactionId', label: 'Transaction / reference ID', transform: (v) => v.toUpperCase(), mono: true },
+  { id: 'bank', name: 'Bank transfer or QR', icon: Building2, description: 'Pay the hotel directly; confirmed by staff' },
 ];
 
 const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
@@ -534,8 +529,23 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
   const [bankErrors, setBankErrors] = useState({});
 
   const amount = invoice.balance ?? 0;
+  // Whether the hotel takes direct payment (bank account or its own QR codes); the details load on demand.
   const receivingAccount = invoice.hotel?.bankTransferAccount;
-  const bankAvailable = receivingAccount?.enabled === true && Boolean(receivingAccount.accountName && receivingAccount.bankName && receivingAccount.accountNumber);
+  const hotelOffersDirect = (receivingAccount?.enabled === true && Boolean(receivingAccount.accountName && receivingAccount.bankName && receivingAccount.accountNumber))
+    || (invoice.hotel?.paymentQrProviders?.length > 0);
+  const direct = useDirectPayment(invoice.hotel?._id, hotelOffersDirect);
+  const bankAvailable = direct.status === 'ready';
+  const [directOption, setDirectOption] = useState(null);
+  const chooseDirectOption = useCallback((id) => {
+    setDirectOption(id);
+    setBankDetails((d) => detailsForOption(id, d));
+    setBankErrors({});
+  }, []);
+  useEffect(() => {
+    if (direct.status !== 'ready') return;
+    const ids = directPaymentOptions(direct).map((o) => o.id);
+    if (!ids.includes(directOption)) chooseDirectOption(ids[0]);
+  }, [direct, directOption, chooseDirectOption]);
   const walletSelected = ['esewa', 'khalti'].includes(selectedMethod);
   const walletUnavailable = walletSelected && gatewayConfig?.[selectedMethod]?.enabled !== true;
 
@@ -561,11 +571,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
 
   // Same rules as before; errors now render inline next to each field.
   const validateBank = () => {
-    const errors = {};
-    if (!bankDetails.accountName || bankDetails.accountName.length < 3) errors.accountName = 'Please enter account holder name';
-    if (!bankDetails.accountNumber || bankDetails.accountNumber.length < 5) errors.accountNumber = 'Please enter a valid account number';
-    if (!bankDetails.bankName || bankDetails.bankName.length < 3) errors.bankName = 'Please enter your bank name';
-    if (!bankDetails.transactionId || bankDetails.transactionId.length < 5) errors.transactionId = 'Please enter the transaction/reference ID';
+    const errors = validateDirectPayment(bankDetails);
     setBankErrors(errors);
     const first = Object.keys(errors)[0];
     if (first) document.getElementById(`bank-${first}`)?.focus();
@@ -663,7 +669,11 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
       if (gatewayConfig?.[id]?.enabled === true) return gatewayConfig[id].testMode ? 'Test mode' : 'Available';
       return 'Unavailable';
     }
-    if (id === 'bank' && !bankAvailable) return 'Hotel bank account not configured';
+    if (id === 'bank' && !bankAvailable) {
+      if (direct.status === 'loading') return 'Checking…';
+      if (direct.status === 'error') return 'Could not load. Try again';
+      return 'Not offered by this hotel';
+    }
     return null;
   };
 
@@ -851,61 +861,26 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
               </StatusBanner>
             )}
 
-            {selectedMethod === 'bank' && (
-              <div className="space-y-4 rounded-(--g-radius-md) border border-(--g-border) bg-(--g-surface-sunken) p-4">
-                <div className="rounded-(--g-radius-sm) border border-(--g-border) bg-(--g-surface) p-3 flex items-start gap-3">
-                  <Building2 className="w-5 h-5 shrink-0 mt-0.5 text-(--g-primary-text)" aria-hidden="true" />
-                  <dl className="g-small grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                    <dt className="text-(--g-text-muted)">Account</dt>
-                    <dd className="font-semibold">{receivingAccount?.accountName}</dd>
-                    <dt className="text-(--g-text-muted)">Bank</dt>
-                    <dd className="font-semibold">{receivingAccount?.bankName}</dd>
-                    <dt className="text-(--g-text-muted)">A/C No</dt>
-                    <dd className="font-mono font-semibold text-(--g-primary-text)">{receivingAccount?.accountNumber}</dd>
-                    {receivingAccount?.branch && (
-                      <>
-                        <dt className="text-(--g-text-muted)">Branch</dt>
-                        <dd>{receivingAccount.branch}</dd>
-                      </>
-                    )}
-                  </dl>
-                </div>
-
-                {BANK_FIELDS.map((field) => {
-                  const id = `bank-${field.key}`;
-                  const error = bankErrors[field.key];
-                  return (
-                    <div key={field.key}>
-                      <label htmlFor={id} className="g-label text-(--g-text-muted)">{field.label}</label>
-                      <input
-                        id={id}
-                        type="text"
-                        inputMode={field.inputMode}
-                        autoComplete={field.autoComplete || 'off'}
-                        value={bankDetails[field.key]}
-                        onChange={(e) => {
-                          const value = field.transform ? field.transform(e.target.value) : e.target.value;
-                          setBankDetails({ ...bankDetails, [field.key]: value });
-                          if (error) setBankErrors((prev) => ({ ...prev, [field.key]: undefined }));
-                        }}
-                        aria-invalid={Boolean(error) || undefined}
-                        aria-describedby={error ? `${id}-error` : undefined}
-                        className={cn(
-                          'mt-1 w-full min-h-[44px] px-3 rounded-(--g-radius-sm) border bg-(--g-surface) text-(--g-text) g-body outline-none focus:border-(--g-primary)',
-                          field.mono && 'font-mono',
-                          error ? 'border-(--g-danger)' : 'border-(--g-border)'
-                        )}
-                      />
-                      {error && <p id={`${id}-error`} className="g-small text-(--g-danger-text) mt-1">{error}</p>}
-                    </div>
-                  );
-                })}
-
-                <p className="g-small text-(--g-warning-text) flex items-start gap-2">
-                  <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  Keep your bank receipt. Staff will mark this paid only after the transfer appears on the hotel bank statement.
-                </p>
-              </div>
+            {selectedMethod === 'bank' && bankAvailable && (
+              <DirectPaymentPanel
+                theme="guest"
+                idPrefix="bank"
+                account={direct.account}
+                qrs={direct.qrs}
+                amountText={formatMoney(amount)}
+                option={directOption}
+                onOption={chooseDirectOption}
+                details={bankDetails}
+                onDetails={setBankDetails}
+                errors={bankErrors}
+                onClearError={(k) => setBankErrors((prev) => ({ ...prev, [k]: undefined }))}
+                holdNote={(
+                  <p className="g-small text-(--g-warning-text) flex items-start gap-2">
+                    <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    Keep your receipt. Staff mark this paid only after the money reaches the hotel&apos;s account.
+                  </p>
+                )}
+              />
             )}
           </>
         )}

@@ -5,12 +5,13 @@ import { useNavigate } from 'react-router-dom';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import PropTypes from 'prop-types';
-import axiosClient from '../../../../core/api/client';
 import {
   createBookingWithPayment, verifyCardPayment, isAuthenticated,
   getPaymentGatewayConfig, getCheckoutIdempotencyKey, rememberPaymentAttempt, redirectToWalletPayment,
 } from '../../../../core/api/services/publicBooking.service';
 import Sheet from '../lib/Sheet';
+import DirectPaymentPanel from '../../../../shared/components/payments/DirectPayment';
+import { useDirectPayment, directPaymentOptions, detailsForOption, validateDirectPayment } from '../../../../shared/components/payments/directPaymentData';
 import { formatRs } from '../lib/money';
 
 // Stripe.js is loaded lazily, and only when a publishable key exists. Calling loadStripe(undefined)
@@ -22,7 +23,6 @@ const getStripePromise = (key) => {
   return stripeCache.get(key);
 };
 
-const inputClass = 'w-full min-h-[48px] px-4 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#00BFA6] focus:border-transparent text-base text-[#263238]';
 const primaryBtn = 'w-full min-h-[48px] px-6 bg-gradient-to-r from-[#00BFA6] to-[#00E5CC] hover:from-[#00A896] hover:to-[#00D4BB] text-white font-semibold rounded-lg transition-all shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2';
 
 /**
@@ -105,7 +105,6 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   const [configError, setConfigError] = useState(false);
   const [configReload, setConfigReload] = useState(0);
   const [walletAttemptId, setWalletAttemptId] = useState(null);
-  const [bankAccount, setBankAccount] = useState(undefined); // undefined = loading, null = not offered
   const [submittedBooking, setSubmittedBooking] = useState(null);
   const submittingRef = useRef(false);
   const authenticated = isAuthenticated();
@@ -113,9 +112,24 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   const walletUnavailable = walletSelected && (configLoading || gatewayConfig?.[selectedMethod]?.enabled !== true);
   const stripeKey = gatewayConfig?.stripe?.enabled ? gatewayConfig.stripe.publishableKey : '';
   const cardUnavailable = configLoading || !gatewayConfig?.stripe?.enabled || !getStripePromise(stripeKey);
-  const bankUnavailable = bankAccount === undefined || bankAccount === null;
+  // The hotel's own receiving account and QR codes (never hard-coded). Needs a signed-in guest.
+  const direct = useDirectPayment(bookingData?.hotelId, Boolean(isOpen && authenticated));
+  const bankUnavailable = direct.status !== 'ready';
   const methodUnavailable = walletUnavailable || (selectedMethod === 'card' && cardUnavailable) || (selectedMethod === 'bank' && bankUnavailable);
   const [bankTransferDetails, setBankTransferDetails] = useState({ accountName: '', accountNumber: '', bankName: '', transactionId: '' });
+  const [bankErrors, setBankErrors] = useState({});
+  const [directOption, setDirectOption] = useState(null);
+  const chooseDirectOption = useCallback((id) => {
+    setDirectOption(id);
+    setBankTransferDetails((d) => detailsForOption(id, d));
+    setBankErrors({});
+  }, []);
+  // Default to the hotel's first way of paying once it has loaded.
+  useEffect(() => {
+    if (direct.status !== 'ready') return;
+    const ids = directPaymentOptions(direct).map((o) => o.id);
+    if (!ids.includes(directOption)) chooseDirectOption(ids[0]);
+  }, [direct, directOption, chooseDirectOption]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -130,20 +144,9 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
     return () => controller.abort();
   }, [isOpen, configReload]);
 
-  // The hotel's real receiving account (never a hard-coded one). Needs a signed-in guest.
-  useEffect(() => {
-    if (!isOpen || !authenticated || !bookingData?.hotelId) return undefined;
-    const controller = new AbortController();
-    setBankAccount(undefined);
-    axiosClient.get(`/api/v1/hotels/${encodeURIComponent(bookingData.hotelId)}/bank-transfer-details`, { signal: controller.signal, timeout: 10000 })
-      .then(({ data }) => { if (!controller.signal.aborted) setBankAccount(data?.enabled ? data.account : null); })
-      .catch(() => { if (!controller.signal.aborted) setBankAccount(null); });
-    return () => controller.abort();
-  }, [isOpen, authenticated, bookingData?.hotelId]);
-
   // Start on a method that can actually be used (wallets are often not configured).
   const firstUsable = !configLoading && gatewayConfig
-    ? (gatewayConfig.esewa?.enabled ? 'esewa' : gatewayConfig.khalti?.enabled ? 'khalti' : (gatewayConfig.stripe?.enabled && getStripePromise(stripeKey)) ? 'card' : bankAccount ? 'bank' : null)
+    ? (gatewayConfig.esewa?.enabled ? 'esewa' : gatewayConfig.khalti?.enabled ? 'khalti' : (gatewayConfig.stripe?.enabled && getStripePromise(stripeKey)) ? 'card' : direct.status === 'ready' ? 'bank' : null)
     : null;
   const [autoPicked, setAutoPicked] = useState(false);
   useEffect(() => {
@@ -182,7 +185,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
     { id: 'esewa', name: 'eSewa', icon: '🟢', description: 'Pay with eSewa wallet', badge: 'Popular' },
     { id: 'khalti', name: 'Khalti', icon: '🟣', description: 'Pay with Khalti wallet', badge: 'Secure' },
     { id: 'card', name: 'Credit/Debit card', icon: '💳', description: 'Visa, Mastercard, etc.', badge: null },
-    { id: 'bank', name: 'Bank transfer', icon: '🏦', description: 'Verified by the hotel within 24-48 hours', badge: null },
+    { id: 'bank', name: 'Bank transfer or QR', icon: '🏦', description: 'Pay the hotel directly; confirmed by the hotel within 24-48 hours', badge: null },
   ];
 
   const availabilityNote = (id) => {
@@ -196,8 +199,9 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
       return cardUnavailable ? 'Currently unavailable' : (gatewayConfig?.stripe?.testMode ? 'Test mode: no live payments' : '');
     }
     if (id === 'bank') {
-      if (bankAccount === undefined) return 'Checking availability…';
-      return bankAccount === null ? 'Not offered by this hotel' : '';
+      if (direct.status === 'loading' || direct.status === 'idle') return 'Checking availability…';
+      if (direct.status === 'error') return 'Could not load. Close and try again';
+      return direct.status === 'off' ? 'Not offered by this hotel' : '';
     }
     return '';
   };
@@ -207,11 +211,11 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
     || (id === 'bank' && bankUnavailable);
 
   const validateBankTransferDetails = () => {
-    const d = bankTransferDetails;
-    if (d.accountName.trim().length < 3) { toast.error('Please enter the account holder name'); return false; }
-    if (d.accountNumber.length < 5) { toast.error('Please enter a valid account number'); return false; }
-    if (d.bankName.trim().length < 3) { toast.error('Please enter your bank name'); return false; }
-    if (d.transactionId.trim().length < 5) { toast.error('Please enter the transaction/reference ID from your receipt'); return false; }
+    const found = validateDirectPayment(bankTransferDetails);
+    setBankErrors(found);
+    const first = Object.values(found)[0];
+    if (first) { toast.error(first, { toastId: 'direct-payment-details' }); return false; }
+    toast.dismiss('direct-payment-details');
     return true;
   };
 
@@ -334,7 +338,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
         ) : selectedMethod === 'card' ? (
           <><Lock className="w-5 h-5" aria-hidden="true" /> Continue to card payment</>
         ) : (
-          <><Lock className="w-5 h-5 shrink-0" aria-hidden="true" /> <span>Submit transfer</span></>
+          <><Lock className="w-5 h-5 shrink-0" aria-hidden="true" /> <span>Submit payment</span></>
         )}
       </button>
     </div>
@@ -375,9 +379,9 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
             <div className="flex items-start gap-3">
               <Landmark className="w-6 h-6 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
-                <h3 className="font-semibold text-amber-900">Bank transfer submitted</h3>
+                <h3 className="font-semibold text-amber-900">Payment submitted</h3>
                 <p className="text-sm text-amber-900">
-                  Your room is held for 48 hours while the hotel matches your transfer to its bank statement.
+                  Your room is held for 48 hours while the hotel matches your payment to its account.
                   The booking is <strong>not confirmed</strong> until then, and you will get an email.
                 </p>
                 {submittedBooking?.confirmationCode && <p className="text-sm text-amber-900 mt-2">Reference: <strong className="font-mono">{submittedBooking.confirmationCode}</strong></p>}
@@ -542,42 +546,25 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
               </div>
             )}
 
-            {selectedMethod === 'bank' && bankAccount && (
-              <div className="space-y-4">
-                <div className="bg-gradient-to-br from-gray-50 to-blue-50 rounded-xl p-4 sm:p-5 border border-gray-200">
-                  <div className="bg-white rounded-lg p-4 mb-4 border border-blue-200">
-                    <h4 className="text-sm font-bold text-[#263238] mb-3">Transfer exactly {formatRs(amount)} to:</h4>
-                    <dl className="space-y-2 text-sm">
-                      <div className="flex justify-between gap-3"><dt className="text-[#546E7A]">Account name</dt><dd className="font-semibold text-[#263238] text-right break-words">{bankAccount.accountName}</dd></div>
-                      <div className="flex justify-between gap-3"><dt className="text-[#546E7A]">Bank</dt><dd className="font-semibold text-[#263238] text-right break-words">{bankAccount.bankName}{bankAccount.branch ? `, ${bankAccount.branch}` : ''}</dd></div>
-                      <div className="flex justify-between gap-3"><dt className="text-[#546E7A]">Account number</dt><dd className="font-mono font-bold text-blue-700 text-right break-all select-all">{bankAccount.accountNumber}</dd></div>
-                    </dl>
+            {selectedMethod === 'bank' && direct.status === 'ready' && (
+              <DirectPaymentPanel
+                theme="public"
+                idPrefix="bt"
+                account={direct.account}
+                qrs={direct.qrs}
+                amountText={formatRs(amount)}
+                option={directOption}
+                onOption={chooseDirectOption}
+                details={bankTransferDetails}
+                onDetails={setBankTransferDetails}
+                errors={bankErrors}
+                onClearError={(k) => setBankErrors((x) => ({ ...x, [k]: undefined }))}
+                holdNote={(
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    <p className="text-xs text-amber-800"><strong>Important:</strong> your booking stays pending and the room is held for 48 hours until the hotel confirms your payment.</p>
                   </div>
-                  <p className="text-xs text-[#546E7A] mb-3">After you send the money, enter the details from your receipt so the hotel can match it.</p>
-                  <div className="space-y-4">
-                    <div>
-                      <label htmlFor="bt-name" className="block text-sm font-medium text-[#263238] mb-1.5">Your account name <span className="text-red-500" aria-hidden="true">*</span></label>
-                      <input id="bt-name" type="text" autoComplete="off" maxLength={100} value={bankTransferDetails.accountName} onChange={(e) => setBankTransferDetails({ ...bankTransferDetails, accountName: e.target.value })} placeholder="John Doe" className={inputClass} />
-                    </div>
-                    <div>
-                      <label htmlFor="bt-number" className="block text-sm font-medium text-[#263238] mb-1.5">Your account number <span className="text-red-500" aria-hidden="true">*</span></label>
-                      <input id="bt-number" type="text" inputMode="numeric" autoComplete="off" maxLength={30} value={bankTransferDetails.accountNumber} onChange={(e) => setBankTransferDetails({ ...bankTransferDetails, accountNumber: e.target.value.replace(/\D/g, '') })} placeholder="1234567890" className={inputClass} />
-                    </div>
-                    <div>
-                      <label htmlFor="bt-bank" className="block text-sm font-medium text-[#263238] mb-1.5">Your bank name <span className="text-red-500" aria-hidden="true">*</span></label>
-                      <input id="bt-bank" type="text" autoComplete="off" maxLength={100} value={bankTransferDetails.bankName} onChange={(e) => setBankTransferDetails({ ...bankTransferDetails, bankName: e.target.value })} placeholder="e.g. Nabil Bank, NIC Asia" className={inputClass} />
-                    </div>
-                    <div>
-                      <label htmlFor="bt-ref" className="block text-sm font-medium text-[#263238] mb-1.5">Transaction / reference ID <span className="text-red-500" aria-hidden="true">*</span></label>
-                      <input id="bt-ref" type="text" autoComplete="off" autoCapitalize="characters" maxLength={60} value={bankTransferDetails.transactionId} onChange={(e) => setBankTransferDetails({ ...bankTransferDetails, transactionId: e.target.value.toUpperCase() })} placeholder="TXN123456789" className={`${inputClass} font-mono`} />
-                      <p className="text-xs text-[#546E7A] mt-1">From your bank transfer receipt. Each reference can be used once.</p>
-                    </div>
-                  </div>
-                  <div className="mt-4 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                    <p className="text-xs text-amber-800"><strong>Important:</strong> your booking stays pending and the room is held for 48 hours until the hotel verifies the transfer.</p>
-                  </div>
-                </div>
-              </div>
+                )}
+              />
             )}
 
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3">

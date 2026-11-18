@@ -129,6 +129,8 @@ const hotelSchema = new mongoose.Schema({
     accountNumber: { type: String, trim: true, maxlength: 64 },
     branch: { type: String, trim: true, maxlength: 120 },
   },
+  // Which payment QRs the hotel has uploaded (images live in HotelPaymentQr).
+  paymentQrProviders: { type: [{ type: String, enum: ['esewa', 'khalti', 'bank'] }], default: [] },
   // Restaurant bill configuration (dine-in + takeaway tabs). Menu prices are
   // tax-exclusive; VAT is applied on top, matching existing invoices.
   restaurantBilling: {

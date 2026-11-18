@@ -19,6 +19,7 @@ import { validateStayDates, findReservationConflict } from "../services/bookingA
 import { bookingQuote } from "../utils/paymentMoney.js";
 import { getBookingTaxRate } from "../services/bookingTax.js";
 import { getMemberDiscount } from "../services/membershipService.js";
+import { acceptsDirectPayment } from "../utils/hotelPayments.js";
 
 const logger = createLogger('PublicBookingController');
 import {
@@ -151,6 +152,9 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
 
     if (hotel.status !== 'approved' || hotel.isActive === false) {
       throw Object.assign(new Error('Hotel is unavailable for booking'), { status: 409 });
+    }
+    if ((paymentMethod === "bank" || paymentMethod === "bank-transfer") && !acceptsDirectPayment(hotel)) {
+      throw Object.assign(new Error("This hotel does not accept bank transfer or QR payments yet"), { status: 400 });
     }
     // Shares the inventory write lock with wallet checkout and front-desk bookings.
     const room = await Room.findOneAndUpdate(
@@ -312,12 +316,10 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
         });
       } else if (paymentMethod === "bank" || paymentMethod === "bank-transfer") {
         // Bank transfer - requires manual verification
+        const bankFields = ["accountName", "accountNumber", "bankName", "transactionId"];
         if (
           !bankTransferDetails ||
-          !bankTransferDetails.accountName ||
-          !bankTransferDetails.accountNumber ||
-          !bankTransferDetails.bankName ||
-          !bankTransferDetails.transactionId
+          bankFields.some((f) => typeof bankTransferDetails[f] !== "string" || !bankTransferDetails[f].trim() || bankTransferDetails[f].length > 100)
         ) {
           throw Object.assign(new Error("Bank transfer details are required"), { status: 400 });
         }

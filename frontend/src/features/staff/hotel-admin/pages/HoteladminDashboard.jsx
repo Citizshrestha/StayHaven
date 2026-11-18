@@ -22,6 +22,7 @@ import RoomsManagement from './RoomManagement';
 import LoyaltyManagement from './LoyaltyManagement';
 import ReportsAnalytics from './ReportsAnalytics';
 import NotificationsManagement from './NotificationsManagement';
+import PaymentSettings from './PaymentSettings';
 
 const SECTION_TITLES = {
   dashboard: 'Dashboard',
@@ -33,6 +34,7 @@ const SECTION_TITLES = {
   stock: 'Stock / Inventory',
   staff: 'Staff Management',
   billing: 'Billing & Payments',
+  payments: 'Payment Settings',
   loyalty: 'Loyalty Points',
   reports: 'Reports & Analytics',
   notifications: 'Notifications',
@@ -171,6 +173,8 @@ const HoteladminDashboard = () => {
         return <StaffManagement embedded />;
       case 'billing':
         return <BillingManagement />;
+      case 'payments':
+        return <PaymentSettings />;
       case 'loyalty':
         return <LoyaltyManagement embedded />;
       case 'reports':

@@ -13,6 +13,8 @@ import { searchRegex, parsePaging } from "../utils/searchQuery.js";
 import { activeReservationFilter } from "../services/bookingAvailability.js";
 import { escapeHtml } from "../utils/html.js";
 import { logAudit } from "../middleware/auditLogger.js";
+import { HotelPaymentQr } from "../models/hotelPaymentQr.schema.js";
+import { acceptsDirectPayment, bankAccountReady, cleanBankAccount, QR_PROVIDERS, QR_PROVIDER_LABELS } from "../utils/hotelPayments.js";
 
 const logger = createLogger('HotelController');
 
@@ -146,7 +148,7 @@ export const createHotel = asyncHandler(async (req, res) => {
 // company ids + PII, payout bank details, restaurant billing config, revenue
 // counters, and room QR tokens (a room QR token grants in-room guest access).
 // ---------------------------------------------------------------------------
-export const PUBLIC_HOTEL_EXCLUDE = '-owner -company -propertyManager -bankTransferAccount -restaurantBilling -totalRevenue -totalBookings -totalRooms -availableRooms -__v';
+export const PUBLIC_HOTEL_EXCLUDE = '-owner -company -propertyManager -bankTransferAccount -paymentQrProviders -restaurantBilling -totalRevenue -totalBookings -totalRooms -availableRooms -__v';
 const PUBLIC_ROOM_EXCLUDE = '-uniqueToken -qrCodeData -qrCodeImage -QR -isQrActive -reservationVersion -company -lastCleaned -status -__v';
 const PUBLIC_SORTS = new Map([
   ['-rating', { rating: -1, _id: 1 }], ['rating', { rating: 1, _id: 1 }],
@@ -281,13 +283,13 @@ export const getHotelById = asyncHandler(async (req, res) => {
   const rooms = await Room.find({ hotel: found._id, status: { $ne: 'maintenance' } })
     .select(PUBLIC_ROOM_EXCLUDE).sort({ price: 1, roomNumber: 1 }).lean();
 
-  const { owner, company, propertyManager, bankTransferAccount, restaurantBilling, totalRevenue, totalBookings, totalRooms, availableRooms, __v, ...hotel } = found; // eslint-disable-line no-unused-vars
+  const { owner, company, propertyManager, bankTransferAccount, paymentQrProviders, restaurantBilling, totalRevenue, totalBookings, totalRooms, availableRooms, __v, ...hotel } = found; // eslint-disable-line no-unused-vars
   res.status(200).json({
     success: true,
     hotel: {
       ...hotel,
       // Only whether bank transfer is offered; the account itself needs a signed-in guest (see getBankTransferDetails).
-      bankTransferEnabled: bankTransferAccount?.enabled === true,
+      bankTransferEnabled: acceptsDirectPayment({ bankTransferAccount, paymentQrProviders }),
       // VAT added to the room rate at checkout, so the price preview matches the charge.
       bookingTaxRate: await getBookingTaxRate(),
       rooms,
@@ -363,18 +365,32 @@ export const getHotelReviews = asyncHandler(async (req, res) => {
 // @access  Private (signed-in guest completing a booking); never part of the public hotel payload
 export const getBankTransferDetails = asyncHandler(async (req, res) => {
   const hotel = await Hotel.findOne({ _id: req.params.id, status: 'approved', isActive: true })
-    .select('name bankTransferAccount').lean();
+    .select('name bankTransferAccount paymentQrProviders').lean();
   if (!hotel) return res.status(404).json({ success: false, message: 'Hotel not found' });
-  const a = hotel.bankTransferAccount || {};
-  const configured = a.enabled === true && a.accountName && a.bankName && a.accountNumber;
   res.set('Cache-Control', 'no-store');
-  if (!configured) {
+  if (!acceptsDirectPayment(hotel)) {
     return res.status(200).json({ success: true, enabled: false });
   }
+  const a = hotel.bankTransferAccount || {};
+  const qrs = (hotel.paymentQrProviders || []).length
+    ? await HotelPaymentQr.find({ hotel: hotel._id }).select('provider image mimeType payeeName payeeId').lean()
+    : [];
   res.status(200).json({
     success: true,
     enabled: true,
-    account: { accountName: a.accountName, bankName: a.bankName, accountNumber: a.accountNumber, branch: a.branch || '' },
+    hotelName: hotel.name,
+    account: bankAccountReady(a)
+      ? { accountName: a.accountName, bankName: a.bankName, accountNumber: a.accountNumber, branch: a.branch || '' }
+      : null,
+    qrs: qrs
+      .sort((x, y) => QR_PROVIDERS.indexOf(x.provider) - QR_PROVIDERS.indexOf(y.provider))
+      .map((q) => ({
+        provider: q.provider,
+        label: QR_PROVIDER_LABELS[q.provider],
+        payeeName: q.payeeName,
+        payeeId: q.payeeId || '',
+        image: `data:${q.mimeType};base64,${Buffer.from(q.image.buffer || q.image).toString('base64')}`,
+      })),
   });
 });
 
@@ -397,7 +413,7 @@ export const getMyHotels = asyncHandler(async (req, res) => {
 //  - owner: hotels of their company, or hotels they own
 //  - hoteladmin: only hotels assigned to them in their company (edit only)
 //  - anyone else: only hotels they personally own
-const hotelWriteFilter = (req, userRole, { allowHotelAdmin }) => {
+export const hotelWriteFilter = (req, userRole, { allowHotelAdmin }) => {
   const id = req.params.id;
   if (userRole === 'superadmin') return { _id: id };
   if (userRole === 'owner' && req.user?.company) {
@@ -432,21 +448,9 @@ export const updateHotel = asyncHandler(async (req, res) => {
   const updatedFields = sanitizeHotelUpdateFields(req.body);
 
   if (Object.prototype.hasOwnProperty.call(updatedFields, 'bankTransferAccount')) {
-    const account = updatedFields.bankTransferAccount;
-    if (!account || typeof account !== 'object' || Array.isArray(account) || typeof account.enabled !== 'boolean') {
-      return res.status(400).json({ success: false, message: 'A valid bank transfer account and enabled flag are required' });
-    }
-    const clean = {
-      enabled: account.enabled,
-      accountName: String(account.accountName || '').trim(),
-      bankName: String(account.bankName || '').trim(),
-      accountNumber: String(account.accountNumber || '').trim(),
-      branch: String(account.branch || '').trim(),
-    };
-    if (clean.enabled && (clean.accountName.length < 3 || clean.bankName.length < 3 || !/^[A-Za-z0-9 -]{5,64}$/.test(clean.accountNumber))) {
-      return res.status(400).json({ success: false, message: 'Configure a real account holder, bank name, and account number before enabling bank transfer' });
-    }
-    updatedFields.bankTransferAccount = clean;
+    const { account, error } = cleanBankAccount(updatedFields.bankTransferAccount);
+    if (error) return res.status(400).json({ success: false, message: error });
+    updatedFields.bankTransferAccount = account;
   }
 
   if (updatedFields.propertyManager) {
