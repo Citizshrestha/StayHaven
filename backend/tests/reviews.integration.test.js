@@ -122,6 +122,12 @@ test('guest reviews and hotel rating against an owned ephemeral replica set', { 
       mine = await call(reviews.getMyReviews, { user: f.guest });
       assert.equal(mine.body.data.reviews.length, 1);
       assert.equal(mine.body.data.pendingStays.length, 0);
+      const [own] = mine.body.data.reviews;
+      assert.equal(own.status, 'in_review', 'waiting for moderation');
+      for (const internal of ['moderationStatus', 'autoFlagReasons', 'flags', 'moderatedBy', 'sentimentScore', 'appealReason']) {
+        assert.equal(own[internal], undefined, `${internal} stays internal`);
+      }
+      assert.equal(own.hotelReply, null);
     });
   });
 });

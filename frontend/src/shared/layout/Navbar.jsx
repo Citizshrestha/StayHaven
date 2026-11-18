@@ -12,6 +12,9 @@ import { staffHomeRoute } from '../../core/routes/staffRoleRoutes';
 const Navbar = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [user, setUser] = useState(null);
+  // Show the person's name; the username is only a fallback.
+  const displayName = (user?.fullname || user?.username || 'Guest').trim() || 'Guest';
+  const firstName = displayName.split(/\s+/)[0];
   const [wishlistCount, setWishlistCount] = useState(0);
   const [cartCount, setCartCount] = useState(0);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
@@ -107,11 +110,12 @@ const Navbar = () => {
     const accessToken = localStorage.getItem("accessToken");
     const userId = localStorage.getItem("userId");
     const username = localStorage.getItem("username");
+    const fullname = localStorage.getItem("fullname");
     const profilePicture = localStorage.getItem("profilePicture");
     const userRole = localStorage.getItem("userRole");
 
     if (accessToken && userId && username) {
-      setUser({ id: userId, username, profilePicture, role: userRole });
+      setUser({ id: userId, username, fullname, profilePicture, role: userRole });
     } else {
       setUser(null);
     }
@@ -135,9 +139,13 @@ const Navbar = () => {
         setUser({
           id: res.data._id || res.data.id,
           username: res.data.username,
+          fullname: res.data.fullname,
           profilePicture: res.data.profilePicture,
           role: role,
         });
+        if (res.data.fullname) {
+          localStorage.setItem("fullname", res.data.fullname);
+        }
 
         if (res.data.profilePicture) {
           localStorage.setItem("profilePicture", res.data.profilePicture);
@@ -329,16 +337,16 @@ const Navbar = () => {
                     {user.profilePicture ? (
                       <img
                         src={user.profilePicture}
-                        alt={user.username}
+                        alt=""
                         className="w-10 h-10 rounded-full object-cover border-2 border-teal-500 cursor-pointer group-hover:border-teal-600 transition"
                       />
                     ) : (
                       <div className="w-10 h-10 rounded-full bg-teal-500 flex items-center justify-center text-white font-semibold cursor-pointer group-hover:bg-teal-600 transition">
-                        {user.username?.charAt(0).toUpperCase()}
+                        {displayName.charAt(0).toUpperCase()}
                       </div>
                     )}
-                    <span className="text-xs font-medium text-gray-700 group-hover:text-teal-600 transition">
-                      {user.username}
+                    <span className="text-xs font-medium text-gray-700 group-hover:text-teal-600 transition max-w-[7rem] truncate">
+                      {firstName}
                     </span>
                   </button>
 
@@ -346,7 +354,8 @@ const Navbar = () => {
                   {isProfileDropdownOpen && (
                     <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg border border-gray-200 py-2 z-50">
                       <div className="px-4 py-2 border-b border-gray-200">
-                        <p className="text-sm font-semibold text-gray-800">{user.username}</p>
+                        <p className="text-sm font-semibold text-gray-800 truncate">{displayName}</p>
+                        {user.username && user.username !== displayName && <p className="text-xs text-gray-500 truncate">@{user.username}</p>}
                       </div>
                       <button
                         onClick={() => {
@@ -523,16 +532,16 @@ const Navbar = () => {
                       {user.profilePicture ? (
                         <img
                           src={user.profilePicture}
-                          alt={user.username}
+                          alt=""
                           className="w-10 h-10 rounded-full object-cover border-2 border-white shadow-sm"
                         />
                       ) : (
                         <div className="w-10 h-10 rounded-full bg-teal-500 flex items-center justify-center text-white font-bold shadow-sm">
-                          {user.username?.charAt(0).toUpperCase()}
+                          {displayName.charAt(0).toUpperCase()}
                         </div>
                       )}
                       <div className="overflow-hidden">
-                        <p className="font-semibold text-gray-900 truncate">Hello, {user.username}</p>
+                        <p className="font-semibold text-gray-900 truncate">Hello, {firstName}</p>
                         <p className="text-xs text-gray-500 truncate">Welcome back</p>
                       </div>
                     </div>

@@ -9,6 +9,7 @@ export const login = async (email, password) => {
       localStorage.setItem("userId", response.data._id);
       localStorage.setItem("email", response.data.email);
       localStorage.setItem("username", response.data.username);
+      if (response.data.fullname) localStorage.setItem("fullname", response.data.fullname);
       localStorage.setItem("role", response.data.role || 'guest');
       if (response.data.profilePicture) {
         localStorage.setItem("profilePicture", response.data.profilePicture);
@@ -69,6 +70,7 @@ export const googleLogin = async (credential) => {
       localStorage.setItem("accessToken", res.data.accessToken);
       localStorage.setItem("userId", res.data._id);
       localStorage.setItem("username", res.data.username);
+      if (res.data.fullname) localStorage.setItem("fullname", res.data.fullname);
       localStorage.setItem("email", res.data.email);
       localStorage.setItem("role", res.data.role || 'guest');
       if (res.data.profilePicture) {
@@ -93,6 +95,7 @@ export const googleRegister = async (credential) => {
       localStorage.setItem("accessToken", res.data.accessToken);
       localStorage.setItem("userId", res.data._id);
       localStorage.setItem("username", res.data.username);
+      if (res.data.fullname) localStorage.setItem("fullname", res.data.fullname);
       localStorage.setItem("email", res.data.email);
       localStorage.setItem("role", res.data.role || 'guest');
       if (res.data.profilePicture) {
@@ -116,6 +119,7 @@ const clearUserStorage = () => {
   localStorage.removeItem("userId");
   localStorage.removeItem("email");
   localStorage.removeItem("username");
+  localStorage.removeItem("fullname");
   localStorage.removeItem("role");
   localStorage.removeItem("profilePicture");
   localStorage.removeItem("signupUserId");

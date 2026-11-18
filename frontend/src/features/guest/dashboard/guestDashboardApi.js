@@ -205,3 +205,7 @@ export const getGuestNotifications = (params = {}) =>
 /** Mark specific notifications read, or all of them when `ids` is omitted. */
 export const markGuestNotificationsRead = (ids) =>
   axiosClient.put(`${BASE}/notifications/read`, ids?.length ? { notificationIds: ids } : {}).then((r) => r.data);
+
+/* Reviews: rate a checked-out stay (once per booking) and see your reviews. */
+export const getMyReviews = () => axiosClient.get('/api/v1/guest/portal/reviews').then((r) => r.data);
+export const submitReview = (data) => axiosClient.post('/api/v1/guest/portal/reviews', data).then((r) => r.data);

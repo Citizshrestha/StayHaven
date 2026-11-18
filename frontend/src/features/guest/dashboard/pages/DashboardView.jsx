@@ -2,14 +2,15 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
-  CalendarDays, CalendarPlus, ChevronRight, CreditCard, MessageSquare, Receipt, RefreshCw, ShoppingBag, UtensilsCrossed, Hotel, CheckCircle2,
+  CalendarDays, CalendarPlus, ChevronRight, CreditCard, MessageSquare, Receipt, RefreshCw, ShoppingBag, UtensilsCrossed, Hotel, CheckCircle2, Star,
 } from 'lucide-react';
 import { useSocket } from '../../../../core/context/SocketContext';
 import ExtendStayModal from '../../../../shared/components/ExtendStayModal';
 import CancelOrderModal from '../../../../shared/components/CancelOrderModal';
 import notificationSoundService from '../../../../core/services/notificationSoundService';
 import { cn } from '../../../../core/utils/cn';
-import { getGuestInvoices } from '../guestDashboardApi';
+import { getGuestInvoices, getMyReviews } from '../guestDashboardApi';
+import RateStaySheet from '../components/RateStaySheet';
 import { useGuestOverviewContext } from '../hooks/useGuestOverview';
 import { useGuestProfileContext } from '../hooks/useGuestProfile';
 import useMediaQuery, { DESKTOP_QUERY } from '../hooks/useMediaQuery';
@@ -84,6 +85,18 @@ const DashboardView = () => {
   const [cancelOrder, setCancelOrder] = useState(null);
   const [announcement, setAnnouncement] = useState('');
   const invoiceRequest = useRef(0);
+  // The most recent stay (checked out in the last 60 days) the guest hasn't rated yet.
+  const [toRate, setToRate] = useState(null);
+  const [rateOpen, setRateOpen] = useState(false);
+  const loadToRate = useCallback(() => {
+    getMyReviews()
+      .then((res) => {
+        const recent = (res?.data?.pendingStays || []).find((s) => Date.now() - new Date(s.checkOut).getTime() < 60 * 86400000);
+        setToRate(recent || null);
+      })
+      .catch(() => { /* optional card: stays hidden if reviews can't load */ });
+  }, []);
+  useEffect(() => { loadToRate(); }, [loadToRate]);
 
   const loadInvoices = useCallback(async () => {
     const requestId = ++invoiceRequest.current;
@@ -371,6 +384,19 @@ const DashboardView = () => {
     </section>
   );
 
+  const rateCard = toRate && (
+    <section aria-labelledby="dash-rate-title" className={cn(CARD, 'flex items-center gap-4')}>
+      <span className="w-11 h-11 shrink-0 rounded-(--g-radius-sm) g-tone-amber flex items-center justify-center">
+        <Star className="w-5 h-5" aria-hidden="true" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 id="dash-rate-title" className="g-body-strong text-(--g-text) truncate">How was your stay at {toRate.hotel?.name || 'the hotel'}?</h2>
+        <p className="g-small text-(--g-text-muted)">Checked out {formatDate(toRate.checkOut)}. Your review helps other travellers.</p>
+      </div>
+      <Button className="shrink-0" onClick={() => setRateOpen(true)}>Rate</Button>
+    </section>
+  );
+
   const quickActions = (
     <section aria-labelledby="dash-actions-title" className={CARD}>
       <SectionHeader title={<span id="dash-actions-title">Quick actions</span>} />
@@ -452,6 +478,7 @@ const DashboardView = () => {
         <div className="grid grid-cols-12 gap-6 items-start">
           <div className="col-span-8 space-y-6">
             {hero}
+            {rateCard}
             {stats}
             {orders}
             {reservations}
@@ -465,6 +492,7 @@ const DashboardView = () => {
       ) : (
         <div className="space-y-4">
           {hero}
+          {rateCard}
           {stats}
           {bill}
           {orders}
@@ -472,6 +500,10 @@ const DashboardView = () => {
           {reservations}
           {help}
         </div>
+      )}
+
+      {rateOpen && toRate && (
+        <RateStaySheet stay={toRate} onClose={() => { setRateOpen(false); loadToRate(); }} />
       )}
 
       <ExtendStayModal

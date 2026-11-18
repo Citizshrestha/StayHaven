@@ -36,6 +36,7 @@ const RoomServiceView = lazy(() => import("../features/guest/dashboard/pages/Roo
 const BookingsView = lazy(() => import("../features/guest/dashboard/pages/BookingsView"));
 const BillingView = lazy(() => import("../features/guest/dashboard/pages/BillingView"));
 const MembershipView = lazy(() => import("../features/guest/dashboard/pages/MembershipView"));
+const ReviewsView = lazy(() => import("../features/guest/dashboard/pages/ReviewsView"));
 const ProfileView = lazy(() => import("../features/guest/dashboard/pages/ProfileView"));
 const RequestsView = lazy(() => import("../features/guest/dashboard/pages/RequestsView"));
 const ChatView = lazy(() => import("../features/guest/dashboard/pages/ChatView"));
@@ -433,6 +434,7 @@ const App = () => {
                         <Route path="bookings" element={withSuspense(<BookingsView />)} />
                         <Route path="billing" element={withSuspense(<BillingView />)} />
                         <Route path="membership" element={withSuspense(<MembershipView />)} />
+                        <Route path="reviews" element={withSuspense(<ReviewsView />)} />
                         <Route path="requests" element={withSuspense(<RequestsView />)} />
                         <Route path="profile" element={withSuspense(<ProfileView />)} />
                         <Route path="settings" element={withSuspense(<SettingsView />)} />

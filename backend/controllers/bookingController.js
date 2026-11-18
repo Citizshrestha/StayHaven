@@ -834,6 +834,10 @@ export const cancelBooking = asyncHandler(async (req, res) => {
     await assertHotelAccess(req, booking.hotel._id);
   }
 
+  // A guest who is already in the room checks out (and pays) instead of cancelling.
+  if (booking.status === 'Checked-In') {
+    throw Object.assign(new Error('This stay has already started. Ask the front desk to check you out early instead of cancelling.'), { status: 409 });
+  }
   // Check if booking can be cancelled
   if (['Cancelled', 'Checked-Out', 'No-Show'].includes(booking.status)) {
     throw Object.assign(

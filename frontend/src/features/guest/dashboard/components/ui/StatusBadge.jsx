@@ -41,6 +41,11 @@ const STATUS_MAP = {
     overdue: { label: 'Overdue', tone: 'danger', icon: AlertTriangle },
     refunded: { label: 'Refunded', tone: 'neutral', icon: RotateCcw },
   },
+  review: {
+    in_review: { label: 'Being checked', tone: 'warning', icon: Clock },
+    published: { label: 'Published', tone: 'success', icon: CheckCircle2 },
+    not_published: { label: 'Not published', tone: 'neutral', icon: XCircle },
+  },
   request: {
     open: { label: 'Open', tone: 'warning', icon: CircleDot },
     'in-progress': { label: 'In progress', tone: 'info', icon: Loader },

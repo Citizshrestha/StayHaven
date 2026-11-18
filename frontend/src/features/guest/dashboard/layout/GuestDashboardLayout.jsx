@@ -11,7 +11,7 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, UtensilsCrossed, CalendarDays, Receipt, MessageSquare, MessagesSquare, User, LogOut, HelpCircle, Moon, Sun, Settings, Crown,
+  LayoutDashboard, UtensilsCrossed, CalendarDays, Receipt, MessageSquare, MessagesSquare, User, LogOut, HelpCircle, Moon, Sun, Settings, Crown, Star,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { logout } from '../../../../core/api/services/auth.service';
@@ -36,6 +36,7 @@ const navItems = [
   { path: '/guest-dashboard/chat', icon: MessagesSquare, label: 'Chat', tone: 'g-tone-violet' },
   { path: '/guest-dashboard/room-service', icon: UtensilsCrossed, label: 'Room Service', tone: 'g-tone-orange' },
   { path: '/guest-dashboard/bookings', icon: CalendarDays, label: 'My Bookings', tone: 'g-tone-sky' },
+  { path: '/guest-dashboard/reviews', icon: Star, label: 'Reviews', tone: 'g-tone-amber' },
   { path: '/guest-dashboard/billing', icon: Receipt, label: 'Billing', tone: 'g-tone-teal' },
   { path: '/guest-dashboard/membership', icon: Crown, label: 'Membership', tone: 'g-tone-indigo' },
   { path: '/guest-dashboard/requests', icon: MessageSquare, label: 'Requests', tone: 'g-tone-amber' },
@@ -230,6 +231,14 @@ const GuestDashboardLayout = () => {
             >
               <Settings className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
               <span>Settings</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAccountOpen(false); navigate('/guest-dashboard/reviews'); }}
+              className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
+            >
+              <Star className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
+              <span>Reviews</span>
             </button>
             <button
               type="button"

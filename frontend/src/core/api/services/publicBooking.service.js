@@ -175,6 +175,7 @@ export const createBookingWithPayment = async (bookingData, idempotencyKey) => {
       localStorage.removeItem('accessToken');
       localStorage.removeItem('userId');
       localStorage.removeItem('username');
+      localStorage.removeItem('fullname');
 
       if (error.response?.data?.message?.includes('Invalid token')) {
         throw new Error('Your session has expired. Please login again to continue.');

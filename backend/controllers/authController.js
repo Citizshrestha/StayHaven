@@ -201,6 +201,7 @@ export const googleLogin = asyncHandler(async (req, res) => {
       message: "Login successful",
       accessToken,
       _id: user._id,
+      fullname: user.fullname,
       username: user.username,
       email: user.email,
       role: user.role?.name || 'guest',
