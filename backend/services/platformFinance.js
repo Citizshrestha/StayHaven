@@ -2,6 +2,8 @@
 // the dashboard, finance pages, payouts and exports, computed in integer paisa
 // so totals don't drift (Rs. 3,390.50 stays 339050 paisa end to end).
 import { PlatformSettings } from "../models/platformSettings.model.js";
+import { Commission } from "../models/commission.model.js";
+import { getBookingTaxRate } from "./bookingTax.js";
 
 // VAT charged on the platform's commission.
 export const COMMISSION_VAT_RATE = 13;
@@ -45,6 +47,73 @@ export const parseDate = (value) => {
   if (typeof value !== "string" && typeof value !== "number") return undefined;
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? undefined : d;
+};
+
+// ── Booking commission ────────────────────────────────────────────────────
+// StayHaven earns commission only on stays it brought in (booked on the
+// website or app), and only on the room price: the guest's VAT belongs to the
+// hotel, which pays it to the government. Walk-ins, front-desk and OTA
+// bookings carry no StayHaven commission.
+export const STAYHAVEN_SOURCES = ["web", "mobile"];
+export const COMMISSION_BOOKING_FIELDS = "hotel totalAmount bookingSource paymentMethod priceBreakdown";
+const ONLINE_METHOD = /^(esewa|khalti|card|stripe|online)/i;
+
+export const isStayHavenBooking = (b) => STAYHAVEN_SOURCES.includes(b?.bookingSource || "web");
+// Money StayHaven itself received (online gateways); everything else went to the hotel.
+export const isCollectedByStayHaven = (b) => isStayHavenBooking(b) && ONLINE_METHOD.test(String(b?.paymentMethod || ""));
+
+// Room charge before VAT, in paisa. Older bookings without a stored breakdown
+// back the VAT out of the total.
+export const commissionBasePaisa = (b, fallbackTaxRate = 13) => {
+  const stored = Number(b?.priceBreakdown?.subtotalPaisa);
+  if (Number.isFinite(stored) && stored >= 0) return Math.round(stored);
+  const rate = Number.isFinite(Number(b?.priceBreakdown?.taxRate)) ? Number(b.priceBreakdown.taxRate) : fallbackTaxRate;
+  return Math.round((toPaisa(b?.totalAmount) * 100) / (100 + Math.max(0, rate)));
+};
+
+const ruleActiveAt = (at) => ({
+  isActive: true,
+  $and: [
+    { $or: [{ validFrom: null }, { validFrom: { $exists: false } }, { validFrom: { $lte: at } }] },
+    { $or: [{ validUntil: null }, { validUntil: { $exists: false } }, { validUntil: { $gte: at } }] },
+  ],
+});
+
+// Commission rate per hotel: an active hotel rule (highest priority wins),
+// else the platform rate from System Configuration. That setting is the one
+// platform-wide rate, so "global" rules don't override it.
+export const getCommissionRates = async (at = new Date()) => {
+  const [fallback, rules] = await Promise.all([
+    getCommissionRate(),
+    Commission.find({ ...ruleActiveAt(at), scope: "hotel", hotel: { $ne: null } })
+      .select("hotel rate priority").sort({ priority: -1, updatedAt: -1 }).lean(),
+  ]);
+  const byHotel = new Map();
+  for (const r of rules) if (!byHotel.has(String(r.hotel))) byHotel.set(String(r.hotel), r.rate);
+  return { fallback, rateFor: (hotelId) => (byHotel.has(String(hotelId?._id || hotelId)) ? byHotel.get(String(hotelId?._id || hotelId)) : fallback) };
+};
+
+// Loads the rates and VAT fallback once, then prices bookings one by one.
+export const commissionPricer = async (at = new Date()) => {
+  const [{ fallback, rateFor }, taxRate] = await Promise.all([getCommissionRates(at), getBookingTaxRate()]);
+  const line = (b) => {
+    const grossPaisa = toPaisa(b.totalAmount);
+    if (!isStayHavenBooking(b)) return { grossPaisa, basePaisa: 0, rate: 0, commissionPaisa: 0 };
+    const basePaisa = commissionBasePaisa(b, taxRate);
+    const rate = rateFor(b.hotel);
+    return { grossPaisa, basePaisa, rate, commissionPaisa: Math.round((basePaisa * rate) / 100) };
+  };
+  const totals = (bookings) => {
+    let gross = 0, commission = 0;
+    for (const b of bookings) { const l = line(b); gross += l.grossPaisa; commission += l.commissionPaisa; }
+    const taxes = Math.round((commission * COMMISSION_VAT_RATE) / 100);
+    return { gross, commission, taxes, net: gross - commission - taxes };
+  };
+  const totalsRupees = (bookings) => {
+    const t = totals(bookings);
+    return { gross: fromPaisa(t.gross), commission: fromPaisa(t.commission), taxes: fromPaisa(t.taxes), net: fromPaisa(t.net) };
+  };
+  return { rate: fallback, rateFor, line, totals, totalsRupees };
 };
 
 // Spreadsheet formula injection guard for CSV cells.

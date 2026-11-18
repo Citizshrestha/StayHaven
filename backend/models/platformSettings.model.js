@@ -26,6 +26,14 @@ const platformSettingsSchema = new mongoose.Schema(
       accountNumber: { type: String, trim: true, maxlength: 64 },
       branch: { type: String, trim: true, maxlength: 120 },
     },
+    // Monthly StayHaven bill to each hotel: commission on stays StayHaven
+    // brought in but the hotel was paid for directly, plus an optional flat
+    // listing fee (per hotel override on Hotel.listingFeePaisa).
+    hotelBilling: {
+      listingFeePaisa: { type: Number, default: 0, min: 0, max: 100000000 },
+      dueDays: { type: Number, default: 15, min: 1, max: 60 },
+      lastGeneratedPeriod: { type: String, default: "" },
+    },
     timezone: {
       type: String,
       default: "Asia/Kathmandu",

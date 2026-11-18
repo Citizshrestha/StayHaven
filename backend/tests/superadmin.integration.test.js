@@ -57,12 +57,21 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
         location: { city: 'Kathmandu', country: 'Nepal', address: 'x' }, contact: { phone: '9800000000', email: 'h@sa.test' },
         images: ['https://sa-tests.invalid/h.jpg'], priceRange: { min: 1, max: 2 }, status: 'approved', isActive: true });
       const day = 86400000;
-      const amounts = [3390.5, 4520, 2260.25];
+      // [total, room price before VAT (paisa) or null for an old booking, source, how it was paid]
+      const stays = [
+        [3390.5, 300044, 'web', 'khalti'],
+        [4520, 400000, 'web', 'card'],
+        [2260.25, 200022, 'mobile', 'esewa'],
+        [1130, null, 'web', 'khalti'], // no stored breakdown: 13% VAT is backed out → Rs 1,000
+        [2260, 200000, 'web', 'bank-transfer'], // paid to the hotel: billed monthly, not paid out
+        [5650, 500000, 'Walk-in', 'cash'], // the hotel's own guest: no StayHaven commission
+      ];
       const bookings = [];
-      for (const [i, totalAmount] of amounts.entries()) {
+      for (const [i, [totalAmount, subtotalPaisa, bookingSource, paymentMethod]] of stays.entries()) {
         const checkIn = new Date(Date.now() - (5 + i) * day);
         bookings.push(await Booking.create({ user: guest._id, hotel: hotel._id, company, room: new mongoose.Types.ObjectId(), guest: new mongoose.Types.ObjectId(),
-          checkIn, checkOut: new Date(checkIn.getTime() + 2 * day), guests: { adults: 1, children: 0 }, totalAmount, currency: 'NPR', status: 'Checked-Out', paymentStatus: 'paid' }));
+          checkIn, checkOut: new Date(checkIn.getTime() + 2 * day), guests: { adults: 1, children: 0 }, totalAmount, currency: 'NPR', status: 'Checked-Out', paymentStatus: 'paid',
+          bookingSource, paymentMethod, ...(subtotalPaisa !== null && { priceBreakdown: { subtotalPaisa, taxRate: 13 } }) }));
       }
 
       const token = (user) => jwt.sign({ id: String(user._id), type: 'access' }, process.env.JWT_ACCESS_SECRET, { expiresIn: '5m' });
@@ -134,8 +143,11 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
       assert.equal(ok.length, 1, 'double-submit creates one payout');
       assert.ok(created.some((r) => r.status === 409));
       const payout = ok[0].data.data;
-      const grossP = amounts.reduce((s, a) => s + Math.round(a * 100), 0);
-      const commP = Math.round(grossP * 12.5 / 100);
+      // Only the four online-paid StayHaven stays; commission on the room price only.
+      const online = stays.slice(0, 4);
+      const grossP = online.reduce((s, [a]) => s + Math.round(a * 100), 0);
+      const commP = online.reduce((s, [a, sub]) => s + Math.round((sub ?? Math.round((a * 100 * 100) / 113)) * 12.5 / 100), 0);
+      assert.equal(payout.totalBookings, 4);
       const taxP = Math.round(commP * 13 / 100);
       assert.equal(payout.grossRevenue, grossP / 100);
       assert.equal(payout.platformCommission, commP / 100);

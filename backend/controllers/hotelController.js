@@ -587,6 +587,7 @@ export const updateHotelStatus = asyncHandler(async (req, res) => {
   const before = { status: hotel.status, statusReason: hotel.statusReason };
   hotel.status = status;
   hotel.statusReason = status === 'rejected' ? cleanReason || undefined : undefined;
+  if (status === 'approved' && before.status !== 'approved') hotel.approvedAt = new Date();
   hotel.statusChangedAt = new Date();
   await hotel.save();
   await logAudit(req.user?._id, status === 'approved' ? 'approve_hotel' : 'reject_hotel', 'hotel', hotel._id,

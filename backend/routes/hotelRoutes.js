@@ -21,6 +21,7 @@ import multer from 'multer';
 import { csrfProtection } from '../middleware/csrf.js';
 import { getPaymentSettings, saveBankAccount, saveQr, deleteQr } from '../controllers/hotelPaymentSettingsController.js';
 import { QR_MAX_BYTES } from '../utils/hotelPayments.js';
+import { hotelListBills, hotelGetBill, hotelSubmitPayment } from '../controllers/hotelBillingController.js';
 
 const router = express.Router();
 
@@ -66,6 +67,11 @@ router.get('/:id/payment-settings', ...paymentStaff, getPaymentSettings);
 router.put('/:id/payment-settings/bank-account', ...paymentStaff, csrfProtection, writeOperationLimiter, saveBankAccount);
 router.put('/:id/payment-settings/qr/:provider', ...paymentStaff, csrfProtection, writeOperationLimiter, singleQrImage, saveQr);
 router.delete('/:id/payment-settings/qr/:provider', ...paymentStaff, csrfProtection, writeOperationLimiter, deleteQr);
+
+// StayHaven's monthly bills to this hotel.
+router.get('/:id/stayhaven-bills', ...paymentStaff, hotelListBills);
+router.get('/:id/stayhaven-bills/:billId', ...paymentStaff, hotelGetBill);
+router.post('/:id/stayhaven-bills/:billId/payment', ...paymentStaff, csrfProtection, writeOperationLimiter, hotelSubmitPayment);
 
 // Admin only routes
 // Platform moderation is superadmin-only: `admin` is a company-level role and
