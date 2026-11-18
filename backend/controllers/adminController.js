@@ -8,6 +8,7 @@ import { searchRegex, parsePaging } from "../utils/searchQuery.js";
 import { logAudit } from "../middleware/auditLogger.js";
 import { sendStaffResetLink } from "./staffController.js";
 import { STAFF_ROLES } from "../utils/staffRoleRoutes.js";
+import { normalizeRole, effectiveRole } from "../utils/roles.js";
 import { sendEmail } from "../config/nodemailer.js";
 
 // These handlers manage EVERY tenant's users and hotels. The routers mount
@@ -30,6 +31,8 @@ const ensureObjectId = (res, id, label = "id") => {
 const USER_SORTS = new Set(["createdAt", "-createdAt", "fullname", "-fullname", "email", "-email", "lastLoginAt", "-lastLoginAt"]);
 const HOTEL_SORTS = new Set(["createdAt", "-createdAt", "name", "-name", "starRating", "-starRating", "status", "-status"]);
 const COMPANY_ROLES = new Set(User.schema.path("companyRole").enumValues);
+// Roles for accounts that don't belong to a hotel company.
+const PLATFORM_ROLES = new Set(["guest", "superadmin"]);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 // Revokes the user's existing sessions: access tokens issued before now fail
@@ -243,7 +246,9 @@ export const updateUser = asyncHandler(async (req, res) => {
   if (isActive !== undefined && typeof isActive !== "boolean") return invalid("isActive must be true or false");
   if (fullname !== undefined && (!fullname || !fullname.trim() || fullname.trim().length > 100)) return invalid("Full name must be 1-100 characters");
   if (email !== undefined && (!email || !EMAIL_RE.test(email.trim()) || email.length > 254)) return invalid("Please enter a valid email");
-  if (contact !== undefined && contact !== null && contact.length > 20) return invalid("Contact must be at most 20 characters");
+  if (contact !== undefined && contact !== null && contact.trim() && !/^\+?[0-9][0-9 -]{5,18}$/.test(contact.trim())) {
+    return invalid("Enter a valid phone number (digits, spaces or dashes, optional + at the start)");
+  }
 
   const user = await User.findById(req.params.id).populate("role", "name");
 
@@ -274,14 +279,24 @@ export const updateUser = asyncHandler(async (req, res) => {
   const previousCompanyRole = user.companyRole || null;
   const previousActive = user.isActive;
 
+  // One role per account. Accounts in a hotel company get a company role
+  // (stored in both companyRole and role, which decides access); accounts
+  // outside a company are guests or superadmins. `companyRole` is still
+  // accepted from older screens and means the same as `role`.
+  const requested = normalizeRole(String(role || companyRole || "").trim()) || null;
   let roleDoc = null;
-  if (role !== undefined && role !== null && role !== "") {
-    roleDoc = await Role.findOne({ name: role });
+  let nextCompanyRole;
+  if (requested && requested !== effectiveRole(user)) {
+    if (user.company) {
+      if (!COMPANY_ROLES.has(requested) || requested === "admin") {
+        return invalid("Hotel staff can only be given a hotel role. To make them a guest or superadmin, remove them from their company first.");
+      }
+      nextCompanyRole = requested;
+    } else if (!PLATFORM_ROLES.has(requested)) {
+      return invalid("This account isn't part of a hotel company, so it can only be a guest or a superadmin. Add hotel staff from the hotel's Staff page.");
+    }
+    roleDoc = await Role.findOne({ name: requested });
     if (!roleDoc) return invalid("Unknown role");
-  }
-  if (companyRole !== undefined && companyRole !== null && companyRole !== "") {
-    if (!COMPANY_ROLES.has(companyRole)) return invalid("Unknown company role");
-    if (!user.company) return invalid("A company role needs a user that belongs to a company");
   }
 
   // Never leave the platform without an active superadmin.
@@ -300,14 +315,14 @@ export const updateUser = asyncHandler(async (req, res) => {
   }
   if (fullname !== undefined) user.fullname = fullname.trim();
   if (contact !== undefined) user.contact = contact;
-  if (companyRole !== undefined) user.companyRole = companyRole || undefined;
   if (isActive !== undefined) user.isActive = isActive;
   if (roleDoc) user.role = roleDoc._id;
+  if (nextCompanyRole) user.companyRole = nextCompanyRole;
 
   // A role change or suspension must not leave old sessions with the old
   // privileges: revoke every existing access/refresh token.
   const privilegeChanged = (roleDoc && roleDoc.name !== previousRoleName) ||
-    (companyRole !== undefined && (companyRole || null) !== previousCompanyRole) ||
+    (nextCompanyRole && nextCompanyRole !== previousCompanyRole) ||
     (isActive === false && previousActive !== false);
   if (privilegeChanged) revokeSessions(user);
 

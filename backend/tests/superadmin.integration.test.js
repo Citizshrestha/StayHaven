@@ -43,7 +43,7 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
       server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
       const base = `http://127.0.0.1:${server.address().port}`;
 
-      const roles = Object.fromEntries(await Promise.all(['superadmin', 'admin', 'owner', 'guest', 'waiter'].map(async (name) => [name, await Role.create({ name })])));
+      const roles = Object.fromEntries(await Promise.all(['superadmin', 'admin', 'owner', 'guest', 'waiter', 'receptionist'].map(async (name) => [name, await Role.create({ name })])));
       const company = new mongoose.Types.ObjectId();
       await mongoose.connection.collection('companies').insertOne({ _id: company, name: 'SA Co' });
       let seq = 0;
@@ -105,13 +105,39 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
       assert.equal((await api(sa, 'PATCH', `/api/v1/users/admin/${sa._id}`, { role: 'guest' })).status, 400, 'no self-demotion');
       assert.equal((await api(sa, 'DELETE', `/api/v1/users/admin/${sa2._id}`)).status, 403);
       await new Promise((r) => setTimeout(r, 1100));
-      const changed = await api(sa, 'PATCH', `/api/v1/users/admin/${guest._id}`, { role: 'waiter', password: 'Hacked@1234', company: String(company) });
+      const changed = await api(sa, 'PATCH', `/api/v1/users/admin/${guest._id}`, { role: 'superadmin', password: 'Hacked@1234', company: String(company) });
       assert.equal(changed.status, 200);
-      const after = await User.findById(guest._id);
+      const after = await User.findById(guest._id).populate('role');
+      assert.equal(after.role.name, 'superadmin', 'a guest can be made a superadmin');
       assert.ok(after.passwordChangedAt && after.refreshToken === null, 'role change revokes sessions');
       assert.equal(after.company, null, 'company is not mass-assignable');
       assert.equal(await after.matchPassword('Hacked@1234'), false, 'password is not mass-assignable');
       assert.ok(await AuditLog.exists({ action: 'update_user', admin: sa._id }));
+      assert.equal((await api(sa, 'PATCH', `/api/v1/users/admin/${guest._id}`, { role: 'guest' })).status, 200, 'and back to guest');
+      assert.equal((await User.findById(guest._id).populate('role')).role.name, 'guest');
+
+      // Edit user (the superadmin screen): guests, superadmins and hotel staff.
+      const edit = (u, body) => api(sa, 'PATCH', `/api/v1/users/admin/${u._id}`, body);
+      // What the old screen sent for a guest: its own role as a "company role". Now a harmless no-op.
+      const guestEdit = await edit(guest, { fullname: 'Sita Gurung', email: guest.email, contact: '+977 9812345678', companyRole: 'guest', isActive: true });
+      assert.equal(guestEdit.status, 200, guestEdit.data?.message);
+      assert.equal(guestEdit.data.data.fullname, 'Sita Gurung');
+      assert.equal(guestEdit.data.data.contact, '+977 9812345678');
+      assert.equal((await edit(guest, { contact: 'call me maybe' })).status, 400, 'phone is validated');
+      assert.equal((await edit(guest, { role: 'owner' })).status, 400, 'a guest with no company cannot get a hotel role');
+      // Another superadmin: edit details, demote while one other remains.
+      assert.equal((await edit(sa2, { fullname: 'Second Admin', role: 'superadmin' })).status, 200, 'superadmin details save');
+      // Hotel staff: the role that decides access changes too.
+      const desk = await make('receptionist', { company, companyRole: 'receptionist' });
+      const moved = await edit(desk, { role: 'waiter' });
+      assert.equal(moved.status, 200, moved.data?.message);
+      const deskAfter = await User.findById(desk._id).populate('role');
+      assert.equal(deskAfter.companyRole, 'waiter');
+      assert.equal(deskAfter.role.name, 'waiter', 'access follows the new role');
+      assert.equal((await edit(desk, { role: 'guest' })).status, 400, 'staff cannot become guests from here');
+      assert.equal((await edit(desk, { role: 'superadmin' })).status, 400, 'or superadmins');
+      assert.equal((await edit(desk, { companyRole: 'receptionist' })).status, 200, 'older screens sending companyRole still work');
+      assert.equal((await User.findById(desk._id).populate('role')).role.name, 'receptionist');
       // Mail is stubbed: a test must never reach a real SMTP server.
       const { transporter } = await import('../config/nodemailer.js');
       const realSend = transporter.sendMail;

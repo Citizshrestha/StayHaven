@@ -3,7 +3,16 @@ import { createPortal } from 'react-dom';
 import { toast } from 'react-toastify';
 import { getUserById, updateUser, resetUserPassword } from '../../../../core/api/services/user.service';
 import { formatRs } from '../utils/format';
+import { apiError } from '../utils/apiError';
+import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import './UserActionModals.css';
+
+// Accounts in a hotel company get a hotel role; everyone else is a guest or a superadmin.
+const COMPANY_ROLE_OPTIONS = [
+  ['owner', 'Owner'], ['hoteladmin', 'Hotel Admin'], ['manager', 'Manager'], ['receptionist', 'Receptionist'],
+  ['waiter', 'Waiter'], ['chief', 'Kitchen'], ['housekeeping', 'Housekeeping'], ['maintenance', 'Maintenance'],
+];
+const PLATFORM_ROLE_OPTIONS = [['guest', 'Guest'], ['superadmin', 'Superadmin']];
 
 import { normalizeRole } from '../../../../core/utils/roles';
 // Role color mapping
@@ -23,6 +32,8 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
   const [userData, setUserData] = useState(null);
   const [formData, setFormData] = useState({});
   const [errors, setErrors] = useState({});
+  const [initialRole, setInitialRole] = useState('');
+  const { staffUser } = useStaffAuth();
 
   useEffect(() => {
     if (modalType === 'view' || modalType === 'edit') {
@@ -39,16 +50,20 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
       setUserData(response.data);
 
       if (modalType === 'edit') {
+        // The role that actually decides access: the platform role first, then the company role.
+        const u = response.data.user;
+        const current = normalizeRole(u.role?.name || u.companyRole) || 'guest';
+        setInitialRole(current);
         setFormData({
-          fullname: response.data.user.fullname || '',
-          email: response.data.user.email || '',
-          contact: response.data.user.contact || '',
-          companyRole: normalizeRole(response.data.user.companyRole || response.data.user.role?.name) || 'guest',
-          isActive: response.data.user.isActive,
+          fullname: u.fullname || '',
+          email: u.email || '',
+          contact: u.contact || '',
+          role: current,
+          isActive: u.isActive !== false,
         });
       }
     } catch (error) {
-      toast.error(error?.message || 'Failed to load user details');
+      toast.error(apiError(error, 'Failed to load user details'));
       onClose();
     } finally {
       setLoading(false);
@@ -73,8 +88,13 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
 
     if (!formData.email?.trim()) {
       newErrors.email = 'Email is required';
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
       newErrors.email = 'Invalid email format';
+    }
+
+    const phone = (formData.contact || '').trim();
+    if (phone && !/^\+?[0-9][0-9 -]{5,18}$/.test(phone)) {
+      newErrors.contact = 'Enter a valid phone number';
     }
 
     setErrors(newErrors);
@@ -88,12 +108,22 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
 
     setLoading(true);
     try {
-      await updateUser(selectedUser._id, formData);
-      toast.success('User updated successfully');
+      const payload = {
+        fullname: formData.fullname.trim(),
+        email: formData.email.trim(),
+        contact: (formData.contact || '').trim(),
+        isActive: formData.isActive,
+        // Only send the role when it changed: an unchanged role needs no checks.
+        ...(formData.role !== initialRole && { role: formData.role }),
+      };
+      await updateUser(selectedUser._id, payload);
+      toast.success(formData.role !== initialRole
+        ? 'User updated. They’ll need to sign in again for the new role.'
+        : 'User updated successfully');
       onSuccess();
       onClose();
     } catch (error) {
-      toast.error(error?.message || 'Failed to update user');
+      toast.error(apiError(error, 'Failed to update user'));
     } finally {
       setLoading(false);
     }
@@ -292,6 +322,9 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
 
   // EDIT MODAL
   if (modalType === 'edit') {
+    const inCompany = Boolean(user.company);
+    const roleOptions = inCompany ? COMPANY_ROLE_OPTIONS : PLATFORM_ROLE_OPTIONS;
+    const isSelf = staffUser?._id && String(staffUser._id) === String(user._id);
     return createPortal(
       <div className="uam-backdrop" onClick={handleBackdropClick}>
         <div className="uam-modal uam-edit-modal">
@@ -309,6 +342,9 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
             </div>
           ) : (
             <form onSubmit={handleEditSubmit} className="uam-edit-form">
+              {isSelf && (
+                <p className="uam-warn" role="status">This is your own account. Change your details in System Configuration → Profile; your own role and status can’t be changed here.</p>
+              )}
               {/* Avatar Display */}
               <div className="uam-edit-avatar-section">
                 <div
@@ -354,12 +390,15 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
                 <label htmlFor="contact">Phone</label>
                 <input
                   id="contact"
-                  type="text"
-                  className="uam-input"
+                  type="tel"
+                  inputMode="tel"
+                  maxLength={20}
+                  className={`uam-input ${errors.contact ? 'error' : ''}`}
                   value={formData.contact || ''}
                   onChange={(e) => setFormData({ ...formData, contact: e.target.value })}
                   placeholder="Enter phone number"
                 />
+                {errors.contact && <span className="uam-error">{errors.contact}</span>}
               </div>
 
               <div className="uam-form-group">
@@ -367,20 +406,27 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
                 <select
                   id="role"
                   className="uam-select"
-                  value={formData.companyRole || ''}
-                  onChange={(e) => setFormData({ ...formData, companyRole: e.target.value })}
+                  value={formData.role || ''}
+                  disabled={isSelf}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                  aria-describedby="role-hint"
                 >
-                  <option value="guest">Guest</option>
-                  <option value="owner">Owner</option>
-                  <option value="hoteladmin">Hotel Admin</option>
-                  <option value="manager">Manager</option>
-                  <option value="receptionist">Receptionist</option>
-                  <option value="waiter">Waiter</option>
-                  <option value="chief">Kitchen</option>
-                  <option value="housekeeping">Housekeeping</option>
-                  <option value="maintenance">Maintenance</option>
-                  <option value="superadmin">SuperAdmin</option>
+                  {!roleOptions.some(([v]) => v === formData.role) && formData.role && (
+                    <option value={formData.role}>{formData.role}</option>
+                  )}
+                  {roleOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
+                <span id="role-hint" className="uam-hint">
+                  {inCompany
+                    ? `Staff of ${user.company?.name || 'a hotel company'}: hotel roles only.`
+                    : 'Not part of a hotel company: guest or superadmin. Hotel staff are added from Hotel Management.'}
+                </span>
+                {formData.role === 'superadmin' && initialRole !== 'superadmin' && (
+                  <span className="uam-warn" role="alert">A superadmin can manage the whole platform, including every hotel, payment and user. Only give this to people you trust.</span>
+                )}
+                {formData.role !== initialRole && initialRole === 'superadmin' && (
+                  <span className="uam-warn" role="alert">This person will lose access to the superadmin dashboard.</span>
+                )}
               </div>
 
               <div className="uam-form-group">
@@ -388,6 +434,10 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
                   <span>Account Status</span>
                   <button
                     type="button"
+                    role="switch"
+                    aria-checked={formData.isActive}
+                    aria-label="Account active"
+                    disabled={isSelf}
                     className={`uam-toggle ${formData.isActive ? 'active' : 'inactive'}`}
                     onClick={() => setFormData({ ...formData, isActive: !formData.isActive })}
                   >
@@ -404,7 +454,7 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
                 <button
                   type="submit"
                   className="uam-btn uam-btn-primary"
-                  disabled={loading}
+                  disabled={loading || isSelf}
                 >
                   {loading ? (
                     <>
