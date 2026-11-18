@@ -6,12 +6,14 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
-  CalendarDays, MapPin, BedDouble, Clock, AlertTriangle, RefreshCw, Edit2, X, Hash, Copy, Check, Info, CheckCircle2,
+  CalendarDays, MapPin, BedDouble, Clock, AlertTriangle, RefreshCw, Edit2, X, Hash, Copy, Check, Info, CheckCircle2, Star,
 } from 'lucide-react';
-import { getGuestBookings, modifyBooking, cancelBooking } from '../guestDashboardApi';
+import { getGuestBookings, modifyBooking, cancelBooking, getMyReviews } from '../guestDashboardApi';
+import RateStaySheet from '../components/RateStaySheet';
+import StarRow from '../components/StarRow';
 import { cn } from '../../../../core/utils/cn';
 import usePullToRefresh from '../hooks/usePullToRefresh';
 import {
@@ -78,6 +80,18 @@ const BookingsView = () => {
   const [error, setError] = useState(null);
   const [modifyTarget, setModifyTarget] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [rateTarget, setRateTarget] = useState(null);
+  // Which checked-out stays are rated (booking id → stars) and which can still be.
+  const [reviewState, setReviewState] = useState({ rated: new Map(), pending: new Set() });
+  const loadReviews = useCallback(() => {
+    getMyReviews()
+      .then((res) => setReviewState({
+        rated: new Map((res?.data?.reviews || []).map((r) => [String(r.booking), r.rating])),
+        pending: new Set((res?.data?.pendingStays || []).map((s) => String(s._id))),
+      }))
+      .catch(() => { /* rating buttons stay hidden if reviews can't load */ });
+  }, []);
+  useEffect(() => { loadReviews(); }, [loadReviews]);
 
   const statusParam = searchParams.get('status');
   const filter = FILTERS.includes(statusParam) ? statusParam : 'all';
@@ -179,6 +193,9 @@ const BookingsView = () => {
                       booking={booking}
                       onModify={() => setModifyTarget(booking)}
                       onCancel={() => setCancelTarget(booking)}
+                      rated={reviewState.rated.get(String(booking._id)) || 0}
+                      canRate={reviewState.pending.has(String(booking._id))}
+                      onRate={() => setRateTarget(booking)}
                     />
                   </li>
                 ))}
@@ -195,6 +212,8 @@ const BookingsView = () => {
       {cancelTarget && (
         <CancelBookingSheet booking={cancelTarget} onClose={() => setCancelTarget(null)} onDone={handleCancelDone} />
       )}
+
+      {rateTarget && <RateStaySheet stay={rateTarget} onClose={() => setRateTarget(null)} onDone={loadReviews} />}
     </div>
   );
 };
@@ -259,7 +278,8 @@ const HotelImage = ({ src, alt }) => {
 
 HotelImage.propTypes = { src: PropTypes.string, alt: PropTypes.string };
 
-const BookingCard = ({ booking, onModify, onCancel }) => {
+const BookingCard = ({ booking, onModify, onCancel, rated = 0, canRate = false, onRate }) => {
+  const navigate = useNavigate();
   const nights = Math.max(1, nightsBetween(booking.checkIn, booking.checkOut));
   const hasDates = Boolean(booking.checkIn && booking.checkOut);
   const room = booking.room?.roomNumber || (booking.room?.type ? `${booking.room.type} room` : 'To be assigned');
@@ -268,7 +288,9 @@ const BookingCard = ({ booking, onModify, onCancel }) => {
   const modifiableStatus = ['Pending', 'Confirmed'].includes(booking.status);
   const canModify = modifiableStatus && hoursUntil(booking.checkIn) >= 24;
   const lockedByWindow = modifiableStatus && !canModify && Boolean(booking.checkIn);
-  const canCancel = !['Cancelled', 'Checked-Out', 'No-Show'].includes(booking.status);
+  // Only stays that haven't started; once checked in, the front desk checks the guest out early.
+  const canCancel = ['Pending', 'Confirmed'].includes(booking.status);
+  const inHouse = booking.status === 'Checked-In';
   const location = formatLocation(booking.hotel?.location);
 
   return (
@@ -305,11 +327,32 @@ const BookingCard = ({ booking, onModify, onCancel }) => {
           {booking.confirmationCode && <CopyCode code={booking.confirmationCode} />}
         </div>
 
+        {inHouse && (
+          <p className="mt-3 g-small text-(--g-text-muted) flex items-start gap-1.5">
+            <Info className="w-4 h-4 shrink-0 mt-px" aria-hidden="true" />
+            You’re checked in. To leave early, ask the front desk to check you out.
+          </p>
+        )}
+
         {lockedByWindow && (
           <p className="mt-3 g-small text-(--g-text-muted) flex items-start gap-1.5">
             <Info className="w-4 h-4 shrink-0 mt-px" aria-hidden="true" />
             Changes close 24 hours before check-in. Contact the hotel to adjust this stay.
           </p>
+        )}
+
+        {booking.status === 'Checked-Out' && (rated > 0 || canRate) && (
+          <div className="mt-auto pt-4">
+            {rated > 0 ? (
+              <button type="button" onClick={() => navigate('/guest-dashboard/reviews')}
+                className="w-full min-h-[44px] flex items-center justify-between gap-2 rounded-(--g-radius-sm) border border-(--g-border) px-3 g-small text-(--g-text) hover:bg-(--g-surface-sunken)">
+                <span>You rated this stay</span>
+                <StarRow value={rated} />
+              </button>
+            ) : (
+              <Button className="w-full" icon={Star} onClick={onRate}>Rate your stay</Button>
+            )}
+          </div>
         )}
 
         {(canModify || canCancel) && (
@@ -327,6 +370,9 @@ BookingCard.propTypes = {
   booking: PropTypes.object.isRequired,
   onModify: PropTypes.func.isRequired,
   onCancel: PropTypes.func.isRequired,
+  rated: PropTypes.number,
+  canRate: PropTypes.bool,
+  onRate: PropTypes.func,
 };
 
 // ─────────────────────────────────────────

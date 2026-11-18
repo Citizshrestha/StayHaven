@@ -829,10 +829,24 @@ export const getMyReviews = async (req, res) => {
         .lean(),
     ]);
     const reviewed = new Set(reviews.map((r) => String(r.booking)));
+    // Only what the guest wrote, where it stands, and the hotel's public reply.
+    // Moderation notes, flags and who moderated stay internal.
+    const STATUS = { approved: "published", rejected: "not_published", pending: "in_review", flagged: "in_review" };
     res.json({
       success: true,
       data: {
-        reviews,
+        reviews: reviews.map((r) => ({
+          _id: r._id,
+          booking: r.booking,
+          hotel: r.hotel,
+          rating: r.rating,
+          title: r.title || "",
+          comment: r.comment,
+          categories: r.categories || {},
+          status: STATUS[r.moderationStatus] || "in_review",
+          createdAt: r.createdAt,
+          hotelReply: r.hotelReply?.isPublic && r.hotelReply?.text ? { text: r.hotelReply.text, repliedAt: r.hotelReply.repliedAt || null } : null,
+        })),
         pendingStays: stays.filter((b) => !reviewed.has(String(b._id))),
       },
     });
