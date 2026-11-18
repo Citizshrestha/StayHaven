@@ -314,7 +314,7 @@ const RoomServiceView = () => {
           <h2 id="active-orders-title" className="g-h2 mb-3">
             Active orders <span className="text-(--g-text-muted) guestNum">({activeOrders.length})</span>
           </h2>
-          <ul className="grid gap-3 lg:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {activeOrders.map((order) => (
               <li key={order._id}>
                 <OrderStatusCard order={order} onCancel={() => setCancelTarget(order)} />

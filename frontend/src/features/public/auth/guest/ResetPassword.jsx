@@ -82,7 +82,7 @@ const ResetPassword = () => {
         // Clean up stored data
         localStorage.removeItem('resetEmail');
         localStorage.removeItem('userId');
-        navigate('/login');
+        navigate('/guest/login');
       }
     } catch (error) {
       console.error('Password reset error:', error);
@@ -233,7 +233,7 @@ const ResetPassword = () => {
               Remember your password?{' '}
               <button
                 type="button"
-                onClick={() => navigate('/login')}
+                onClick={() => navigate('/guest/login')}
                 className="text-[#08f0d9] font-semibold transition-colors duration-200 hover:underline"
               >
                 Sign in

@@ -10,8 +10,16 @@ import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 
 import { normalizeRole } from '../../../../core/utils/roles';
 import { useBannerImageCss } from '../../../../core/hooks/usePageBanner';
+import { usePublicStats } from '../../../../core/hooks/usePublicStats';
 const AuthPage = () => {
   const authBg = useBannerImageCss('auth');
+  // Live figures only; a figure with no data is left out.
+  const { stats } = usePublicStats();
+  const trust = [
+    stats?.guests > 0 && `${stats.guests.toLocaleString('en-IN')} ${stats.guests === 1 ? 'guest' : 'guests'} hosted`,
+    stats?.reviews?.count > 0 && stats.reviews.average != null && `${stats.reviews.average.toFixed(1)}★ rating`,
+    stats?.hotels > 0 && `${stats.hotels.toLocaleString('en-IN')} ${stats.hotels === 1 ? 'hotel' : 'hotels'}`,
+  ].filter(Boolean);
   const navigate = useNavigate();
   const location = useLocation();
   const paymentAttempt = new URLSearchParams(location.search).get('paymentAttempt');
@@ -34,7 +42,7 @@ const AuthPage = () => {
   useEffect(() => {
     if (location.pathname === '/register') {
       setActiveTab('signup');
-    } else if (location.pathname === '/login') {
+    } else {
       setActiveTab('signin');
     }
   }, [location.pathname]);
@@ -91,7 +99,8 @@ const AuthPage = () => {
     setActiveTab(tab);
     // Update URL without page reload
     if (tab === 'signin') {
-      navigate(`/login${paymentReturnQuery}`, { replace: true });
+      // Guests sign in on /guest/login; keep the payment return and the page that sent them.
+      navigate(`/guest/login${paymentReturnQuery}`, { replace: true, state: location.state });
     } else {
       navigate(`/register${paymentReturnQuery}`, { replace: true });
     }
@@ -479,11 +488,11 @@ const AuthPage = () => {
             <div className={styles.subtitle}>
               Experience luxury and comfort like never before
             </div>
-            <div className={styles.trustStats}>
-              <span>50K+ Travelers</span>
-              <span>4.8★ Rating</span>
-              <span>200+ Hotels</span>
-            </div>
+            {trust.length > 0 && (
+              <div className={styles.trustStats}>
+                {trust.map((t) => <span key={t}>{t}</span>)}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -613,7 +622,7 @@ const AuthPage = () => {
           {activeTab === 'signup' && !otpStep && (
             <div className={styles.formContent} key="signup">
               <h2 className={styles.formTitle}>Create account</h2>
-              <p className={styles.formSubtitle}>Join 50,000+ travelers booking smarter across Nepal.</p>
+              <p className={styles.formSubtitle}>Book hotels across Nepal and manage your stay in one place.</p>
 
               {/* Google Sign Up */}
               <div style={{ width: '100%' }}>

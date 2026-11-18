@@ -138,7 +138,7 @@ const HotelDetail = () => {
   const handleToggleFavorite = async () => {
     if (!localStorage.getItem('accessToken')) {
       toast.info('Please sign in to save hotels');
-      navigate('/login', { state: { from: window.location.pathname } });
+      navigate('/guest/login', { state: { from: window.location.pathname } });
       return;
     }
     try {

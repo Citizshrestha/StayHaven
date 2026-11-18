@@ -284,7 +284,7 @@ const DetailsCard = ({ profile, onChange }) => {
         description="This is how the hotel team will see and contact you."
       />
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field id={`${baseId}-name`} label="Full name" error={errors.fullname}>
             <input
               id={`${baseId}-name`}
@@ -423,7 +423,7 @@ const PasswordCard = ({ isGoogleUser }) => {
               disabled={saving}
             />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field id={`${baseId}-new`} label="New password" error={errors.newPassword}>
               <PasswordInput
                 id={`${baseId}-new`}
@@ -446,7 +446,7 @@ const PasswordCard = ({ isGoogleUser }) => {
             </Field>
           </div>
 
-          <ul aria-label="Password requirements" className="grid gap-1.5 sm:grid-cols-2 p-4 rounded-(--g-radius-md) bg-(--g-surface-sunken)">
+          <ul aria-label="Password requirements" className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 p-4 rounded-(--g-radius-md) bg-(--g-surface-sunken)">
             {ruleResults.map(({ id, label, ok }) => (
               <li key={id} className={cn('g-small flex items-center gap-2', ok ? 'text-(--g-success-text)' : 'text-(--g-text-muted)')}>
                 {ok ? <Check className="w-4 h-4 shrink-0" aria-hidden="true" /> : <X className="w-4 h-4 shrink-0" aria-hidden="true" />}
@@ -550,7 +550,7 @@ const SectionNav = ({ active, onJump }) => (
 );
 
 const SettingsSkeleton = () => (
-  <div role="status" aria-live="polite" className="grid gap-6 lg:grid-cols-12 items-start">
+  <div role="status" aria-live="polite" className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
     <span className="sr-only">Loading your settings…</span>
     <div className="hidden lg:block lg:col-span-3 space-y-2" aria-hidden="true">
       {SECTIONS.map((s) => <Skeleton key={s.id} className="h-11 w-full" />)}
@@ -627,7 +627,7 @@ const SettingsView = () => {
           action={<Button icon={RotateCcw} onClick={refresh}>Try again</Button>}
         />
       ) : (
-        <div className="grid gap-5 lg:gap-8 lg:grid-cols-12 items-start">
+        <div className="grid grid-cols-1 gap-5 lg:gap-8 lg:grid-cols-12 items-start">
           <div className="lg:col-span-3 lg:sticky lg:top-8">
             <SectionNav active={active} onJump={jumpTo} />
           </div>

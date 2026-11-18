@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from "r
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { GoogleOAuthProvider } from "@react-oauth/google";
+import GuestLoginRedirect from "../core/routes/GuestLoginRedirect";
 import { fetchCsrfToken } from "../core/utils/csrf";
 
 // ============================================
@@ -255,7 +256,7 @@ const App = () => {
                       {/* ================================ */}
 
                       {/* Auth - Guest */}
-                      <Route path="/login" element={<AuthPage />} />
+                      <Route path="/login" element={<GuestLoginRedirect />} />
                       <Route path="/register" element={<AuthPage />} />
                       <Route path="/forgot-password" element={<ForgotPassword />} />
                       <Route path="/reset-password" element={<ResetPassword />} />

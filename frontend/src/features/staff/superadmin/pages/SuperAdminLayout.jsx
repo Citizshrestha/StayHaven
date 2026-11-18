@@ -80,7 +80,7 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
   const handleLogout = useCallback(() => {
     staffLogout();
     toast.success('Logged out successfully');
-    navigate('/login');
+    navigate('/staff/login');
   }, [staffLogout, navigate]);
 
   const handleNotificationClick = useCallback((notification) => {

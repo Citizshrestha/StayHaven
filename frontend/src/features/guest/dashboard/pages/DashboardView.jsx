@@ -63,7 +63,7 @@ const DashboardSkeleton = () => (
     <div className="grid grid-cols-3 gap-3">
       {[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 rounded-(--g-radius-md)" />)}
     </div>
-    <div className="grid gap-5 lg:grid-cols-12">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
       <SkeletonCard lines={4} className="lg:col-span-8" />
       <SkeletonCard lines={3} className="lg:col-span-4" />
     </div>

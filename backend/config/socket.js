@@ -29,6 +29,31 @@ let io = null;
 // Track online users: Map<userId, { socketId, hotelId, role, fullname }>
 const onlineUsers = new Map();
 
+// Guests are shown online to the hotels where they have a current stay
+// (confirmed, in house, or checked out in the last 2 days), without ever
+// joining a hotel room. Map<userId, { fullname, hotels: Set<hotelId> }>
+const guestPresence = new Map();
+const GUEST_STAY_STATUSES = ['Confirmed', 'Checked-In', 'Checked-Out'];
+async function guestStayHotels(userId) {
+  const { Booking } = await import('../models/booking.schema.js');
+  const ids = await Booking.distinct('hotel', {
+    user: userId,
+    status: { $in: GUEST_STAY_STATUSES },
+    checkOut: { $gte: new Date(Date.now() - 2 * 86400000) },
+  });
+  return ids.map(String);
+}
+
+// Who is online for one hotel: its staff plus guests with a stay there.
+const presenceForHotel = (hotelId) => [
+  ...Array.from(onlineUsers.entries())
+    .filter(([, userData]) => userData.hotelId === hotelId)
+    .map(([userId, userData]) => ({ userId, fullname: userData.fullname, role: userData.role })),
+  ...Array.from(guestPresence.entries())
+    .filter(([, g]) => g.hotels.has(String(hotelId)))
+    .map(([userId, g]) => ({ userId, fullname: g.fullname, role: 'guest' })),
+];
+
 
 export const initSocket = (httpServer) => {
   const corsOrigins = process.env.CLIENT_URL
@@ -81,6 +106,19 @@ export const initSocket = (httpServer) => {
       const expiryTimer = setTimeout(() => socket.disconnect(true), Math.max(1, socket.authUser.expiresAt - Date.now()));
       expiryTimer.unref?.();
       socket.once("disconnect", () => clearTimeout(expiryTimer));
+
+      if (socket.authUser.role === 'guest') {
+        const guestId = socket.authUser.userId;
+        const fullname = socket.authUser.fullname || 'Guest';
+        guestStayHotels(guestId).then((hotels) => {
+          // Re-check: the socket may have closed while the lookup ran.
+          if (!socket.connected) return;
+          const known = guestPresence.get(guestId);
+          const fresh = hotels.filter((h) => !known?.hotels.has(h));
+          guestPresence.set(guestId, { fullname, hotels: new Set([...(known?.hotels || []), ...hotels]) });
+          for (const h of fresh) io.to(`hotel-${h}`).emit("user-online", { userId: guestId, fullname, role: 'guest' });
+        }).catch((err) => logger.warn('Guest presence lookup failed', { reason: err?.message }));
+      }
     }
 
     // When a staff member joins, add them to their hotel's room
@@ -187,14 +225,7 @@ export const initSocket = (httpServer) => {
         });
 
         // Send list of currently online users to the newly connected user
-        const onlineUsersInHotel = Array.from(onlineUsers.entries())
-          .filter(([, userData]) => userData.hotelId === hotelId)
-          .map(([userId, userData]) => ({
-            userId,
-            fullname: userData.fullname,
-            role: userData.role,
-          }));
-
+        const onlineUsersInHotel = presenceForHotel(hotelId);
         socket.emit("online-users", onlineUsersInHotel);
 
         logger.info(`📊 Socket ${socket.id} joined as ${role} in hotel-${hotelId}`, {
@@ -212,14 +243,7 @@ export const initSocket = (httpServer) => {
     // and after every reconnect so online/offline status is correct.
     socket.on("get-online-users", ({ hotelId } = {}) => {
       if (!hotelId) return;
-      const onlineUsersInHotel = Array.from(onlineUsers.entries())
-        .filter(([, userData]) => userData.hotelId === hotelId)
-        .map(([userId, userData]) => ({
-          userId,
-          fullname: userData.fullname,
-          role: userData.role,
-        }));
-      socket.emit("online-users", onlineUsersInHotel);
+      socket.emit("online-users", presenceForHotel(hotelId));
     });
 
     // Handle waiter acknowledging a call
@@ -342,6 +366,11 @@ export const initSocket = (httpServer) => {
         const stillConnected = remainingRoom && remainingRoom.size > 0;
 
         if (!stillConnected) {
+          const guest = guestPresence.get(socket.userId);
+          if (guest) {
+            guestPresence.delete(socket.userId);
+            for (const h of guest.hotels) io.to(`hotel-${h}`).emit("user-offline", { userId: socket.userId });
+          }
           if (socket.hotelId) {
             onlineUsers.delete(socket.userId);
             io.to(`hotel-${socket.hotelId}`).emit("user-offline", {
