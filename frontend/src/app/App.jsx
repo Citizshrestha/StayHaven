@@ -72,6 +72,7 @@ const Home = lazy(() => import("../features/public/landing/pages/HomePage"));
 const AboutPage = lazy(() => import("../features/public/landing/pages/AboutPage"));
 const FaqPage = lazy(() => import("../features/public/legal/FaqPage"));
 const LegalPage = lazy(() => import("../features/public/legal/LegalPage"));
+const EmailPreferencesPage = lazy(() => import("../features/public/legal/EmailPreferencesPage"));
 const Destination = lazy(() => import("../features/public/landing/pages/Destination"));
 const OffersPage = lazy(() => import("../features/public/landing/pages/OffersPage"));
 const MembershipPage = lazy(() => import("../features/public/landing/pages/MembershipPage"));
@@ -290,6 +291,7 @@ const App = () => {
                       <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
                       <Route path="/terms" element={<LegalPage key="terms" kind="terms" />} />
                       <Route path="/terms-of-service" element={<Navigate to="/terms" replace />} />
+                      <Route path="/email-preferences" element={<EmailPreferencesPage />} />
 
                       {/* Hotels & Booking */}
                       <Route path="/hotels/:id" element={<HotelDetailPage />} />

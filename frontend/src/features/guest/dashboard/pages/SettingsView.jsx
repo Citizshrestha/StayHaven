@@ -16,6 +16,7 @@ import { useTheme } from '../../../../core/hooks/useTheme';
 import { cn } from '../../../../core/utils/cn';
 import {
   updateUserProfile, uploadProfilePicture, removeProfilePicture, changePassword,
+  getEmailPreferences, setEmailPreferences,
 } from '../guestDashboardApi';
 import { useGuestProfileContext } from '../hooks/useGuestProfile';
 import { errorMessage } from '../utils/format';
@@ -36,6 +37,7 @@ const SECTIONS = [
   { id: 'details', label: 'Personal details', icon: AtSign },
   { id: 'password', label: 'Password', icon: Lock },
   { id: 'appearance', label: 'Appearance', icon: Moon },
+  { id: 'emails', label: 'Emails', icon: Mail },
 ];
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -514,6 +516,79 @@ const AppearanceCard = () => {
   );
 };
 
+/* ──────────────────────────────── emails ──────────────────────────────── */
+
+const EmailsCard = () => {
+  const labelId = useId();
+  const [state, setState] = useState(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    getEmailPreferences()
+      .then((res) => { if (live) setState(res.data); })
+      .catch((err) => { if (live) setError(errorMessage(err, 'Your email settings did not load.')); });
+    return () => { live = false; };
+  }, []);
+
+  const toggle = async () => {
+    const next = !state.stayReminders;
+    setSaving(true);
+    try {
+      const res = await setEmailPreferences(next);
+      setState(res.data);
+      toast.success(res.message);
+    } catch (err) {
+      toast.error(errorMessage(err, 'That did not save. Try again.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section id="emails" aria-labelledby="settings-emails-title" className={cn(CARD, SECTION_SCROLL)}>
+      <SectionTitle
+        icon={Mail}
+        title={<span id="settings-emails-title">Emails</span>}
+        description="Booking confirmations and receipts always come. These are the extra emails about your stay."
+      />
+      {error ? (
+        <p className="g-small text-(--g-danger)" role="alert">{error}</p>
+      ) : !state ? (
+        <Skeleton className="h-16 w-full" />
+      ) : (
+        <div className="flex items-center justify-between gap-4 p-4 rounded-(--g-radius-md) bg-(--g-surface-sunken)">
+          <div className="min-w-0">
+            <p id={labelId} className="g-body-strong text-(--g-text)">Stay reminders</p>
+            <p className="g-small text-(--g-text-muted)">The day before you arrive, on check-out day, and a thank-you after your stay.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={state.stayReminders}
+            aria-labelledby={labelId}
+            onClick={toggle}
+            disabled={saving}
+            className={cn(
+              'relative shrink-0 w-12 h-7 rounded-full transition-colors duration-150 ease-out disabled:opacity-60',
+              state.stayReminders ? 'bg-(--g-primary-fill)' : 'bg-(--g-border-strong)'
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow-(--g-shadow-md) transition-transform duration-150 ease-out',
+                state.stayReminders && 'translate-x-5'
+              )}
+            />
+          </button>
+        </div>
+      )}
+    </section>
+  );
+};
+
 /* ──────────────────────────────── page ──────────────────────────────── */
 
 /**
@@ -636,6 +711,7 @@ const SettingsView = () => {
             <DetailsCard profile={profile} onChange={patchProfile} />
             <PasswordCard isGoogleUser={Boolean(profile?.isGoogleUser)} />
             <AppearanceCard />
+            <EmailsCard />
           </div>
         </div>
       )}

@@ -4,8 +4,7 @@ import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import {
   LayoutDashboard, CalendarRange, LogIn, DoorOpen, Sparkles,
   Users, Receipt, BarChart3, UserCog, Settings, UtensilsCrossed,
-  LogOut, PanelLeftClose, PanelLeft, MessageCircle, Wallet
-} from 'lucide-react';
+  LogOut, PanelLeftClose, PanelLeft, MessageCircle, Wallet, MailCheck } from 'lucide-react';
 
 const Sidebar = ({ activeView, onViewChange, collapsed, onToggleCollapse }) => {
   const navigate = useNavigate();
@@ -37,6 +36,7 @@ const Sidebar = ({ activeView, onViewChange, collapsed, onToggleCollapse }) => {
         { id: 'orders', label: 'Orders', icon: UtensilsCrossed },
         { id: 'restaurantBills', label: 'Restaurant Bills', icon: Wallet },
         { id: 'billing', label: 'Billing', icon: Receipt },
+        { id: 'guestEmails', label: 'Guest Emails', icon: MailCheck },
         { id: 'messages', label: 'Messages', icon: MessageCircle },
       ]
     },

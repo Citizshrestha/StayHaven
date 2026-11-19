@@ -1,3 +1,4 @@
+import { getGuestEmails, updateGuestEmailSettings, sendGuestEmailNow } from "../controllers/guestReminderController.js";
 import { Router } from "express";
 import { protect, authorize } from "../middleware/authMiddleware.js";
 import { enforcePropertyScope } from "../middleware/propertyScope.js";
@@ -303,6 +304,30 @@ router.get(
 // ═════════════════════════════════════════════════════════════════════════════
 // GUEST COMMUNICATION TEMPLATES
 // ═════════════════════════════════════════════════════════════════════════════
+
+// ═════════════════════════════════════════════════════════════════════════════
+// GUEST EMAILS (automatic stay reminders)
+// ═════════════════════════════════════════════════════════════════════════════
+
+router.get(
+  "/guest-emails",
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  getGuestEmails
+);
+
+router.put(
+  "/guest-emails/settings",
+  receptionWriteLimiter,
+  authorize("manager", "hoteladmin", "owner"),
+  updateGuestEmailSettings
+);
+
+router.post(
+  "/guest-emails/send",
+  receptionWriteLimiter,
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  sendGuestEmailNow
+);
 
 router.get(
   "/communications/templates",

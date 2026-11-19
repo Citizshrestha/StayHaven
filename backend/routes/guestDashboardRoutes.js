@@ -19,6 +19,7 @@ import { payWalletTargetHandler } from "../controllers/walletPaymentController.j
 import { isWallet } from "../services/walletPaymentService.js";
 import { initiateCardTargetHandler, confirmCardTargetHandler } from "../controllers/cardPaymentController.js";
 import { submitGuestReview, getMyReviews } from "../controllers/reviewModeration.controller.js";
+import { getMyEmailPreferences, setMyEmailPreferences } from "../controllers/guestReminderController.js";
 import {
   getDashboardOverview,
   getUserBookings,
@@ -70,6 +71,9 @@ router.use(guestLimiter);
 // ═════════════════════════════════════════════════════════
 
 router.get("/dashboard", getDashboardOverview);
+// Settings → Emails: stay reminder emails on or off.
+router.get("/email-preferences", getMyEmailPreferences);
+router.put("/email-preferences", csrfProtection, writeOperationLimiter, setMyEmailPreferences);
 
 // ═════════════════════════════════════════════════════════
 // BOOKINGS
