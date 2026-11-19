@@ -5,7 +5,7 @@
  * with real-time availability checking and pricing
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { X, Calendar, DollarSign, Loader2, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { toast } from 'react-toastify';
 import PropTypes from 'prop-types';
@@ -33,15 +33,7 @@ const ExtendStayModal = ({
   }, [isOpen]);
 
   // Check availability when nights change
-  useEffect(() => {
-    if (isOpen && booking && additionalNights > 0) {
-      checkAvailability();
-    }
-  }, [isOpen, booking, additionalNights]);
-
-  if (!isOpen || !booking) return null;
-
-  const checkAvailability = async () => {
+  const checkAvailability = useCallback(async () => {
     try {
       setChecking(true);
       const { checkExtensionAvailability } = await import('../../features/guest/dashboard/guestDashboardApi');
@@ -56,7 +48,17 @@ const ExtendStayModal = ({
     } finally {
       setChecking(false);
     }
-  };
+  }, [booking?._id, additionalNights]);
+
+  useEffect(() => {
+    if (isOpen && booking && additionalNights > 0) {
+      checkAvailability();
+    }
+  }, [isOpen, booking, additionalNights, checkAvailability]);
+
+  if (!isOpen || !booking) return null;
+
+
 
   const handleExtend = async () => {
     if (extending) return;

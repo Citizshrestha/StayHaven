@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'react-toastify';
 import { getUserById, updateUser, resetUserPassword } from '../../../../core/api/services/user.service';
@@ -34,14 +34,11 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
   const [errors, setErrors] = useState({});
   const [initialRole, setInitialRole] = useState('');
   const { staffUser } = useStaffAuth();
+  // The parent passes a new onClose each render; keep the latest without refetching.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
-  useEffect(() => {
-    if (modalType === 'view' || modalType === 'edit') {
-      fetchUserDetails();
-    }
-  }, [modalType, selectedUser]);
-
-  const fetchUserDetails = async () => {
+  const fetchUserDetails = useCallback(async () => {
     if (!selectedUser?._id) return;
 
     setLoading(true);
@@ -64,11 +61,17 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
       }
     } catch (error) {
       toast.error(apiError(error, 'Failed to load user details'));
-      onClose();
+      onCloseRef.current?.();
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedUser?._id, modalType]);
+
+  useEffect(() => {
+    if (modalType === 'view' || modalType === 'edit') {
+      fetchUserDetails();
+    }
+  }, [modalType, fetchUserDetails]);
 
   const getInitials = (user) => {
     const name = user?.fullname || user?.username || 'U';

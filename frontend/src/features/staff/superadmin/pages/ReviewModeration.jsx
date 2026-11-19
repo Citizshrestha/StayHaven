@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import SuperAdminLayout from './SuperAdminLayout';
 import { toast } from 'react-toastify';
 import { apiError } from '../utils/apiError';
@@ -12,6 +12,7 @@ import ReasonModal from '../components/ReasonModal';
 import './ReviewModeration.css';
 
 const PAST_TENSE = { approve: 'approved', reject: 'rejected', flag: 'flagged' };
+const PAGE_SIZE = 20;
 
 const ReviewModeration = () => {
   const [rejectTarget, setRejectTarget] = useState(null); // { id, hide }
@@ -21,25 +22,27 @@ const ReviewModeration = () => {
   const [reviews, setReviews] = useState([]);
   const [metrics, setMetrics] = useState(null);
   const [filterStatus, setFilterStatus] = useState('pending');
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  useEffect(() => {
-    if (activeTab === 'queue') loadReviews();
-    else if (activeTab === 'metrics') loadMetrics();
-  }, [activeTab, filterStatus]);
-
-  const loadReviews = async () => {
-    setLoading(true);
+  // Page 1 replaces the list; later pages ("Load more") are added to it.
+  const loadReviews = useCallback(async (nextPage = 1) => {
+    if (nextPage === 1) setLoading(true); else setLoadingMore(true);
     try {
-      const result = await getPendingReviews({ status: filterStatus, page: 1, limit: 20 });
-      setReviews(result.data);
+      const result = await getPendingReviews({ status: filterStatus, page: nextPage, limit: PAGE_SIZE });
+      setReviews((prev) => (nextPage === 1 ? result.data || [] : [...prev, ...(result.data || [])]));
+      setTotal(result.total || 0);
+      setPage(nextPage);
     } catch (error) {
       toast.error(apiError(error, 'Failed to load reviews'));
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
-  };
+  }, [filterStatus]);
 
-  const loadMetrics = async () => {
+  const loadMetrics = useCallback(async () => {
     setLoading(true);
     try {
       const result = await getModerationMetrics();
@@ -49,7 +52,12 @@ const ReviewModeration = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'queue') loadReviews(1);
+    else if (activeTab === 'metrics') loadMetrics();
+  }, [activeTab, loadReviews, loadMetrics]);
 
 
   const handleModerate = async (reviewId, action, reason = '') => {
@@ -100,25 +108,31 @@ const ReviewModeration = () => {
     <SuperAdminLayout pageTitle="Review Moderation">
       <div className="review-moderation-page">
         <div className="moderation-header">
-          <div className="tab-navigation">
+          <div className="tab-navigation" role="tablist" aria-label="Review moderation">
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'queue'}
               className={`tab-btn ${activeTab === 'queue' ? 'active' : ''}`}
               onClick={() => setActiveTab('queue')}
             >
-              Queue
+              Reviews
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'metrics'}
               className={`tab-btn ${activeTab === 'metrics' ? 'active' : ''}`}
               onClick={() => setActiveTab('metrics')}
             >
-              Metrics
+              Numbers
             </button>
           </div>
 
           <div className="moderation-actions">
             {activeTab === 'queue' && (
               <div className="filter-controls">
-                <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+                <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} aria-label="Show reviews">
                   <option value="pending">Pending</option>
                   <option value="approved">Approved</option>
                   <option value="rejected">Rejected</option>
@@ -259,6 +273,16 @@ const ReviewModeration = () => {
                     ))
                   )}
                 </div>
+                {reviews.length > 0 && (
+                  <div className="rm-more">
+                    <span>Showing {reviews.length} of {total}</span>
+                    {reviews.length < total && (
+                      <button type="button" className="tab-btn" onClick={() => loadReviews(page + 1)} disabled={loadingMore}>
+                        {loadingMore ? 'Loading…' : 'Load more'}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

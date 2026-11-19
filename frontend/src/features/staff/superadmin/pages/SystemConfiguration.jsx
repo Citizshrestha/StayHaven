@@ -55,13 +55,6 @@ const SystemConfiguration = () => {
   const [settings, setSettings] = useState(null);
   const [integrations, setIntegrations] = useState(null);
 
-  useEffect(() => {
-    if (activeTab === 'profile') loadProfile();
-    else if (activeTab === 'platform') loadSettings();
-    else if (activeTab === 'integrations') loadIntegrations();
-    else if (activeTab === 'maintenance') loadSettings();
-  }, [activeTab]);
-
   const syncStaffContext = useCallback((userData, refreshAvatar = false) => {
     if (!userData) return;
     updateUser({
@@ -75,7 +68,7 @@ const SystemConfiguration = () => {
     localStorage.setItem('username', userData.username || '');
   }, [updateUser]);
 
-  const loadProfile = async () => {
+  const loadProfile = useCallback(async () => {
     setLoading(true);
     setProfileError(null);
     try {
@@ -96,9 +89,9 @@ const SystemConfiguration = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [syncStaffContext]);
 
-  const loadSettings = async () => {
+  const loadSettings = useCallback(async () => {
     setLoading(true);
     try {
       const result = await getPlatformSettings();
@@ -108,9 +101,9 @@ const SystemConfiguration = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const loadIntegrations = async () => {
+  const loadIntegrations = useCallback(async () => {
     setLoading(true);
     try {
       const result = await getIntegrationStatus();
@@ -120,7 +113,14 @@ const SystemConfiguration = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'profile') loadProfile();
+    else if (activeTab === 'platform') loadSettings();
+    else if (activeTab === 'integrations') loadIntegrations();
+    else if (activeTab === 'maintenance') loadSettings();
+  }, [activeTab, loadProfile, loadSettings, loadIntegrations]);
 
   const handleUpdateProfile = async (e) => {
     e.preventDefault();

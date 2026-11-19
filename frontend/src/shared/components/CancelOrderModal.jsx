@@ -5,7 +5,7 @@
  * Shows cancellation policy and confirmation
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { X, AlertTriangle, Loader2, CheckCircle2, XCircle, Info } from 'lucide-react';
 import { toast } from 'react-toastify';
 import PropTypes from 'prop-types';
@@ -45,15 +45,7 @@ const CancelOrderModal = ({
   }, [isOpen]);
 
   // Check if order can be cancelled when modal opens
-  useEffect(() => {
-    if (isOpen && order) {
-      checkCancellable();
-    }
-  }, [isOpen, order]);
-
-  if (!isOpen || !order) return null;
-
-  const checkCancellable = async () => {
+  const checkCancellable = useCallback(async () => {
     try {
       setChecking(true);
       const { checkOrderCancellable } = await import('../../features/guest/dashboard/guestDashboardApi');
@@ -68,7 +60,17 @@ const CancelOrderModal = ({
     } finally {
       setChecking(false);
     }
-  };
+  }, [order?._id]);
+
+  useEffect(() => {
+    if (isOpen && order) {
+      checkCancellable();
+    }
+  }, [isOpen, order, checkCancellable]);
+
+  if (!isOpen || !order) return null;
+
+
 
   const handleCancel = async () => {
     if (cancelling) return;

@@ -113,6 +113,17 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
 
   const total = await User.countDocuments(query);
 
+  // Whole-platform figures for the cards (not just this page of the list).
+  const everyone = { isDeleted: { $ne: true }, _id: { $ne: req.user._id } };
+  const since30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const [all, active, suspended, newUsers, signedIn30] = await Promise.all([
+    User.countDocuments(everyone),
+    User.countDocuments({ ...everyone, isActive: { $ne: false } }),
+    User.countDocuments({ ...everyone, isActive: false }),
+    User.countDocuments({ ...everyone, createdAt: { $gte: since30 } }),
+    User.countDocuments({ ...everyone, lastLoginAt: { $gte: since30 } }),
+  ]);
+
   res.status(200).json({
     success: true,
     count: users.length,
@@ -120,6 +131,7 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
     totalPages: Math.ceil(total / limit),
     currentPage: page,
     users,
+    stats: { all, active, suspended, new30d: newUsers, signedIn30d: signedIn30 },
   });
 });
 

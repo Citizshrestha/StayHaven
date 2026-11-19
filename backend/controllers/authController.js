@@ -84,6 +84,7 @@ export const loginUser = asyncHandler(async (req, res) => {
   const accessToken = generateAccessToken(user._id);
   const refreshToken = generateRefreshToken(user._id);
     user.refreshToken = refreshToken;
+    user.lastLoginAt = new Date(); // shown as "signed in" on superadmin screens
     await user.save();
 
   res.cookie("refreshToken", refreshToken, {
@@ -189,6 +190,7 @@ export const googleLogin = asyncHandler(async (req, res) => {
     const accessToken = generateAccessToken(user._id);
     const refreshToken = generateRefreshToken(user._id);
     user.refreshToken = refreshToken;
+    user.lastLoginAt = new Date(); // shown as "signed in" on superadmin screens
     await user.save();
 
     res.cookie("refreshToken", refreshToken, {
@@ -307,6 +309,7 @@ The StayHaven Team 🌱
     const accessToken = generateAccessToken(user._id);
     const refreshToken = generateRefreshToken(user._id);
     user.refreshToken = refreshToken;
+    user.lastLoginAt = new Date(); // shown as "signed in" on superadmin screens
     await user.save();
 
     res.cookie("refreshToken", refreshToken, { ...authCookieBase(), maxAge: 7 * 24 * 60 * 60 * 1000 });
@@ -1070,6 +1073,7 @@ The StayHaven Team 🌱
     const accessToken = generateAccessToken(user._id);
     const refreshToken = generateRefreshToken(user._id);
     user.refreshToken = refreshToken;
+    user.lastLoginAt = new Date(); // shown as "signed in" on superadmin screens
     await user.save();
 
     res.cookie("refreshToken", refreshToken, {
