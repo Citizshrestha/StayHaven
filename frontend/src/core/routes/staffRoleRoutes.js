@@ -9,6 +9,8 @@ export const STAFF_HOME_ROUTES = Object.freeze({
   receptionist: '/reception-dashboard',
   waiter: '/waiter-dashboard',
   chief: '/kitchen-dashboard',
+  housekeeping: '/housekeeping-dashboard',
+  maintenance: '/maintenance-dashboard',
   superadmin: '/superadmindashboard',
 });
 
@@ -18,6 +20,8 @@ export const DASHBOARD_ROLES = Object.freeze({
   kitchen: ['chief'],
   reception: ['receptionist', 'manager', 'hoteladmin', 'owner'],
   hotelAdmin: ['owner', 'hoteladmin', 'manager'],
+  housekeeping: ['housekeeping'],
+  maintenance: ['maintenance'],
   superadmin: ['superadmin'],
 });
 

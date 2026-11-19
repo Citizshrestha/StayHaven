@@ -103,10 +103,24 @@ import {
   updateMaintenanceSchedule,
   startMaintenance,
   completeMaintenance,
+  pauseMaintenance,
   cancelMaintenance,
   getMaintenanceCalendar,
   getRoomMaintenanceHistory,
 } from "../controllers/maintenanceController.js";
+import {
+  getHousekeepingWork,
+  startCleaning,
+  finishCleaning,
+  releaseCleaning,
+  noteCleaning,
+  getMaintenanceWork,
+  releaseBlockedRoom,
+  acceptFieldRequest,
+  completeFieldRequest,
+  reportIssue,
+  listFieldRooms,
+} from "../controllers/fieldTasksController.js";
 import {
   createPaymentIntent,
   confirmPayment,
@@ -326,10 +340,11 @@ router.get(
   getRoomsList
 );
 
+// Housekeeping change rooms through their own task screen (/field/...).
 router.patch(
   "/rooms/:id/status",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "hoteladmin", "owner", "housekeeping"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   idempotencyGuard,
   updateRoomStatus
 );
@@ -381,12 +396,37 @@ router.get(
   getHousekeepingTasks
 );
 
+// The front desk's board: assign, inspect, reprioritise. Cleaners use /field.
 router.patch(
   "/housekeeping/:id",
   receptionWriteLimiter,
-  authorize("receptionist", "manager", "hoteladmin", "owner", "housekeeping"),
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
   updateHousekeepingTask
 );
+
+// ═════════════════════════════════════════════════════════════════════════════
+// FIELD STAFF (housekeeping and maintenance phone screens)
+// ═════════════════════════════════════════════════════════════════════════════
+
+const HOUSEKEEPING_FIELD = ["housekeeping", "manager", "hoteladmin", "owner"];
+const MAINTENANCE_FIELD = ["maintenance", "manager", "hoteladmin", "owner"];
+const ANY_FIELD = ["housekeeping", "maintenance", "manager", "hoteladmin", "owner"];
+
+router.get("/field/housekeeping", authorize(...HOUSEKEEPING_FIELD), getHousekeepingWork);
+router.post("/field/housekeeping/:id/start", receptionWriteLimiter, authorize(...HOUSEKEEPING_FIELD), startCleaning);
+router.post("/field/housekeeping/:id/done", receptionWriteLimiter, authorize(...HOUSEKEEPING_FIELD), finishCleaning);
+router.post("/field/housekeeping/:id/release", receptionWriteLimiter, authorize(...HOUSEKEEPING_FIELD), releaseCleaning);
+router.patch("/field/housekeeping/:id/note", receptionWriteLimiter, authorize(...HOUSEKEEPING_FIELD), noteCleaning);
+
+router.get("/field/maintenance", authorize(...MAINTENANCE_FIELD), getMaintenanceWork);
+router.post("/field/rooms/:id/ready", receptionWriteLimiter, authorize(...MAINTENANCE_FIELD), releaseBlockedRoom);
+
+router.post("/field/requests/:id/accept", receptionWriteLimiter, authorize(...ANY_FIELD), acceptFieldRequest);
+router.post("/field/requests/:id/done", receptionWriteLimiter, authorize(...ANY_FIELD), completeFieldRequest);
+
+// Anyone at the hotel can report something broken.
+router.get("/field/rooms", authorize(...ANY_FIELD, "receptionist"), listFieldRooms);
+router.post("/field/issues", receptionWriteLimiter, authorize(...ANY_FIELD, "receptionist"), idempotencyGuard, reportIssue);
 
 // ═════════════════════════════════════════════════════════════════════════════
 // GUEST REQUESTS
@@ -505,6 +545,14 @@ router.post(
   receptionWriteLimiter,
   authorize("manager", "hoteladmin", "owner", "maintenance"),
   startMaintenance
+);
+
+// Put a job on hold (waiting for parts, a contractor...)
+router.post(
+  "/maintenance/:id/pause",
+  receptionWriteLimiter,
+  authorize("manager", "hoteladmin", "owner", "maintenance"),
+  pauseMaintenance
 );
 
 // Complete maintenance work

@@ -3,6 +3,7 @@ import { Booking } from "../models/booking.schema.js";
 import { Order } from "../models/order.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { generateRoomQRCode } from "../utils/qrGenerator.js";
+import { syncRoomCardsSoon } from "../services/housekeepingBoard.js";
 import {
   HOTEL_ADMIN_ROLES,
   assertHotelAccess,
@@ -413,6 +414,8 @@ export const createRoom = asyncHandler(async (req, res) => {
     throw error;
   }
 
+  syncRoomCardsSoon({ roomIds: [room._id] });
+
   res.status(201).json({
     success: true,
     message: "Room created successfully",
@@ -458,9 +461,13 @@ export const updateRoom = asyncHandler(async (req, res) => {
   }
 
   if (!room.company && hotel?.company) room.company = hotel.company;
+  const statusChanged = values.status !== undefined && values.status !== room.status;
   Object.assign(room, values);
 
   await room.save();
+  if (statusChanged || values.roomNumber) {
+    syncRoomCardsSoon({ roomIds: [room._id], roomMarkedReady: statusChanged && values.status === "available", actorName: req.user?.fullname });
+  }
 
   res.status(200).json({
     success: true,

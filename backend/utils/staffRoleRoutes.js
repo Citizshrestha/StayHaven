@@ -8,6 +8,8 @@ export const STAFF_HOME_ROUTES = Object.freeze({
   receptionist: '/reception-dashboard',
   waiter: '/waiter-dashboard',
   chief: '/kitchen-dashboard',
+  housekeeping: '/housekeeping-dashboard',
+  maintenance: '/maintenance-dashboard',
   superadmin: '/superadmindashboard',
 });
 

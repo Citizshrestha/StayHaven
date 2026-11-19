@@ -39,7 +39,8 @@ export const isSoundEnabledInSettings = (type) => {
   const storageKey =
     role === "chief" || role === "kitchen" ? "kitchenSettings"
       : role === "waiter" ? "waiterSettings"
-        : null;
+        : role === "housekeeping" || role === "maintenance" ? "fieldSettings"
+          : null;
   if (!storageKey) return true;
 
   const settings = readJSON(storageKey);

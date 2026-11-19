@@ -13,6 +13,7 @@ const maintenanceScheduleSchema = new mongoose.Schema(
     company: { type: mongoose.Schema.Types.ObjectId, ref: "Company", required: true, index: true },
     room: { type: mongoose.Schema.Types.ObjectId, ref: "Room" }, // Optional - can be hotel-wide
     roomNumber: { type: String }, // For quick reference
+    location: { type: String, trim: true, maxlength: 100 }, // Where, when it is not a room ("Lobby", "Roof tank")
 
     // Maintenance details
     title: { type: String, required: true, trim: true },
@@ -59,6 +60,8 @@ const maintenanceScheduleSchema = new mongoose.Schema(
 
     // Execution tracking
     startedAt: { type: Date },
+    pausedAt: { type: Date },
+    pausedReason: { type: String, maxlength: 300 },
     completedAt: { type: Date },
     completedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     completedByName: { type: String },
@@ -122,46 +125,35 @@ maintenanceScheduleSchema.index({ assignedTo: 1, status: 1 });
 maintenanceScheduleSchema.index({ status: 1, scheduledDate: 1 }); // For overdue queries
 maintenanceScheduleSchema.index({ recurring: 1, "recurrencePattern.endDate": 1 });
 
-// Pre-save hook to auto-update status based on dates
-maintenanceScheduleSchema.pre("save", function(next) {
-  const now = new Date();
-  const scheduled = new Date(this.scheduledDate);
-
-  // Check if overdue (past scheduled date and not completed/cancelled)
-  if (this.status === "scheduled" && scheduled < now) {
-    this.status = "overdue";
-  }
-
-  next();
-});
-
-// Static method to check and update overdue tasks
-maintenanceScheduleSchema.statics.updateOverdueTasks = async function(hotelId) {
-  const now = new Date();
-  const filter = {
-    status: "scheduled",
-    scheduledDate: { $lt: now },
-  };
-  if (hotelId) filter.hotel = hotelId;
-
-  const result = await this.updateMany(filter, {
-    $set: { status: "overdue" },
-  });
-
+// A job is overdue when its day has passed and nobody started it. The caller
+// passes the start of today in the hotel's timezone; a job due later today is
+// not overdue yet. (A save hook used to mark every job overdue the moment its
+// time passed, so a problem reported "now" was overdue on creation.)
+maintenanceScheduleSchema.statics.updateOverdueTasks = async function(hotelFilter, startOfToday) {
+  if (!hotelFilter || !startOfToday) return 0;
+  const result = await this.updateMany(
+    { ...hotelFilter, status: "scheduled", scheduledDate: { $lt: startOfToday } },
+    { $set: { status: "overdue" } },
+  );
   return result.modifiedCount;
 };
 
-// Static method to create next recurring instance
-maintenanceScheduleSchema.statics.createNextRecurringInstance = async function(parentScheduleId) {
-  const parent = await this.findById(parentScheduleId);
-  if (!parent || !parent.recurring || parent.recurrencePattern?.endDate < new Date()) {
-    return null;
-  }
+// Next job of a repeating series, created when the current one is finished.
+// Every job in the series repeats, so the series keeps going until its end date.
+maintenanceScheduleSchema.statics.createNextRecurringInstance = async function(scheduleId) {
+  const parent = await this.findById(scheduleId);
+  if (!parent || !parent.recurring || !parent.recurrencePattern?.frequency) return null;
+  const end = parent.recurrencePattern.endDate;
 
-  const nextDate = calculateNextDate(parent.scheduledDate, parent.recurrencePattern);
-  if (!nextDate || (parent.recurrencePattern.endDate && nextDate > parent.recurrencePattern.endDate)) {
-    return null;
-  }
+  let nextDate = calculateNextDate(parent.scheduledDate, parent.recurrencePattern);
+  // A job finished very late should not spawn a backlog of past dates.
+  const now = new Date();
+  for (let i = 0; nextDate && nextDate < now && i < 400; i++) nextDate = calculateNextDate(nextDate, parent.recurrencePattern);
+  if (!nextDate || (end && nextDate > end)) return null;
+
+  const root = parent.parentSchedule || parent._id;
+  const exists = await this.exists({ parentSchedule: root, scheduledDate: nextDate, status: { $ne: "cancelled" } });
+  if (exists) return null;
 
   const instance = new this({
     hotel: parent.hotel,
@@ -175,7 +167,9 @@ maintenanceScheduleSchema.statics.createNextRecurringInstance = async function(p
     scheduledDate: nextDate,
     scheduledTime: parent.scheduledTime,
     duration: parent.duration,
-    recurring: false, // Individual instances are not recurring
+    recurring: true,
+    recurrencePattern: parent.recurrencePattern,
+    location: parent.location,
     assignedTo: parent.assignedTo,
     assignedToName: parent.assignedToName,
     assignedDepartment: parent.assignedDepartment,
@@ -186,7 +180,7 @@ maintenanceScheduleSchema.statics.createNextRecurringInstance = async function(p
     })),
     estimatedCost: parent.estimatedCost,
     externalVendor: parent.externalVendor,
-    parentSchedule: parent._id,
+    parentSchedule: root,
     isRecurringInstance: true,
     instanceNumber: (parent.instanceNumber || 1) + 1,
     createdBy: parent.createdBy,

@@ -7,6 +7,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 
 import { normalizeRole } from '../utils/roles';
+import { staffHomeRoute } from './staffRoleRoutes';
 const ProtectedGuestRoute = ({ children }) => {
   const location = useLocation();
   // Get auth data from localStorage
@@ -26,12 +27,8 @@ const ProtectedGuestRoute = ({ children }) => {
     if (['receptionist', 'manager', 'hoteladmin', 'owner'].includes(normalizeRole(role))) {
       return <Navigate to="/reception-dashboard" replace />;
     }
-    if (role === 'waiter') {
-      return <Navigate to="/waiter-dashboard" replace />;
-    }
-    if (role === 'chief') {
-      return <Navigate to="/kitchen-dashboard" replace />;
-    }
+    const staffHome = staffHomeRoute(role);
+    if (staffHome) return <Navigate to={staffHome} replace />;
     // If not a guest and no matching role, redirect to guest login
     return <Navigate to="/guest/login" replace />;
   }

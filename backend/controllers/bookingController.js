@@ -14,6 +14,7 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import { validateStayDates, findReservationConflict, activeReservationFilter } from "../services/bookingAvailability.js";
 import { updateStayCharges } from '../services/bookingCharges.js';
+import { syncRoomCardsSoon } from '../services/housekeepingBoard.js';
 
 // Helper function to generate unique confirmation code
 const generateConfirmationCode = () => {
@@ -460,6 +461,7 @@ export const expressCheckOut = asyncHandler(async (req, res) => {
     }
     room.status = 'cleaning';
     await room.save();
+    syncRoomCardsSoon({ roomIds: [room._id], reason: 'checkout' });
   }
 
   // Best-effort guest profile update for consistency with reception flow
@@ -592,6 +594,7 @@ export const changeGuestRoom = asyncHandler(async (req, res) => {
   await oldRoom.save({ session });
   await newRoom.save({ session });
   await session.commitTransaction();
+  syncRoomCardsSoon({ roomIds: [oldRoom._id, newRoom._id], reason: 'room-change' });
 
   res.status(200).json({
     success: true,

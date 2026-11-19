@@ -3,13 +3,9 @@
 // staff dashboard for staff accounts, then the page that sent them here.
 import { toast } from 'react-toastify';
 import { normalizeRole } from '../../../../core/utils/roles';
+import { staffHomeRoute } from '../../../../core/routes/staffRoleRoutes';
 
 const ID = /^[a-f\d]{24}$/i;
-const STAFF_HOME = {
-  superadmin: '/superadmindashboard', receptionist: '/reception-dashboard', waiter: '/waiter-dashboard',
-  chief: '/kitchen-dashboard', kitchen: '/kitchen-dashboard',
-};
-const STAFF = ['superadmin', 'owner', 'hoteladmin', 'manager', 'receptionist', 'waiter', 'chief', 'kitchen'];
 
 // Only same-site paths, and never back to a sign-in page.
 export const safeReturnPath = (value) => (typeof value === 'string' && /^\/(?!\/)/.test(value)
@@ -43,7 +39,8 @@ export function finishSignIn({ response, navigate, location, staffLogin, fallbac
   }
 
   const role = normalizeRole(response.role);
-  if (STAFF.includes(role)) {
+  const staffHome = staffHomeRoute(role) || (role === 'kitchen' ? '/kitchen-dashboard' : null);
+  if (staffHome) {
     const staffUser = {
       _id: response._id,
       fullname: response.fullname || response.username || 'Staff Member',
@@ -58,7 +55,7 @@ export function finishSignIn({ response, navigate, location, staffLogin, fallbac
     sessionStorage.setItem('staffRole', response.role);
     staffLogin?.(staffUser);
     // Let React apply the staff session before the protected route checks it.
-    setTimeout(() => navigate(STAFF_HOME[role] || '/hoteladmin-dashboard', { replace: true }), 0);
+    setTimeout(() => navigate(staffHome, { replace: true }), 0);
     return;
   }
 

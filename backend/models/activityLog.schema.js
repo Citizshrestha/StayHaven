@@ -6,7 +6,7 @@ const activityLogSchema = new mongoose.Schema(
     company: { type: mongoose.Schema.Types.ObjectId, ref: "Company", required: true, index: true },
     entityType: {
       type: String,
-      enum: ["booking", "room", "guest", "invoice", "housekeeping", "staff", "request", "payment", "system", "shift", "queue", "staff-report"],
+      enum: ["booking", "room", "guest", "invoice", "housekeeping", "staff", "request", "payment", "system", "shift", "queue", "staff-report", "maintenance", "batch"],
       required: true,
     },
     entityId: { type: String },

@@ -24,8 +24,14 @@ const housekeepingTaskSchema = new mongoose.Schema(
     checkoutToday: { type: Boolean, default: false },
     notes: { type: String, maxlength: 500 },
     estimatedTime: { type: Number }, // minutes
+    // Why the room needs cleaning: a guest checked out, moved rooms, a repair
+    // finished, a stay-over clean, or staff marked it by hand.
+    reason: { type: String, enum: ["checkout", "room-change", "after-repair", "stay-over", "manual"] },
+    dirtySince: { type: Date },
     startedAt: { type: Date },
     completedAt: { type: Date },
+    completedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    completedByName: { type: String },
     lastCleaned: { type: Date },
   },
   { timestamps: true }
@@ -49,8 +55,10 @@ housekeepingTaskSchema.index({ assignedTo: 1, createdAt: -1 });
 housekeepingTaskSchema.index({ hotel: 1, checkoutToday: 1, status: 1 });
 housekeepingTaskSchema.index({ hotel: 1, priority: 1, status: 1 });
 
-// Room lookup
+// Room lookup (the board shows the newest card per room)
 housekeepingTaskSchema.index({ room: 1, status: 1 });
+housekeepingTaskSchema.index({ room: 1, createdAt: -1 });
+housekeepingTaskSchema.index({ hotel: 1, completedBy: 1, completedAt: -1 });
 
 // Time-based queries
 housekeepingTaskSchema.index({ hotel: 1, completedAt: -1 });

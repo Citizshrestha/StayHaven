@@ -14,7 +14,7 @@ import "../../features/staff/waiter/pages/settings/WaiterSettings.css";
  * Unified Settings component for both Waiter and Kitchen dashboards
  * @param {Object} props
  * @param {Function} props.onClose - Function to close the settings modal
- * @param {('waiter'|'kitchen')} props.variant - Which dashboard variant (controls Quick Actions visibility)
+ * @param {('waiter'|'kitchen'|'field')} props.variant - Which dashboard variant (controls Quick Actions visibility)
  */
 const StaffSettings = ({ onClose, variant = "waiter" }) => {
   const { staffUser, updateUser } = useStaffAuth();
@@ -33,7 +33,8 @@ const StaffSettings = ({ onClose, variant = "waiter" }) => {
   const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   // Determine storage key based on variant
-  const storageKey = variant === "kitchen" ? "kitchenSettings" : "waiterSettings";
+  // "field" = housekeeping and maintenance (no food-order alerts).
+  const storageKey = variant === "kitchen" ? "kitchenSettings" : variant === "field" ? "fieldSettings" : "waiterSettings";
   const defaultName = variant === "kitchen" ? "Kitchen Staff" : "Staff Member";
 
   // Settings state (with localStorage persistence)
@@ -373,7 +374,7 @@ const StaffSettings = ({ onClose, variant = "waiter" }) => {
             </label>
           </div>
 
-          <div className="ws-alert-types">
+          {variant !== "field" && <div className="ws-alert-types">
             <span className="ws-alert-label">ALERT TYPES</span>
             <div className="ws-chips">
               <button
@@ -395,7 +396,7 @@ const StaffSettings = ({ onClose, variant = "waiter" }) => {
                 Delays
               </button>
             </div>
-          </div>
+          </div>}
         </div>
 
         {/* Display Section */}

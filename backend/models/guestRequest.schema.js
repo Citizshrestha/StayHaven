@@ -45,6 +45,8 @@ const guestRequestSchema = new mongoose.Schema(
     timeRemainingMinutes: { type: Number },
     isOverdue: { type: Boolean, default: false },
     resolvedAt: { type: Date },
+    resolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    resolvedByName: { type: String },
   },
   { timestamps: true }
 );

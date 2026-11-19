@@ -21,6 +21,7 @@ import {
 import './HousekeepingView.css';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import { toast } from 'react-toastify';
+import { useSocket } from '../../../../core/context/SocketContext';
 
 const statusMap = { 'needs-cleaning': 'dirty', 'clean': 'clean', 'in-progress': 'in-progress', 'inspected': 'inspected', 'maintenance': 'maintenance', 'dirty': 'dirty' };
 
@@ -57,8 +58,9 @@ const HousekeepingView = () => {
     }
   };
 
-  const fetchRooms = async () => {
-    setIsLoading(true);
+  // silent: refresh in the background (live updates) without the spinner.
+  const fetchRooms = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     setLoadError('');
     try {
       const res = await receptionApi.getHousekeepingTasks();
@@ -97,6 +99,21 @@ const HousekeepingView = () => {
     fetchRooms();
     fetchStaff();
   }, []);
+
+  // Live: check-outs, cleaners finishing rooms on their phones, repairs.
+  const { subscribe } = useSocket();
+  const fetchRoomsRef = React.useRef(fetchRooms);
+  fetchRoomsRef.current = fetchRooms;
+  useEffect(() => {
+    if (!subscribe) return undefined;
+    let timer = null;
+    const soon = () => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; fetchRoomsRef.current(true); }, 400);
+    };
+    const offs = ['housekeeping-update', 'room-update', 'booking-update'].map((e) => subscribe(e, soon));
+    return () => { offs.forEach((off) => off?.()); if (timer) clearTimeout(timer); };
+  }, [subscribe]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -167,8 +184,10 @@ const HousekeepingView = () => {
       setRooms(prev => prev.map(r =>
         r.id === roomId ? { ...r, status: newStatus } : r
       ));
-    } catch {
-      toast.error('Failed to update room status. Please try again.', {
+      fetchRooms(true);
+    } catch (err) {
+      fetchRooms(true);
+      toast.error(err?.response?.data?.message || 'Failed to update room status. Please try again.', {
         position: 'top-right',
         autoClose: 4000,
         hideProgressBar: false,
@@ -218,8 +237,9 @@ const HousekeepingView = () => {
 
       setShowAssignModal(false);
       setSelectedRoom(null);
-    } catch {
-      toast.error('Failed to assign staff. Please try again.', {
+      fetchRooms(true);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to assign staff. Please try again.', {
         position: 'top-right',
         autoClose: 4000,
         theme: isDark ? 'dark' : 'light',
