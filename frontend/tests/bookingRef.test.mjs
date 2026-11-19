@@ -11,3 +11,11 @@ test('booking references are short and readable', () => {
   assert.equal(bookingRef('#BK-1a2b'), 'BK-1a2b', 'short codes are kept');
   assert.equal(bookingRef(null), '');
 });
+
+test('shortRef shortens prefixed uuids and ids', async () => {
+  const { shortRef } = await import('../src/core/utils/bookingRef.js');
+  assert.equal(shortRef('INV-51c3788b-dc35-415b-96b6-09b22457dd1b'), 'INV-51C3788B');
+  assert.equal(shortRef('6afc6c719351efb89f2a1b6a'), '9F2A1B6A');
+  assert.equal(shortRef('INV-1001'), 'INV-1001');
+  assert.equal(shortRef(''), '');
+});

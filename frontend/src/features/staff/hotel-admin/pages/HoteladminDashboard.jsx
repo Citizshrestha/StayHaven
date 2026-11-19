@@ -19,7 +19,7 @@ import OrderManagement from './OrderManagement';
 import StaffManagement from './StaffManagement';
 import StockManagement from './StockManagement';
 import RoomsManagement from './RoomManagement';
-import LoyaltyManagement from './LoyaltyManagement';
+import GuestInsights from './GuestInsights';
 import ReportsAnalytics from './ReportsAnalytics';
 import NotificationsManagement from './NotificationsManagement';
 import PaymentSettings from './PaymentSettings';
@@ -37,9 +37,16 @@ const SECTION_TITLES = {
   billing: 'Billing & Payments',
   payments: 'Payment Settings',
   'stayhaven-bills': 'StayHaven Bills',
-  loyalty: 'Loyalty Points',
+  guests: 'Guests',
   reports: 'Reports & Analytics',
   notifications: 'Notifications',
+};
+
+// Old addresses that moved: "Loyalty Points" became "Guests".
+const RENAMED = { loyalty: 'guests' };
+const sectionFromHash = (hash) => {
+  const id = String(hash || '').replace('#', '');
+  return RENAMED[id] || id;
 };
 
 const HoteladminDashboard = () => {
@@ -48,7 +55,7 @@ const HoteladminDashboard = () => {
   const { unreadCount } = useNotifications();
 
   const [activeSection, setActiveSection] = useState(() => {
-    const hash = typeof window !== 'undefined' ? window.location.hash.replace('#', '') : '';
+    const hash = typeof window !== 'undefined' ? sectionFromHash(window.location.hash) : '';
     return SECTION_TITLES[hash] ? hash : 'dashboard';
   });
 
@@ -75,7 +82,9 @@ const HoteladminDashboard = () => {
   // Sync with hash changes (back/forward, direct links)
   useEffect(() => {
     const onHashChange = () => {
-      const newHash = window.location.hash.replace('#', '') || 'dashboard';
+      const raw = window.location.hash.replace('#', '');
+      const newHash = sectionFromHash(raw) || 'dashboard';
+      if (RENAMED[raw]) window.history.replaceState(null, '', `#${newHash}`);
       if (!SECTION_TITLES[newHash]) {
         // Unknown section: show the dashboard and fix the URL too
         window.history.replaceState(null, '', '#dashboard');
@@ -86,7 +95,8 @@ const HoteladminDashboard = () => {
     };
     // An invalid hash on first load is corrected the same way
     const initial = window.location.hash.replace('#', '');
-    if (initial && !SECTION_TITLES[initial]) window.history.replaceState(null, '', '#dashboard');
+    if (RENAMED[initial]) window.history.replaceState(null, '', `#${RENAMED[initial]}`);
+    else if (initial && !SECTION_TITLES[initial]) window.history.replaceState(null, '', '#dashboard');
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -164,7 +174,8 @@ const HoteladminDashboard = () => {
       case 'restaurant':
         return <RestaurantManagement embedded onNavigate={handleNavigation} />;
       case 'tables':
-        return <TableManagement embedded />;
+        // Its own page here (with title and padding); "embedded" is for the Restaurant tab.
+        return <TableManagement />;
       case 'roomqr':
         return <RoomQRManagement embedded />;
       case 'orders':
@@ -179,8 +190,8 @@ const HoteladminDashboard = () => {
         return <PaymentSettings />;
       case 'stayhaven-bills':
         return <StayHavenBills />;
-      case 'loyalty':
-        return <LoyaltyManagement embedded />;
+      case 'guests':
+        return <GuestInsights />;
       case 'reports':
         return <ReportsAnalytics embedded />;
       case 'notifications':

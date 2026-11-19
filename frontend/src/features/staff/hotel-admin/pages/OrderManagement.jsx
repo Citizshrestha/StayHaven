@@ -312,7 +312,7 @@ const OrderManagement = ({ onActiveCount }) => {
           description={orders.length === 0 ? 'Orders appear here when guests place them.' : 'Try adjusting your filters.'}
         />
       ) : viewMode === 'cards' ? (
-        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill,minmax(300px,1fr))' }}>
+        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill,minmax(min(300px,100%),1fr))' }}>
           {filtered.map((order) => {
             const sm = STATUS_META[order.status] || STATUS_META.pending;
             const tm = TYPE_META[order.orderType] || TYPE_META.dineIn;

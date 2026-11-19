@@ -170,6 +170,9 @@
   text-transform: capitalize;
   letter-spacing: 0.01em;
   line-height: 1.2;
+  /* Never break a status onto two lines ("In Stoc / k") */
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .ha-badge__dot {
   width: 8px;
@@ -668,8 +671,11 @@
 .ha-dl__full { grid-column: 1 / -1; }
 @media (max-width: 480px) { .ha-dl { grid-template-columns: minmax(0, 1fr); } }
 
-/* Long names / emails / Devanagari never push layouts wider */
-.ha-table tbody td { overflow-wrap: anywhere; }
+/* Words wrap between words ("Menuka Neupane", not "Neupan / e"); a scrolling
+   table simply scrolls. Stacked (card) tables on phones may break anywhere so
+   long emails never push the card wider. */
+.ha-table tbody td { overflow-wrap: break-word; }
+.ha-table-wrap--stack .ha-table tbody td { overflow-wrap: anywhere; }
 .ha-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; display: block; }
 
 /* Phones: data tables with `stack` become cards (labels come from data-label) */
@@ -738,4 +744,38 @@
   .ha-segment { max-width: 100%; overflow-x: auto; }
   .ha-statcard { padding: 16px; }
   .ha-statcard__value { font-size: 24px; line-height: 30px; overflow-wrap: anywhere; }
+}
+
+/* Phones: two stat cards per row, compact, instead of one card filling the
+   screen each. Overrides the per-page column settings on purpose. */
+@media (max-width: 639px) {
+  .hotelAdminShell .ha-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+  }
+  .hotelAdminShell .ha-kpi-grid .ha-statcard { padding: 12px; min-width: 0; }
+  .hotelAdminShell .ha-kpi-grid .ha-statcard__top { margin-bottom: 10px; }
+  .hotelAdminShell .ha-kpi-grid .ha-statcard__icon { width: 34px; height: 34px; }
+  .hotelAdminShell .ha-kpi-grid .ha-statcard__icon svg { width: 18px; height: 18px; }
+  .hotelAdminShell .ha-kpi-grid .ha-statcard__value,
+  .hotelAdminShell .ha-kpi-grid .ha-money-large { font-size: 18px; line-height: 24px; overflow-wrap: anywhere; }
+  .hotelAdminShell .ha-kpi-grid .ha-statcard__label { font-size: 12px; }
+  .hotelAdminShell .ha-kpi-grid .ha-statcard__trend { font-size: 10px; padding: 2px 6px; }
+}
+
+/* Pagination: the number row on wider screens, "‹ 3 / 9 ›" on phones */
+.ha-pagination__compact { display: none; }
+@media (max-width: 480px) {
+  .ha-pagination__controls { flex-wrap: nowrap; }
+  .ha-pagination__controls > .ha-pagination__btn.haNum,
+  .ha-pagination__controls > .ha-pagination__info { display: none; }
+  .ha-pagination__compact {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 64px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ha-text);
+  }
 }

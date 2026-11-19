@@ -12,3 +12,13 @@ export function bookingRef(value) {
   if (/^[0-9a-f]{24}$/i.test(s)) return `BK-${s.slice(-8).toUpperCase()}`;
   return s;
 }
+
+// Same idea for any "<PREFIX>-<uuid>" reference (invoices, receipts…):
+// "INV-51c3788b-dc35-415b-96b6-09b22457dd1b" → "INV-51C3788B".
+export function shortRef(value) {
+  const s = String(value || '').trim().replace(/^#/, '');
+  const m = /^([A-Z]{2,5})-([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.exec(s);
+  if (m) return `${m[1].toUpperCase()}-${m[2].toUpperCase()}`;
+  if (/^[0-9a-f]{24}$/i.test(s)) return s.slice(-8).toUpperCase();
+  return s;
+}

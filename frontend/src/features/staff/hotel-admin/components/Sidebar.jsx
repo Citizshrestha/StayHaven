@@ -142,7 +142,7 @@ const Sidebar = ({
         <NavItem {...nav} id="billing" label="Billing & Payments" Icon={CreditCard} iconClass="iconBilling" />
         <NavItem {...nav} id="payments" label="Payment Settings" Icon={Wallet} iconClass="iconBilling" />
         <NavItem {...nav} id="stayhaven-bills" label="StayHaven Bills" Icon={Receipt} iconClass="iconBilling" />
-        <NavItem {...nav} id="loyalty" label="Loyalty Points" Icon={Star} iconClass="iconLoyalty" />
+        <NavItem {...nav} id="guests" label="Guests" Icon={Star} iconClass="iconLoyalty" />
 
         <span className={styles.sectionLabel}>Insights</span>
         <NavItem {...nav} id="reports" label="Reports & Analytics" Icon={BarChart3} iconClass="iconReports" />

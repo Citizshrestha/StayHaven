@@ -40,6 +40,7 @@ import {
   updateRoomStatus,
   // Guests
   getGuestsList,
+  getGuestInsights,
   getGuestById,
   updateGuestStatus,
   flagGuestBlacklist,
@@ -342,6 +343,12 @@ router.get(
   authorize("receptionist", "manager", "hoteladmin", "owner"),
   queryValidation.pagination,
   getGuestsList
+);
+
+router.get(
+  "/guests/insights",
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  getGuestInsights
 );
 
 router.get(
