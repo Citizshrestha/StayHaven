@@ -103,8 +103,12 @@ const DashboardContent = ({
     ? orders.filter((o) => o.status === "cancelled")
     : activeOrders.filter((order) => order.status === activeFilter)
   ).sort((a, b) => {
-    // Newest first — latest orders must be at the top of the list
-    return new Date(b.placedAt || b.createdAt) - new Date(a.placedAt || a.createdAt);
+    // Kitchen order: new tickets to accept first, then what is cooking, then
+    // what waits for a waiter. Oldest first within each, so tickets are cooked
+    // in the order they came in.
+    const rank = { new: 0, pending: 0, confirmed: 0, preparing: 1, ready: 2, cancelled: 3 };
+    return (rank[a.status] ?? 4) - (rank[b.status] ?? 4)
+      || new Date(a.placedAt || a.createdAt) - new Date(b.placedAt || b.createdAt);
   });
 
   // Dynamic styles based on dark mode
@@ -228,7 +232,7 @@ const DashboardContent = ({
       {/* Order Cards Grid */}
       <div style={{
         display: "grid",
-        gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fill, minmax(400px, 1fr))",
+        gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fill, minmax(min(440px, 100%), 1fr))",
         gap: isMobile ? "12px" : "16px",
       }}>
         {activeFilter === "cancelled" ? (

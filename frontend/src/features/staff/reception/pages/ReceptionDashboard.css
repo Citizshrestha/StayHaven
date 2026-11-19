@@ -2333,6 +2333,11 @@
   .sh-mobile-nav {
     display: flex;
   }
+  /* The "Sound alerts are paused" prompt is rendered outside the dashboard;
+     this lifts it above the bottom tabs instead of covering them. */
+  :root:has(.sh-mobile-nav) {
+    --bottom-nav-height: 64px;
+  }
 }
 
 .sh-mobile-nav-item {

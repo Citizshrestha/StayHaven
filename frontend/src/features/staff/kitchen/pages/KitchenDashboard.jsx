@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import KitchenMobileHeader from "./KitchenMobileHeader";
 import KitchenMobileNav from "./KitchenMobileNav";
@@ -17,11 +17,22 @@ import useNotificationSound from "../../../../core/hooks/useNotificationSound";
 import useSettingsAutoRefresh from "../../../../core/hooks/useSettingsAutoRefresh";
 
 import { roleOfUser } from "../../../../core/utils/roles";
+
+const KITCHEN_VIEWS = ["dashboard", "notifications", "settings"];
+
 const KitchenDashboard = () => {
   const navigate = useNavigate();
   const { staffUser } = useStaffAuth();
   const [activeFilter, setActiveFilter] = useState("all");
-  const [activeView, setActiveView] = useState("dashboard");
+  // Sections have their own address (#notifications, #settings) so refresh
+  // and Back keep the cook where they were.
+  const location = useLocation();
+  const activeView = KITCHEN_VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
+  const setActiveView = useCallback((view) => {
+    const next = KITCHEN_VIEWS.includes(view) ? view : "dashboard";
+    if (next === (KITCHEN_VIEWS.includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : "dashboard")) return;
+    navigate({ hash: next === "dashboard" ? "" : next });
+  }, [navigate]);
   const [isMessagingOpen, setIsMessagingOpen] = useState(false);
 
   // Use centralized theme context
@@ -122,7 +133,7 @@ const KitchenDashboard = () => {
     const onVis = () => { if (document.visibilityState === 'visible') schedule(); };
     document.addEventListener('visibilitychange', onVis);
     return () => { offA(); offB(); offC(); offD(); window.removeEventListener('online', onOnline); document.removeEventListener('visibilitychange', onVis); if (timer) clearTimeout(timer); };
-  }, [subscribe, fetchOrders]);
+  }, [subscribe, fetchOrders, playWithVibration]);
 
   const handleViewChange = (view) => {
     setActiveView(view);

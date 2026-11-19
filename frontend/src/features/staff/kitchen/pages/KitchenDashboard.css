@@ -236,6 +236,10 @@
 
 /* Responsive adjustments for mobile */
 @media (max-width: 1023px) {
+  /* Set on the root, not just the dashboard: the "Sound alerts are paused"
+     prompt and the chat button are rendered outside .kitchen-dashboard and
+     read this to sit above the bottom tabs instead of covering them. */
+  :root:has(.kitchen-dashboard),
   .kitchen-dashboard {
     --bottom-nav-height: 72px;
   }

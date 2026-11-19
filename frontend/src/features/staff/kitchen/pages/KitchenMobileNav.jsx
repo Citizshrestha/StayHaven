@@ -64,6 +64,7 @@ const KitchenMobileNav = ({
           return (
             <button
               key={tab.id}
+              data-view={tab.id}
               onClick={() => handleTabClick(tab)}
               className="relative flex flex-1 flex-col items-center justify-center py-2 px-1 min-w-0"
               style={{
