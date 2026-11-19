@@ -104,9 +104,9 @@ export default function ReportsAnalytics() {
         <>
           {/* KPIs */}
           <div className="ha-kpi-grid" style={{ marginBottom: 24 }}>
-            <StatCard icon={<BedDouble size={22} />} iconBg="var(--ha-info)" label="Occupancy" value={`${occ.current ?? 0}%`} trend={`${occ.rooms?.occupied ?? 0}/${(occ.rooms?.occupied ?? 0) + (occ.rooms?.available ?? 0)}`} trendTone="flat" />
-            <StatCard icon={<DollarSign size={22} />} iconBg="var(--ha-success)" label="Total Revenue" value={rs(bill.totalRevenue)} trend={bill.totalInvoices ? `${bill.totalInvoices} inv` : null} trendTone="up" />
-            <StatCard icon={<TrendingUp size={22} />} iconBg="var(--ha-warning)" label="Pending" value={rs(bill.pending)} trend={bill.overdue ? 'overdue' : 'clear'} trendTone={bill.overdue ? 'warn' : 'up'} />
+            <StatCard icon={<BedDouble size={22} />} iconBg="var(--ha-info)" label="Occupancy" value={`${occ.current ?? 0}%`} trend={`${occ.rooms?.occupied ?? 0}/${rooms.reduce((s, r) => s + (r.total || 0), 0)}`} trendTone="flat" />
+            <StatCard icon={<DollarSign size={22} />} iconBg="var(--ha-success)" label="Collected this month" value={rs(rev.total ?? 0)} trendTone="up" />
+            <StatCard icon={<TrendingUp size={22} />} iconBg="var(--ha-warning)" label="Unpaid invoices" value={rs((bill.pending || 0) + (bill.overdue || 0))} trend={bill.overdue ? `${rs(bill.overdue)} overdue` : 'none overdue'} trendTone={bill.overdue ? 'warn' : 'up'} />
             <StatCard icon={<Users size={22} />} iconBg="linear-gradient(135deg,#8b5cf6,#7c3aed)" label="Current Guests" value={guests.currentGuests ?? 0} trend={guests.vipGuests ? `${guests.vipGuests} VIP` : null} trendTone="flat" />
           </div>
 
@@ -137,10 +137,10 @@ export default function ReportsAnalytics() {
               ))}
             </Card>
 
-            <Card title="Revenue Breakdown" icon={<DollarSign size={18} aria-hidden="true" />}>
+            <Card title="Collected this month" icon={<DollarSign size={18} aria-hidden="true" />}>
               <Bar label="Rooms" value={rev.rooms ?? 0} max={maxRev} color="var(--ha-info)" />
-              <Bar label="Food & Beverage" value={rev.food ?? 0} max={maxRev} color="var(--ha-success)" />
-              <Bar label="Services" value={rev.services ?? 0} max={maxRev} color="var(--ha-warning)" />
+              <Bar label="Food & drink" value={rev.food ?? 0} max={maxRev} color="var(--ha-success)" />
+              {rev.services ? <Bar label="Other" value={rev.services} max={maxRev} color="var(--ha-warning)" /> : null}
               <div className="ha-money-large haNum" style={{ marginTop: 8, color: 'var(--ha-text)' }}>Total: {rs(rev.total)}</div>
             </Card>
           </div>

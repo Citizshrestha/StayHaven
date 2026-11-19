@@ -42,6 +42,10 @@ export default function Pagination({
         >
           <ChevronLeft size={16} aria-hidden="true" />
         </button>
+        {/* Phones show "3 / 9" between the arrows instead of the number row */}
+        <span className="ha-pagination__compact haNum" aria-live="polite">
+          {page} / {totalPages}
+        </span>
         {start > 1 && (
           <>
             <button type="button" className="ha-pagination__btn haNum" onClick={() => onPageChange(1)}>

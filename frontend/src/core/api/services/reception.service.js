@@ -50,6 +50,9 @@ export const updateRoomStatus = (roomId, status) =>
 /* ═══ Guests ═══ */
 export const getGuestsList = (params = {}) =>
   axiosClient.get(`${BASE}/guests`, { params: withHotelParam(params) }).then(r => r.data);
+// Stays, spend and last stay per guest, paged on the server (hotel admin "Guests").
+export const getGuestInsights = (params = {}) =>
+  axiosClient.get(`${BASE}/guests/insights`, { params: withHotelParam(params) }).then(r => r.data);
 export const getGuestById = (guestId) =>
   axiosClient.get(`${BASE}/guests/${guestId}`).then(r => r.data);
 // Mark guest as active/inactive (preserves records, never deletes)

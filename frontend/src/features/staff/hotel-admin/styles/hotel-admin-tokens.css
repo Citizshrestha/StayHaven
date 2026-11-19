@@ -53,6 +53,7 @@
 .hotelAdminShell .ha-money {
   font-size: 14px; line-height: 20px; font-weight: 600;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap; /* "Rs. 1,450/pcs" stays on one line */
 }
 .hotelAdminShell .ha-money-large {
   font-size: 22px; line-height: 28px; font-weight: 700;

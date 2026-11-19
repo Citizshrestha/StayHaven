@@ -318,55 +318,61 @@ export const getWeeklyOccupancy = async (req, res) => {
   }
 };
 
+// Money actually collected in [from, to], from the payment ledger: payments
+// received minus refunds paid out. Room money is anything tied to a booking or
+// invoice; food and drink is anything tied to an order or restaurant tab.
+const collectedRevenue = async (hotelFilter, from, to) => {
+  const rows = await PaymentTransaction.aggregate([
+    {
+      $match: {
+        ...hotelFilter,
+        createdAt: { $gte: from, $lte: to },
+        $or: [
+          { type: "capture", status: { $in: ["captured", "settled"] } },
+          { type: "refund", status: "refunded" },
+        ],
+      },
+    },
+    {
+      $group: {
+        _id: {
+          kind: {
+            $cond: [
+              { $or: [{ $gt: ["$order", null] }, { $gt: ["$diningSession", null] }] },
+              "food",
+              { $cond: [{ $or: [{ $gt: ["$booking", null] }, { $gt: ["$invoice", null] }] }, "rooms", "other"] },
+            ],
+          },
+          type: "$type",
+        },
+        total: { $sum: "$amount" },
+      },
+    },
+  ]);
+  const out = { rooms: 0, food: 0, other: 0 };
+  for (const r of rows) out[r._id.kind] += r._id.type === "refund" ? -r.total : r.total;
+  const round = (n) => Math.round(n * 100) / 100;
+  out.rooms = round(out.rooms); out.food = round(out.food); out.other = round(out.other);
+  return { ...out, total: round(out.rooms + out.food + out.other) };
+};
+
+// GET /reception/revenue-split — money collected this month (hotel time),
+// split into rooms, food & drink and other.
 export const getRevenueSplit = async (req, res) => {
   try {
-    const { filter, timezone } = getCtx(req);
-    const thisMonth = monthStart(timezone);
-
-    // Room revenue from bookings
-    const roomRevenue = await Booking.aggregate([
-      { $match: { ...filter, createdAt: { $gte: thisMonth }, status: { $nin: ["Cancelled"] } } },
-      { $group: { _id: null, total: { $sum: "$totalAmount" } } },
-    ]);
-    const roomTotal = roomRevenue[0]?.total || 0;
-
-    // Food & beverage revenue from orders (dineIn + roomService).
-    // Orders carry `hotel` only, which is exactly what the scope filters on.
-    const orderFilter = scopeFilter(req);
-    const foodRevenue = await Order.aggregate([
-      {
-        $match: {
-          ...orderFilter,
-          createdAt: { $gte: thisMonth },
-          status: { $nin: ["cancelled"] },
-          orderType: { $in: ["dineIn", "roomService"] },
-        },
-      },
-      { $group: { _id: null, total: { $sum: "$totalPrice" } } },
-    ]);
-    const foodTotal = foodRevenue[0]?.total || 0;
-
-    // Services revenue from takeaway orders (or other service-type orders)
-    const servicesRevenue = await Order.aggregate([
-      {
-        $match: {
-          ...orderFilter,
-          createdAt: { $gte: thisMonth },
-          status: { $nin: ["cancelled"] },
-          orderType: "takeaway",
-        },
-      },
-      { $group: { _id: null, total: { $sum: "$totalPrice" } } },
-    ]);
-    const servicesTotal = servicesRevenue[0]?.total || 0;
-
+    const { timezone } = getCtx(req);
+    const from = monthStart(timezone);
+    const to = new Date();
+    const c = await collectedRevenue(scopeFilter(req), from, to);
     res.json({
       success: true,
       data: {
-        rooms: roomTotal,
-        food: foodTotal,
-        services: servicesTotal,
-        total: roomTotal + foodTotal + servicesTotal,
+        rooms: c.rooms,
+        food: c.food,
+        // Kept as "services" for older screens; it's money not tied to a room or order.
+        services: c.other,
+        total: c.total,
+        period: { from, to, label: "This month" },
       },
     });
   } catch (err) {
@@ -994,6 +1000,103 @@ export const getRoomsList = async (req, res) => {
 /* ═══════════════════════════════════════
    GUESTS
    ═══════════════════════════════════════ */
+
+// GET /reception/guests/insights — the hotel's guests with their real stay
+// history: completed stays and money spent (kept up to date at check-out), the
+// last stay, VIP and in-house status. Paged on the server with search, a
+// segment (all | repeat | inhouse | vip) and a sort (spent | stays | name | recent).
+const GUEST_SEGMENTS = {
+  all: {},
+  repeat: { totalStays: { $gte: 2 } },
+  inhouse: { status: "In-House" },
+  vip: { vipStatus: true },
+};
+const GUEST_SORTS = {
+  spent: { totalSpent: -1, _id: 1 },
+  stays: { totalStays: -1, totalSpent: -1, _id: 1 },
+  name: { fullName: 1, _id: 1 },
+  recent: { updatedAt: -1, _id: 1 },
+};
+export const getGuestInsights = async (req, res) => {
+  try {
+    const { filter } = getCtx(req);
+    const segment = GUEST_SEGMENTS[req.query.segment] ? req.query.segment : "all";
+    const sort = GUEST_SORTS[req.query.sort] ? req.query.sort : "spent";
+    const limit = clampInt(req.query.limit, 25, 1, 100);
+    const page = clampInt(req.query.page, 1, 1, 100000);
+    const base = { ...filter };
+    const rx = searchRegex(req.query.search);
+    if (rx) base.$or = [{ fullName: rx }, { email: rx }, { phone: rx }, { guestId: rx }];
+    const match = { ...base, ...GUEST_SEGMENTS[segment] };
+
+    const [items, total, counts] = await Promise.all([
+      Guest.find(match)
+        .sort(GUEST_SORTS[sort])
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select("guestId fullName email phone country avatarUrl totalStays totalSpent vipStatus status currentRoom blacklisted createdAt")
+        .lean(),
+      Guest.countDocuments(match),
+      Guest.aggregate([
+        { $match: base },
+        {
+          $group: {
+            _id: null,
+            all: { $sum: 1 },
+            repeat: { $sum: { $cond: [{ $gte: ["$totalStays", 2] }, 1, 0] } },
+            inhouse: { $sum: { $cond: [{ $eq: ["$status", "In-House"] }, 1, 0] } },
+            vip: { $sum: { $cond: ["$vipStatus", 1, 0] } },
+            spent: { $sum: { $ifNull: ["$totalSpent", 0] } },
+            withStay: { $sum: { $cond: [{ $gte: ["$totalStays", 1] }, 1, 0] } },
+          },
+        },
+      ]),
+    ]);
+
+    // Last completed stay for the guests on this page only.
+    const last = items.length
+      ? await Booking.aggregate([
+        { $match: { ...filter, guest: { $in: items.map((g) => g._id) }, status: "Checked-Out" } },
+        { $group: { _id: "$guest", lastStay: { $max: "$checkOut" } } },
+      ])
+      : [];
+    const lastBy = new Map(last.map((r) => [String(r._id), r.lastStay]));
+    const c = counts[0] || { all: 0, repeat: 0, inhouse: 0, vip: 0, spent: 0, withStay: 0 };
+
+    res.json({
+      success: true,
+      data: items.map((g) => ({
+        _id: g._id,
+        guestId: g.guestId,
+        fullName: g.fullName,
+        email: g.email || "",
+        phone: g.phone || "",
+        country: g.country || "",
+        avatarUrl: g.avatarUrl,
+        totalStays: g.totalStays || 0,
+        totalSpent: g.totalSpent || 0,
+        vip: Boolean(g.vipStatus),
+        status: g.status,
+        currentRoom: g.status === "In-House" ? g.currentRoom || "" : "",
+        blacklisted: Boolean(g.blacklisted),
+        lastStay: lastBy.get(String(g._id)) || null,
+        firstSeen: g.createdAt,
+      })),
+      pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+      stats: {
+        total: c.all,
+        repeat: c.repeat,
+        inHouse: c.inhouse,
+        vip: c.vip,
+        totalSpent: Math.round(c.spent * 100) / 100,
+        averageSpent: c.withStay ? Math.round((c.spent / c.withStay) * 100) / 100 : 0,
+        repeatRate: c.withStay ? Math.round((c.repeat / c.withStay) * 100) : 0,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
 
 export const getGuestsList = async (req, res) => {
   try {
@@ -1714,9 +1817,10 @@ export const getReportsOverview = async (req, res) => {
 function getRelativeTime(date) {
   const seconds = Math.floor((Date.now() - new Date(date).getTime()) / 1000);
   if (seconds < 60) return "Just now";
+  const ago = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} hours ago`;
-  return `${Math.floor(seconds / 86400)} days ago`;
+  if (seconds < 86400) return ago(Math.floor(seconds / 3600), "hour");
+  return ago(Math.floor(seconds / 86400), "day");
 }
 
 /* ═══════════════════════════════════════

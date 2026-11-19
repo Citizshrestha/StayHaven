@@ -162,19 +162,18 @@ export default function DashboardHome({ onNavigate, onStats }) {
         <StatCard
           icon={<ShoppingBag size={22} />}
           iconBg="linear-gradient(135deg,#8b5cf6,#7c3aed)"
-          label="Check-ins Today"
+          label="Arrivals Today"
           value={ci.today ?? 0}
-          trend={ci.pending ? `${ci.pending} pending` : 'On track'}
+          trend={!ci.today ? 'None due' : ci.pending ? `${ci.pending} still to arrive` : 'All arrived'}
           trendTone={ci.pending ? 'warn' : 'up'}
-          onClick={() => onNavigate?.('orders')}
         />
         <StatCard
           icon={<DollarSign size={22} />}
           iconBg="linear-gradient(135deg,#10b981,#059669)"
-          label="Total Revenue"
-          value={rs(bill.totalRevenue)}
-          trend={bill.totalInvoices ? `${bill.totalInvoices} inv` : null}
-          trendTone="up"
+          label="Collected this month"
+          value={rs(revenue?.total ?? 0)}
+          trend={bill.pending ? `${rs(bill.pending)} unpaid` : null}
+          trendTone={bill.pending ? 'warn' : 'up'}
           onClick={() => onNavigate?.('billing')}
         />
         <StatCard
@@ -184,7 +183,7 @@ export default function DashboardHome({ onNavigate, onStats }) {
           value={guests.currentGuests ?? 0}
           trend={guests.vipGuests ? `${guests.vipGuests} VIP` : null}
           trendTone="flat"
-          onClick={() => onNavigate?.('loyalty')}
+          onClick={() => onNavigate?.('guests')}
         />
       </div>
 
@@ -274,17 +273,17 @@ export default function DashboardHome({ onNavigate, onStats }) {
           <div className="ha-card ha-card--pad">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h2 className="ha-h2" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <ArrowUpRight size={18} aria-hidden="true" /> Revenue Breakdown
+                <ArrowUpRight size={18} aria-hidden="true" /> Collected this month
               </h2>
             </div>
             {!revenue ? (
-              <EmptyState title="No revenue data yet" description="Revenue breakdown will appear once bookings and orders exist for this month." />
+              <EmptyState title="Nothing collected yet" description="Payments for rooms and food this month will show here." />
             ) : (
               <>
                 {[
                   ['Rooms', revenue.rooms ?? 0, 'var(--ha-info)'],
-                  ['Food & Beverage', revenue.food ?? 0, 'var(--ha-success)'],
-                  ['Services', revenue.services ?? 0, 'var(--ha-warning)'],
+                  ['Food & drink', revenue.food ?? 0, 'var(--ha-success)'],
+                  ...(revenue.services ? [['Other', revenue.services, 'var(--ha-warning)']] : []),
                 ].map(([label, value, color]) => {
                   const max = Math.max(revenue.rooms ?? 0, revenue.food ?? 0, revenue.services ?? 0, 1);
                   return (
@@ -300,6 +299,7 @@ export default function DashboardHome({ onNavigate, onStats }) {
                   );
                 })}
                 <div className="ha-money-large haNum" style={{ marginTop: 8, color: 'var(--ha-text)' }}>Total: {rs(revenue.total ?? 0)}</div>
+                <p className="ha-small" style={{ color: 'var(--ha-text-subtle)', marginTop: 4 }}>Payments received minus refunds, since the 1st.</p>
               </>
             )}
           </div>

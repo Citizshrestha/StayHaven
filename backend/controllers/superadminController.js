@@ -243,8 +243,8 @@ export const getRecentActivity = async (req, res) => {
       const timeStr = minutesAgo < 60
         ? `${minutesAgo} min ago`
         : minutesAgo < 1440
-          ? `${Math.floor(minutesAgo / 60)} hours ago`
-          : `${Math.floor(minutesAgo / 1440)} days ago`;
+          ? `${Math.floor(minutesAgo / 60)} hour${Math.floor(minutesAgo / 60) === 1 ? "" : "s"} ago`
+          : `${Math.floor(minutesAgo / 1440)} day${Math.floor(minutesAgo / 1440) === 1 ? "" : "s"} ago`;
 
       activities.push({
         time: timeStr,
@@ -263,8 +263,8 @@ export const getRecentActivity = async (req, res) => {
       const timeStr = minutesAgo < 60
         ? `${minutesAgo} min ago`
         : minutesAgo < 1440
-          ? `${Math.floor(minutesAgo / 60)} hours ago`
-          : `${Math.floor(minutesAgo / 1440)} days ago`;
+          ? `${Math.floor(minutesAgo / 60)} hour${Math.floor(minutesAgo / 60) === 1 ? "" : "s"} ago`
+          : `${Math.floor(minutesAgo / 1440)} day${Math.floor(minutesAgo / 1440) === 1 ? "" : "s"} ago`;
 
       activities.push({
         time: timeStr,

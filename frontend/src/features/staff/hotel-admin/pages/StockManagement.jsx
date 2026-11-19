@@ -358,7 +358,7 @@ const StockManagement = () => {
                           <div className="ha-small haNum" style={{ color: 'var(--ha-text-subtle)' }}>Low: {item.lowStockLevel} · Critical: {item.criticalLevel}</div>
                         </td>
                         <td><Badge tone={STATUS_META[status].tone}>{STATUS_META[status].label}</Badge></td>
-                        <td className="haNum">{rs(item.unitCost)}/{item.unit}</td>
+                        <td className="haNum" style={{ whiteSpace: 'nowrap' }}>{rs(item.unitCost)}/{item.unit}</td>
                         <td className="ha-money haNum">{rs((item.quantity || 0) * (item.unitCost || 0))}</td>
                         <td style={{ color: 'var(--ha-text-subtle)' }}>{item.supplier || '—'}</td>
                         <td>

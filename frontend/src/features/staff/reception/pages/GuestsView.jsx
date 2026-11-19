@@ -19,7 +19,6 @@ import {
   X,
   CreditCard,
   Clock,
-  Award,
   Gift,
   UserX,
   UserCheck,
@@ -70,8 +69,6 @@ const mapGuest = (g) => ({
   email: g.email || '',
   phone: g.phone || '',
   country: g.country || '',
-  membershipTier: g.membershipTier || 'Bronze',
-  loyaltyPoints: g.loyaltyPoints || 0,
   totalStays: g.totalStays || 0,
   totalSpent: g.totalSpent || 0,
   avatarUrl: g.avatarUrl || null,
@@ -237,7 +234,8 @@ const GuestsView = ({ onMessageGuest }) => {
       if (statusFilter === 'past' && guest.isCurrentGuest) return false;
       if (statusFilter === 'vip' && !guest.vipStatus) return false;
 
-      if (tierFilter !== 'all' && guest.membershipTier.toLowerCase() !== tierFilter) return false;
+      if (tierFilter === 'repeat' && guest.totalStays < 2) return false;
+      if (tierFilter === 'first' && guest.totalStays >= 2) return false;
 
       return true;
     });
@@ -253,16 +251,10 @@ const GuestsView = ({ onMessageGuest }) => {
     setCurrentPage(1);
   }, [searchQuery, statusFilter, tierFilter]);
 
-  const getTierColor = (tier) => {
-    const colors = {
-      'Bronze': { bg: '#fef3c7', color: '#92400e', dark: { bg: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24' } },
-      'Silver': { bg: '#f1f5f9', color: '#475569', dark: { bg: 'rgba(100, 116, 139, 0.2)', color: '#94a3b8' } },
-      'Gold': { bg: '#fef3c7', color: '#b45309', dark: { bg: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24' } },
-      'Platinum': { bg: '#e0e7ff', color: '#4338ca', dark: { bg: 'rgba(99, 102, 241, 0.15)', color: '#818cf8' } },
-      'Diamond': { bg: '#f0fdf4', color: '#166534', dark: { bg: 'rgba(34, 197, 94, 0.15)', color: '#4ade80' } }
-    };
-    return colors[tier] || colors['Bronze'];
-  };
+  // Repeat vs first-time comes from completed stays (counted at check-out).
+  const typeOf = (guest) => (guest.totalStays >= 2
+    ? { label: 'Repeat guest', bg: '#dcfce7', color: '#166534', dark: { bg: 'rgba(34, 197, 94, 0.15)', color: '#4ade80' } }
+    : { label: 'First stay', bg: '#f1f5f9', color: '#475569', dark: { bg: 'rgba(100, 116, 139, 0.2)', color: '#94a3b8' } });
 
   const formatDate = (date) => {
     if (!date) return '—';
@@ -404,18 +396,15 @@ const GuestsView = ({ onMessageGuest }) => {
               setShowStatusDropdown(false);
             }}
           >
-            <span>{tierFilter === 'all' ? 'All Tiers' : tierFilter.charAt(0).toUpperCase() + tierFilter.slice(1)}</span>
+            <span>{{ all: 'All guests', repeat: 'Repeat guests', first: 'First stay' }[tierFilter] || 'All guests'}</span>
             <ChevronDown size={16} />
           </button>
           {showTierDropdown && (
             <div className="gv-dropdown-menu absolute top-full left-0 mt-2 min-w-[180px] rounded-xl shadow-lg z-50">
               {[
-                { value: 'all', label: 'All Tiers' },
-                { value: 'diamond', label: 'Diamond' },
-                { value: 'platinum', label: 'Platinum' },
-                { value: 'gold', label: 'Gold' },
-                { value: 'silver', label: 'Silver' },
-                { value: 'bronze', label: 'Bronze' }
+                { value: 'all', label: 'All guests' },
+                { value: 'repeat', label: 'Repeat guests' },
+                { value: 'first', label: 'First stay' }
               ].map(option => (
                 <button
                   key={option.value}
@@ -455,7 +444,7 @@ const GuestsView = ({ onMessageGuest }) => {
               <tr className="border-b border-slate-200 dark:border-slate-700">
                 <th className="text-left p-4 font-semibold">Guest</th>
                 <th className="text-left p-4 font-semibold">Contact</th>
-                <th className="text-left p-4 font-semibold">Membership</th>
+                <th className="text-left p-4 font-semibold">Type</th>
                 <th className="text-left p-4 font-semibold">Stays</th>
                 <th className="text-left p-4 font-semibold">Status</th>
                 <th className="text-left p-4 font-semibold">Actions</th>
@@ -463,7 +452,7 @@ const GuestsView = ({ onMessageGuest }) => {
             </thead>
             <tbody>
               {paginatedGuests.map(guest => {
-                const tierColor = getTierColor(guest.membershipTier);
+                const tierColor = typeOf(guest);
 
                 return (
                   <tr key={guest.id} className="gv-row border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors duration-200">
@@ -485,7 +474,7 @@ const GuestsView = ({ onMessageGuest }) => {
                         <span className="gv-phone text-xs text-slate-500">{guest.phone}</span>
                       </div>
                     </td>
-                    <td className="p-4 gv-cell-membership" data-label="Membership">
+                    <td className="p-4 gv-cell-membership" data-label="Type">
                       <div className="gv-membership-cell flex flex-col gap-1">
                         <span
                           className="gv-tier-badge px-2.5 py-1 rounded-lg text-xs font-medium w-fit"
@@ -494,9 +483,8 @@ const GuestsView = ({ onMessageGuest }) => {
                             color: isDark ? tierColor.dark.color : tierColor.color
                           }}
                         >
-                          {guest.membershipTier}
+                          {tierColor.label}
                         </span>
-                        <span className="gv-points text-xs text-slate-500">{guest.loyaltyPoints.toLocaleString()} pts</span>
                       </div>
                     </td>
                     <td className="p-4 gv-cell-stays" data-label="Stays">
@@ -618,11 +606,11 @@ const GuestsView = ({ onMessageGuest }) => {
               <span
                 className="gv-modal-tier px-3 py-1 rounded-lg text-sm font-medium inline-block"
                 style={{
-                  background: isDark ? getTierColor(selectedGuest.membershipTier).dark.bg : getTierColor(selectedGuest.membershipTier).bg,
-                  color: isDark ? getTierColor(selectedGuest.membershipTier).dark.color : getTierColor(selectedGuest.membershipTier).color
+                  background: isDark ? typeOf(selectedGuest).dark.bg : typeOf(selectedGuest).bg,
+                  color: isDark ? typeOf(selectedGuest).dark.color : typeOf(selectedGuest).color
                 }}
               >
-                {selectedGuest.membershipTier} Member
+                {typeOf(selectedGuest).label}
               </span>
             </div>
 
@@ -666,15 +654,8 @@ const GuestsView = ({ onMessageGuest }) => {
               )}
 
               <div className="gv-modal-section mb-6">
-                <h3 className="text-sm font-semibold mb-3">Loyalty & Spending</h3>
-                <div className="gv-loyalty-stats grid grid-cols-3 gap-3">
-                  <div className="gv-loyalty-stat flex flex-col items-center gap-2 p-4 rounded-xl text-center">
-                    <Award size={20} className="text-indigo-600" />
-                    <div className="flex flex-col">
-                      <span className="value text-lg font-bold">{selectedGuest.loyaltyPoints.toLocaleString()}</span>
-                      <span className="label text-xs text-slate-500">Points</span>
-                    </div>
-                  </div>
+                <h3 className="text-sm font-semibold mb-3">Stays & Spending</h3>
+                <div className="gv-loyalty-stats grid grid-cols-2 gap-3">
                   <div className="gv-loyalty-stat flex flex-col items-center gap-2 p-4 rounded-xl text-center">
                     <Calendar size={20} className="text-green-600" />
                     <div className="flex flex-col">

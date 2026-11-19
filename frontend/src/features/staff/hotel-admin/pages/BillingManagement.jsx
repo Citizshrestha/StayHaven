@@ -33,9 +33,10 @@ import { exportToCsv } from '../utils/csv';
 import { escapeHtml } from '../utils/html';
 import { getBillingSummary, getInvoices, getBillingMethods, getBillingTransactions } from '../services/billingApi';
 import useHotelId from '../hooks/useHotelId';
+import { shortRef } from '../../../../core/utils/bookingRef';
 
 const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN')}`;
-const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('en-IN') : '—');
+const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
 const TABS = [
   { value: 'invoices', label: 'Invoices' },
@@ -172,7 +173,7 @@ export default function BillingManagement() {
   };
 
   const handlePrintInvoice = (inv) => {
-    const id = inv.invoiceId || inv._id || '';
+    const id = shortRef(inv.invoiceId || inv._id || '');
     const guest = inv.guestName || '—';
     const amount = inv.charges?.total ?? inv.paid ?? 0;
     const status = inv.status || '—';
@@ -251,9 +252,9 @@ export default function BillingManagement() {
               </span>
             </div>
             <div className="ha-money-large" style={{ color: 'var(--ha-text)' }}>{rs(summary?.totalRevenue ?? 0)}</div>
-            <span className="ha-statcard__label">Total Revenue (YTD)</span>
+            <span className="ha-statcard__label">Paid on room invoices (all time)</span>
             {summary?.totalInvoices != null && (
-              <span className="ha-small" style={{ color: 'var(--ha-text-subtle)' }}>{summary.totalInvoices} invoices</span>
+              <span className="ha-small" style={{ color: 'var(--ha-text-subtle)', display: 'block' }}>{summary.totalInvoices} invoices</span>
             )}
           </div>
           <div className="ha-statcard">
@@ -315,11 +316,11 @@ export default function BillingManagement() {
                       const method = inv.paymentMethod || '—';
                       return (
                         <tr key={inv._id || id}>
-                          <td><span className="ha-body-strong" style={{ color: 'var(--ha-primary)' }}>{id}</span></td>
+                          <td><span className="ha-body-strong" style={{ color: 'var(--ha-primary)', whiteSpace: 'nowrap' }} title={id}>{shortRef(id)}</span></td>
                           <td>{guest}</td>
-                          <td className="ha-money haNum">{rs(amount)}</td>
+                          <td className="ha-money haNum" style={{ whiteSpace: 'nowrap' }}>{rs(amount)}</td>
                           <td><Badge status={status} tone={STATUS_META[status]?.tone} /></td>
-                          <td className="haNum">{date}</td>
+                          <td className="haNum" style={{ whiteSpace: 'nowrap' }}>{date}</td>
                           <td>{method}</td>
                           <td>
                             <div className="ha-table__row-actions">
@@ -417,7 +418,7 @@ export default function BillingManagement() {
       <Modal
         isOpen={!!activeInvoice}
         onClose={() => setActiveInvoice(null)}
-        title={activeInvoice ? `Invoice ${activeInvoice.invoiceId || activeInvoice._id || ''}` : ''}
+        title={activeInvoice ? `Invoice ${shortRef(activeInvoice.invoiceId || activeInvoice._id || '')}` : ''}
         footer={
           activeInvoice && (
             <>
