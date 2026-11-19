@@ -86,3 +86,7 @@ export const getAdminLegalVersion = (kind, version) => apiClient.get(`${BASE_PAT
 export const saveLegalDraft = (kind, data) => apiClient.put(`${BASE_PATH}/legal/admin/${kind}/draft`, data);
 export const publishLegal = (kind, data) => apiClient.post(`${BASE_PATH}/legal/admin/${kind}/publish`, data);
 export const discardLegalDraft = (kind, data) => apiClient.post(`${BASE_PATH}/legal/admin/${kind}/discard`, data);
+
+/* ── Stay reminder emails: the "stop these emails" link (signed token) ── */
+export const getStayEmailPreferences = (token) => apiClient.get('/api/v1/stay-emails/preferences', { params: { token } });
+export const setStayEmailPreferences = (token, stayReminders) => apiClient.post('/api/v1/stay-emails/preferences', { token, stayReminders });

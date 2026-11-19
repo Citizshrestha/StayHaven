@@ -112,3 +112,8 @@ export const bulkCheckOut = (payload) =>
   axiosClient.post(`${BASE}/batch/check-out`, payload).then(r => r.data);
 export const bulkMarkPayment = (payload) =>
   axiosClient.post(`${BASE}/batch/payments`, payload).then(r => r.data);
+
+/* ═══ Guest emails (automatic stay reminders) ═══ */
+export const getGuestEmails = (params = {}) => axiosClient.get(`${BASE}/guest-emails`, { params: withHotelParam(params) }).then(r => r.data);
+export const updateGuestEmailSettings = (body) => axiosClient.put(`${BASE}/guest-emails/settings`, body).then(r => r.data);
+export const sendGuestEmailNow = (bookingId, kind) => axiosClient.post(`${BASE}/guest-emails/send`, { bookingId, kind }).then(r => r.data);

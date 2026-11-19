@@ -129,6 +129,22 @@ const hotelSchema = new mongoose.Schema({
     accountNumber: { type: String, trim: true, maxlength: 64 },
     branch: { type: String, trim: true, maxlength: 120 },
   },
+  // Automatic emails to guests about their stay (Reception → Guest emails).
+  // Hour is the hotel's local time (company timezone) the email goes out.
+  guestReminders: {
+    arrival: {
+      enabled: { type: Boolean, default: true },
+      hour: { type: Number, default: 10, min: 6, max: 21 },
+    },
+    checkout: {
+      enabled: { type: Boolean, default: true },
+      hour: { type: Number, default: 7, min: 6, max: 21 },
+    },
+    afterStay: {
+      enabled: { type: Boolean, default: true },
+      hour: { type: Number, default: 11, min: 6, max: 21 },
+    },
+  },
   // When the superadmin last approved the hotel; the listing fee is pro-rated from here.
   approvedAt: { type: Date },
   // Monthly listing fee for this hotel only, in paisa; null means the platform default.

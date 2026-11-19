@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard, CalendarRange, LogIn, Sparkles, Users, Settings, UtensilsCrossed, Wallet,
-  DoorOpen, Receipt, BarChart3, UserCog, MessageCircle, MoreHorizontal, X,
+  DoorOpen, Receipt, BarChart3, UserCog, MessageCircle, MoreHorizontal, X, MailCheck,
 } from 'lucide-react';
 
 // Four primary destinations + "More" (thumb-reachable, ≤ 5 tabs on phones).
@@ -17,6 +17,7 @@ const MORE = [
   { id: 'orders', label: 'Orders', icon: UtensilsCrossed },
   { id: 'restaurantBills', label: 'Restaurant Bills', icon: Wallet },
   { id: 'billing', label: 'Billing', icon: Receipt },
+  { id: 'guestEmails', label: 'Guest Emails', icon: MailCheck },
   { id: 'messages', label: 'Messages', icon: MessageCircle },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
   { id: 'staff', label: 'Staff', icon: UserCog },

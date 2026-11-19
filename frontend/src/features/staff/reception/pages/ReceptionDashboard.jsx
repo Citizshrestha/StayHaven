@@ -11,6 +11,7 @@ import RoomsView from './RoomsView';
 import HousekeepingView from './HousekeepingView';
 import GuestsView from './GuestsView';
 import BillingView from './BillingView';
+import GuestEmailsView from './GuestEmailsView';
 import ReceptionOrdersView from './ReceptionOrdersView';
 import TableBillsPanel from '../../../../shared/components/dining/TableBillsPanel';
 import ReportsView from './ReportsView';
@@ -41,7 +42,7 @@ const formatOrderLocation = ({ orderType, roomNumber, tableNumber }) => {
 
 // Sections that have their own address (/reception-dashboard#bookings), so a
 // refresh, the Back button and a shared link all land on the same section.
-const VIEWS = ['dashboard', 'bookings', 'checkinout', 'rooms', 'housekeeping', 'guests', 'orders', 'restaurantBills', 'billing', 'reports', 'staff', 'settings'];
+const VIEWS = ['dashboard', 'bookings', 'checkinout', 'rooms', 'housekeeping', 'guests', 'orders', 'restaurantBills', 'billing', 'guestEmails', 'reports', 'staff', 'settings'];
 const viewFromHash = (hash) => {
   const id = decodeURIComponent(String(hash || '').replace(/^#/, ''));
   return VIEWS.includes(id) ? id : 'dashboard';
@@ -234,6 +235,7 @@ const ReceptionDashboard = () => {
       case 'orders': return <ReceptionOrdersView />;
       case 'restaurantBills': return <TableBillsPanel title="Restaurant bills" />;
       case 'billing': return <BillingView />;
+      case 'guestEmails': return <GuestEmailsView />;
       case 'reports': return <ReportsView />;
       case 'staff': return <StaffView onMessageStaff={handleOpenMessageFor} />;
       case 'settings': return <ReceptionSettings onClose={() => handleViewChange('dashboard')} />;

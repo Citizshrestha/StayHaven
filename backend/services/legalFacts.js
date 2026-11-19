@@ -58,7 +58,7 @@ export const getLegalFacts = async () => {
     supportPhone: trimmed(contact.phone),
     companyAddress: trimmed(contact.address),
     supportHours: trimmed(contact.hours),
-    siteUrl: trimmed(process.env.CLIENT_URL).replace(/\/+$/, ""),
+    siteUrl: trimmed(String(process.env.CLIENT_URL || "").split(",")[0]).replace(/\/+$/, ""),
   };
   const facts = {};
   for (const key of FACT_KEYS) {

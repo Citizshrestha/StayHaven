@@ -209,3 +209,10 @@ export const markGuestNotificationsRead = (ids) =>
 /* Reviews: rate a checked-out stay (once per booking) and see your reviews. */
 export const getMyReviews = () => axiosClient.get('/api/v1/guest/portal/reviews').then((r) => r.data);
 export const submitReview = (data) => axiosClient.post('/api/v1/guest/portal/reviews', data).then((r) => r.data);
+
+/* ════════════════════════════════════════════
+   EMAILS — stay reminder emails on or off
+════════════════════════════════════════════ */
+export const getEmailPreferences = () => axiosClient.get('/api/v1/guest/portal/email-preferences').then((r) => r.data);
+export const setEmailPreferences = (stayReminders) =>
+  axiosClient.put('/api/v1/guest/portal/email-preferences', { stayReminders }).then((r) => r.data);

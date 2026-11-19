@@ -82,6 +82,7 @@ const { FeaturedHotel } = await import("../models/FeaturedHotel.model.js");
 const { NewsletterSubscriber } = await import("../models/newsletterSubscriber.model.js");
 const { LegalDocument, LegalDocumentVersion } = await import("../models/legalDocument.model.js");
 const { FaqItem } = await import("../models/faqItem.model.js");
+const { GuestReminder } = await import("../models/guestReminder.model.js");
 const { LEGAL_TEMPLATES, FAQ_STARTER } = await import("../templates/legalTemplates.js");
 const { generateTableQRCode, generateRoomQRCode } = await import("../utils/qrGenerator.js");
 const { bookingQuote } = await import("../utils/paymentMoney.js");
@@ -520,6 +521,26 @@ const run = async () => {
       room.status = status;
       await Room.updateOne({ _id: room._id }, { $set: { status } });
     }
+    // Guest emails already sent in the last few days (Reception → Guest emails).
+    const reminderOf = (b, kind, at, extra = {}) => GuestReminder.create({
+      booking: b.booking._id, hotel: ctx.doc._id, company: ctx.company._id, kind, email: b.booking.guestInfo?.email || "",
+      guestName: b.booking.guestInfo?.name || "", dueAt: at, status: "sent", sentAt: new Date(at.getTime() + 60000), attempts: 1, sendCount: 1, ...extra,
+    });
+    let seededReminders = 0;
+    for (const b of list) {
+      if (!b.booking.guestInfo?.email) continue;
+      if (b.inDay >= -3 && b.inDay <= 0 && ["Pending", "Confirmed", "Checked-In", "Checked-Out"].includes(b.status)) {
+        await reminderOf(b, "arrival", dayAt(b.inDay - 1, 10));
+        seededReminders += 1;
+      }
+      if (b.status === "Checked-Out" && b.outDay >= -3 && b.outDay <= -1) {
+        await reminderOf(b, "checkout", dayAt(b.outDay, 7));
+        seededReminders += 1;
+        if (b.outDay <= -2) { await reminderOf(b, "after_stay", dayAt(b.outDay + 1, 11)); seededReminders += 1; }
+      }
+    }
+    tally("guest-emails", seededReminders);
+
     // One room per larger hotel is out of service for maintenance.
     const free = ctx.rooms.filter((r) => r.status === "available");
     if (ctx.rooms.length >= 8 && free.length > 2) {

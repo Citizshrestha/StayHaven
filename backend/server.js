@@ -34,6 +34,7 @@ import financeRoutes from "./routes/finance.routes.js";
 import reviewModerationRoutes from "./routes/reviewModeration.routes.js";
 import testimonialsRoutes from "./routes/testimonials.routes.js";
 import newsletterRoutes from "./routes/newsletterRoutes.js";
+import stayEmailRoutes from "./routes/stayEmailRoutes.js";
 import systemConfigRoutes from "./routes/systemConfig.routes.js";
 import contentRoutes from "./routes/content/index.js";
 import profileRoutes from "./routes/profileRoutes.js";
@@ -394,6 +395,7 @@ app.use("/api/v1/superadmin/system", systemConfigRoutes); // Super Admin system 
 app.use("/api/v1/content", contentRoutes);
 app.use("/api/content", contentRoutes);
 app.use("/api/v1/testimonials", testimonialsRoutes); // Public testimonials endpoint
+app.use("/api/v1/stay-emails", stayEmailRoutes);         // "Stop stay emails" link (public, signed token)
 app.use("/api/v1/newsletter", newsletterRoutes);       // Newsletter sign-up (public) + subscriber list (superadmin)
 
 // ═══════════════════════════════════════════
