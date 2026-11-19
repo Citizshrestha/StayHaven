@@ -10,7 +10,7 @@ import {
 import OrderCard from "./order/OrderCard";
 import { useTheme } from "../../../../core/hooks/useTheme";
 
-const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMarkServed, onDeleteOrder, onRefresh, isRefreshing, onUpdateOrder, onMenuToggle }) => {
+const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMarkServed, onDeleteOrder, onRefresh, isRefreshing, onUpdateOrder, onMenuToggle, onOpenBill }) => {
   const { isDark } = useTheme();
   const [isMobile, setIsMobile] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
@@ -27,29 +27,23 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
     return () => window.removeEventListener('resize', checkScreenSize);
   }, []);
 
-  const filteredOrders = (
-    activeFilter === "all"
-      ? orders
-      : activeFilter.startsWith('area:')
-      ? orders.filter((order) => {
-          const areaName = activeFilter.replace('area:', '');
-          // support different property names that might hold table/room info
-          const table = order.tableNumber || order.table || order.table_no || '';
-          const room = order.roomNumber || order.room || '';
-          const location = order.orderType === 'takeaway'
-            ? 'Takeaway'
-            : order.orderType === 'roomService'
-              ? `Room ${order.roomNumber}`
-              : `Table ${order.tableNumber}`;
-          return String(table) === String(areaName) || String(room) === String(areaName) || String(location) === String(areaName) || String(areaName).toLowerCase().includes(String(table).toLowerCase());
-        })
-      : activeFilter === "preparing"
-      ? orders.filter((order) => order.status === "confirmed" || order.status === "preparing")
-      : orders.filter((order) => order.status === activeFilter)
-  ).sort((a, b) => {
-    // Newest first
-    return new Date(b.placedAt) - new Date(a.placedAt);
-  });
+  // Where an order is, as shown on its card ("Table 1", "Room 104", "Takeaway").
+  const locationOf = (order) => order.table || (order.orderType === "takeaway"
+    ? "Takeaway"
+    : order.orderType === "roomService" ? `Room ${order.roomNumber}` : `Table ${order.tableNumber}`);
+  const areaFilter = activeFilter.startsWith("area:") ? activeFilter.slice(5) : null;
+  const matchesFilter = (order, filter) => {
+    if (filter === "all") return true;
+    if (filter === "preparing") return order.status === "confirmed" || order.status === "preparing";
+    return order.status === filter;
+  };
+  // What the waiter has to act on comes first: ready to carry out, then new,
+  // then cooking; finished and cancelled orders last. Newest first within each.
+  const STATUS_ORDER = { ready: 0, new: 1, confirmed: 2, preparing: 2, delivered: 3, cancelled: 4 };
+  const filteredOrders = orders
+    .filter((order) => (areaFilter ? locationOf(order) === areaFilter : matchesFilter(order, activeFilter)))
+    .sort((a, b) => (STATUS_ORDER[a.status] ?? 5) - (STATUS_ORDER[b.status] ?? 5) || new Date(b.placedAt) - new Date(a.placedAt));
+  const countFor = (filter) => orders.filter((order) => matchesFilter(order, filter)).length;
 
   const handleRefresh = () => {
     if (onRefresh) {
@@ -252,17 +246,24 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
               >
                 <Icon size={16} />
                 <span>{filter.label}</span>
+                {filter.id !== "all" && countFor(filter.id) > 0 && (<span style={{ fontSize: 12, fontWeight: 700, opacity: 0.8 }}>{countFor(filter.id)}</span>)}
               </button>
             );
           })}
         </div>
+        {areaFilter && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, fontSize: 14, fontWeight: 600, flexWrap: "wrap" }}>
+            <span>Showing orders for {areaFilter}</span>
+            <button type="button" onClick={() => setActiveFilter("all")} style={{ minHeight: 36, padding: "0 12px", borderRadius: 999, border: "1px solid var(--border-color)", background: "var(--bg-primary)", color: "var(--text-primary)", cursor: "pointer", fontWeight: 600 }}>Show all</button>
+          </div>
+        )}
       </div>
 
       {/* Orders Grid */}
       <div style={ordersGridStyle}>
         <div style={ordersListStyle}>
           {filteredOrders.map((order) => {
-            return <OrderCard key={order.id} order={order} onMarkServed={onMarkServed} onDelete={onDeleteOrder} onUpdate={onUpdateOrder} />;
+            return <OrderCard key={order.id} order={order} onMarkServed={onMarkServed} onDelete={onDeleteOrder} onUpdate={onUpdateOrder} onOpenBill={onOpenBill} />;
           })}
         </div>
 

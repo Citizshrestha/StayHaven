@@ -98,6 +98,8 @@ export const OrderProvider = ({ children }) => {
         createdAt: order.createdAt,
         updatedAt: order.updatedAt,
         deliveredAt: order.deliveredAt,
+        // The table / room bill (dining tab) this order is on, if any.
+        session: order.session?._id || order.session || null,
         // Read-only fields the kitchen ticket renders (REQ-kitchen-2/4).
         notes: order.notes,
         cancelledAt: order.cancelledAt,

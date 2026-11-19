@@ -343,5 +343,31 @@ test('restaurant tabs against an owned ephemeral replica set', { timeout: 600000
       const blocked = await qrOrder(f, DEV_A, [{ menuItem: String(f.tea._id), quantity: 1 }]);
       assert.equal(blocked.status, 409);
     });
+
+    await scenario('a tab paid while food is cooking closes once the kitchen is done', async f => {
+      const o = await qrOrder(f, DEV_A, [{ menuItem: String(f.momo._id), quantity: 1 }]);
+      assert.equal(o.status, 201, o.body.message);
+      const tab = await DiningSession.findOne({ table: f.table._id, isActive: true });
+      await setStatus(f, o.body.order._id, 'preparing');
+      // 300 + 10% service + 13% VAT = 372.90, paid in full before the food is ready.
+      const paid = await pay(f, tab._id, { method: 'cash', amount: 372.9, tendered: 400 });
+      assert.equal(paid.status, 201, paid.body.message);
+      assert.equal((await DiningSession.findById(tab._id)).status, 'open', 'kitchen still working, so it stays open');
+
+      const ready = await setStatus(f, o.body.order._id, 'ready');
+      assert.equal(ready.status, 200, ready.body.message);
+      const closed = await DiningSession.findById(tab._id);
+      assert.equal(closed.status, 'closed', 'closes by itself once ready');
+      assert.ok(closed.receiptNumber > 0);
+      assert.equal((await Order.findById(o.body.order._id)).paymentStatus, 'paid');
+      assert.equal((await HotelTable.findById(f.table._id)).status, 'available', 'table is free again');
+    });
+
+    await scenario('an unpaid tab stays open when the kitchen finishes', async f => {
+      const o = await qrOrder(f, DEV_A, [{ menuItem: String(f.tea._id), quantity: 1 }]);
+      const tab = await DiningSession.findOne({ table: f.table._id, isActive: true });
+      await setStatus(f, o.body.order._id, 'ready');
+      assert.equal((await DiningSession.findById(tab._id)).status, 'open');
+    });
   });
 });

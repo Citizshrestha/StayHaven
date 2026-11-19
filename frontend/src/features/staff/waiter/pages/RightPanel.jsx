@@ -84,9 +84,9 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications }) => 
         <span>New Order</span>
       </button>
 
-      {/* Assigned Areas Section */}
+      {/* Tables and rooms with orders still open */}
       <div className="rp-section">
-        <h2 className="rp-section-title">Assigned Areas</h2>
+        <h2 className="rp-section-title">Active tables</h2>
         <div className="rp-card">
           {assignedAreas.length === 0 ? (
             <p
@@ -94,7 +94,7 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications }) => 
                 isDark ? "text-slate-400" : "text-slate-500"
               }`}
             >
-              No active orders by area
+              No open orders right now
             </p>
           ) : (
             <div className="rp-assigned-list">
@@ -115,7 +115,7 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications }) => 
                 >
                   <span className="rp-assigned-name">{area.name}</span>
                   <span className="rp-assigned-count">
-                    {area.orderCount} {area.orderCount === 1 ? "Order" : "Orders"}
+                    {area.orderCount} open {area.orderCount === 1 ? "order" : "orders"}
                   </span>
                 </div>
               ))}

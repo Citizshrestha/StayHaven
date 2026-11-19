@@ -6,6 +6,7 @@ import {
   openTableSession,
   createTakeawaySession,
   recalculateSession,
+  closeIfSettled,
   findStayForRoom,
   openStayTab,
   getSessionWithOrders,
@@ -646,8 +647,11 @@ export const cancelOrder = asyncHandler(async (req, res, next) => {
 const finalizeStatusUpdate = async (req, res, order, status) => {
   // Keep the party's tab in step: cancelling removes the order from the bill
   // and "ready"/"served" changes whether the tab can be closed.
+  // A tab that was paid while food was still cooking closes once the
+  // kitchen is done (before, it stayed open at Rs 0 forever).
   if (order.session) {
-    await recalculateSession(order.session).catch(() => {});
+    const tab = await recalculateSession(order.session).catch(() => null);
+    if (tab) await closeIfSettled({ session: tab, hotel: { _id: order.hotel }, user: req.user });
   }
 
   // Get the role of the user making this update
