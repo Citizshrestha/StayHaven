@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { ChefHat, Settings, LogOut, Bell, LayoutDashboard, MessageCircle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { staffLogout } from "../../../../core/api/services/staffAccount.service";
+import { staffLogout, getActiveProperty } from "../../../../core/api/services/staffAccount.service";
 import { toast } from "react-toastify";
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import StaffSettings from "../../../../shared/components/StaffSettings";
@@ -16,6 +16,9 @@ const Sidebar = ({
 }) => {
   const navigate = useNavigate();
   const { staffUser, logout } = useStaffAuth();
+  const hotelName = getActiveProperty()?.name || staffUser?.activeProperty?.name || "";
+  const displayName = staffUser?.fullname || "Kitchen staff";
+  const initials = displayName.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   const [showSettings, setShowSettings] = useState(false);
 
   // Theme colors
@@ -71,21 +74,30 @@ const Sidebar = ({
       >
         {/* User Profile */}
         <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "24px" }}>
-          <img
-            src={staffUser?.profilePicture || `https://ui-avatars.com/api/?name=${encodeURIComponent(staffUser?.fullname || 'Chief')}`}
-            alt="User"
-            style={{ width: 48, height: 48, borderRadius: 12, objectFit: 'cover' }}
-          />
+          {staffUser?.profilePicture ? (
+            <img
+              src={staffUser.profilePicture}
+              alt=""
+              style={{ width: 48, height: 48, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
+            />
+          ) : (
+            <div aria-hidden="true" style={{ width: 48, height: 48, borderRadius: 12, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: isDarkMode ? '#064E3B' : '#D1FAE5', color: isDarkMode ? '#6EE7B7' : '#047857', fontWeight: 800, fontSize: 16 }}>
+              {initials}
+            </div>
+          )}
           <div>
             <h1 style={{ fontSize: "18px", fontWeight: "800", color: colors.text }}>
-              {staffUser?.fullname ?? 'Chief Staff'}
+              {displayName}
             </h1>
             <p style={{ fontSize: "14px", color: colors.textSecondary, textTransform: "capitalize" }}>
-              {staffUser?.role ? `${staffUser.role} ` : 'Chief'}
+              {/* "chief" is the kitchen role's stored name */}
+              {['chief', 'kitchen'].includes(String(staffUser?.role || '').toLowerCase()) || !staffUser?.role ? 'Kitchen' : staffUser.role}
             </p>
-            <p style={{ fontSize: "12px", color: "#10B981" }}>
-              🏨 {staffUser?.hotelName || 'Hotel'}
-            </p>
+            {hotelName && (
+              <p style={{ fontSize: "12px", color: "#10B981" }}>
+                🏨 {hotelName}
+              </p>
+            )}
           </div>
         </div>
 
@@ -117,6 +129,7 @@ const Sidebar = ({
           {menuItems.map((item) => (
             <button
               key={item.id}
+              data-view={item.id}
               onClick={() => item.action ? item.action() : onViewChange?.(item.id)}
               style={{
                 display: "flex",

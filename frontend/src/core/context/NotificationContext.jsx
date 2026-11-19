@@ -94,7 +94,8 @@ const SoundUnlockPrompt = ({ onEnable }) => (
     style={{
       // Dashboards with a phone bottom nav set --bottom-nav-height so the
       // prompt sits above it instead of covering the tabs.
-      position: "fixed", left: 16, zIndex: 9999, maxWidth: "calc(100vw - 32px)", minHeight: 44,
+      // Centred so it never covers a dashboard's sidebar (left) or chat button (right).
+      position: "fixed", left: "50%", transform: "translateX(-50%)", zIndex: 9999, maxWidth: "calc(100vw - 32px)", minHeight: 44, width: "max-content",
       bottom: "calc(var(--bottom-nav-height, 0px) + 16px + env(safe-area-inset-bottom, 0px))",
       display: "inline-flex", alignItems: "center", gap: 8,
       padding: "10px 16px", borderRadius: 999, border: "1px solid rgba(255,255,255,.12)",

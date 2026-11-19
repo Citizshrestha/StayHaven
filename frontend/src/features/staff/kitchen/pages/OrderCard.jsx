@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { X, ChevronRight, Clock, User, Check, CheckCircle2, Eye, AlertTriangle } from "lucide-react";
 import { toast } from "react-toastify";
 import ItemCarousel from "../../../../shared/components/ItemCarousel";
@@ -230,27 +230,23 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
 
   // Flag orders sitting in "new"/"pending" for over 5 minutes so kitchen
   // staff can spot ones at risk of being missed during a rush.
-  // Suppress for stale seed data (>48h) to keep board scannable.
-  const STALE_CUTOFF_MS = 48*60*60*1000;
-  const isStalePending = useMemo(() => {
+  const isStalePending = (() => {
     if (order.status !== "new" && order.status !== "pending" && order.status !== "confirmed") return false;
     const placedAt = order?.placedAt || order?.createdAt;
     if (!placedAt) return false;
     const age = Date.now() - new Date(placedAt).getTime();
-    if (age > STALE_CUTOFF_MS) return false;
     return age / 60000 > 5;
-  }, [order.status, order.placedAt, order.createdAt, placedAtRelativeTime]);
+  })(); // recomputed on every render; the relative-time clock re-renders the card each minute
 
   // Flag orders stuck in "preparing" for over 20 minutes — likely forgotten
   // or blocked, needs kitchen attention.
-  const isStalePreparing = useMemo(() => {
+  const isStalePreparing = (() => {
     if (order.status !== "preparing") return false;
     const since = order?.startedPreparingAt || order?.updatedAt || order?.placedAt || order?.createdAt;
     if (!since) return false;
     const age = Date.now() - new Date(since).getTime();
-    if (age > STALE_CUTOFF_MS) return false;
     return age / 60000 > 20;
-  }, [order.status, order.startedPreparingAt, order.updatedAt, order.placedAt, order.createdAt, placedAtRelativeTime]);
+  })();
 
   const staleBg = isStalePreparing
     ? (isDarkMode ? "rgba(220, 38, 38, 0.08)" : "#FEF2F2")
@@ -422,7 +418,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
             {/* Image Section - Moved to top for completed orders */}
             <div style={{ width: "100%", marginTop: "8px" }}>
               {Array.isArray(order.items) && order.items.length > 0 ? (
-                <ItemCarousel items={order.items} width="100%" height={isMobile ? 180 : 200} />
+                <ItemCarousel items={order.items} width="100%" height={isMobile ? 140 : 150} />
               ) : order.image ? (
                 <img
                   src={order.image}
@@ -538,11 +534,11 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
         )}
       </div>
 
-      {/* Right side - Image Carousel (only for non-completed orders) */}
+      {/* Right side - Image Carousel (only for non-completed orders); kept small so the ticket text and buttons get the room */}
       {order.status !== "delivered" && (
-        <div style={{ width: isMobile ? "100%" : "280px", maxWidth: "100%", flexShrink: 0 }}>
+        <div style={{ width: isMobile ? "100%" : "180px", maxWidth: "100%", flexShrink: 0 }}>
           {Array.isArray(order.items) && order.items.length > 0 ? (
-            <ItemCarousel items={order.items} width={isMobile ? "100%" : 280} height={isMobile ? 180 : 200} />
+            <ItemCarousel items={order.items} width={isMobile ? "100%" : 180} height={isMobile ? 140 : 150} />
           ) : order.image ? (
             <img
               src={order.image}
@@ -646,7 +642,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
                   color: order.status === "new" ? "#D97706" : "#059669",
                   marginBottom: "8px",
                 }}>
-                  {order.status === "new" ? "Cooking" : "Ready"}
+                  {["new", "pending", "confirmed"].includes(order.status) ? "Cooking" : "Ready"}
                 </div>
                 <div style={{ fontSize: "12px", color: "#6B7280", fontWeight: "500" }}>
                   Next

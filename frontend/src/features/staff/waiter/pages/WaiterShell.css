@@ -9,6 +9,9 @@
      Lift it above the nav and keep it clear of the floating "New order" button. */
   body:has(.waiter-shell) button[style*="z-index: 9999"][style*="position: fixed"] {
     bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+    /* left-aligned here so it stays clear of the round "New order" button */
+    left: 16px !important;
+    transform: none !important;
     max-width: calc(100vw - 96px);
     min-height: 44px;
     text-align: left;
