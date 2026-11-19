@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 
-export const BANNER_PLACEMENTS = ["home", "hotels", "destinations", "offers", "memberships", "about", "contact", "auth"];
+export const BANNER_PLACEMENTS = ["home", "hotels", "destinations", "offers", "memberships", "about", "contact", "auth", "help"];
 
 const heroBannerSchema = new mongoose.Schema(
   {

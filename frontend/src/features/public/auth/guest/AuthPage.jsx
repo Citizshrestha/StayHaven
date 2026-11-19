@@ -239,7 +239,9 @@ const AuthPage = () => {
         fullname: `${signUpData.firstName} ${signUpData.lastName}`,
         email: signUpData.email,
         password: signUpData.password,
-        username: signUpData.email.split('@')[0]
+        username: signUpData.email.split('@')[0],
+        // The server records which Terms and Privacy versions were agreed to.
+        acceptTerms: true,
       };
 
       const response = await sendSignupOtp(signUpData.email, signupFormData);
@@ -406,7 +408,7 @@ const AuthPage = () => {
   const handleGoogleConfirm = async () => {
     setLoading(true);
     try {
-      const registerResult = await googleRegister(currentCredential);
+      const registerResult = await googleRegister(currentCredential, { acceptTerms: true });
       if (registerResult.success) {
         toast.success('Registration successful! Please login.');
         setShowGoogleModal(false);
@@ -732,7 +734,8 @@ const AuthPage = () => {
                       a click there just also toggles the box first, which is
                       standard <label> behavior. */}
                   <label htmlFor="agreeToTerms" className={styles.checkboxLabel}>
-                    I agree to StayHaven's <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>
+                    {/* New tab, so a half-filled form isn't lost. */}
+                    I agree to StayHaven's <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
                   </label>
                 </div>
 
@@ -786,6 +789,7 @@ const AuthPage = () => {
         open={showGoogleModal}
         onClose={handleGoogleCancel}
         onConfirm={handleGoogleConfirm}
+        loading={loading}
         name={googleUserInfo?.name || ''}
         email={googleUserInfo?.email || ''}
         picture={googleUserInfo?.picture}

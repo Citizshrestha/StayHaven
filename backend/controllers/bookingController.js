@@ -14,6 +14,7 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import { validateStayDates, findReservationConflict, activeReservationFilter } from "../services/bookingAvailability.js";
 import { updateStayCharges } from '../services/bookingCharges.js';
+import { refundFor, paidForBooking } from '../utils/cancellationPolicy.js';
 import { syncRoomCardsSoon } from '../services/housekeepingBoard.js';
 
 // Helper function to generate unique confirmation code
@@ -854,27 +855,9 @@ export const cancelBooking = asyncHandler(async (req, res) => {
   // "cancelled by the hotel"), the guest gets everything back; otherwise the
   // policy depends on how close check-in is.
   const byHotel = isStaff && !isOwner && req.body?.byHotel === true;
-  const paid = booking.paymentStatus === 'paid' ? Number(booking.totalAmount) || 0
-    : booking.paymentStatus === 'partial' ? Math.max(0, Number(booking.paidAmount) || 0) : 0;
+  const paid = paidForBooking(booking);
   const hoursUntilCheckIn = (new Date(booking.checkIn) - new Date()) / (1000 * 60 * 60);
-
-  let refundPercentage = 0;
-  let refundPolicy = '';
-  if (paid <= 0) {
-    refundPolicy = 'Nothing was paid, so there is nothing to refund';
-  } else if (byHotel) {
-    refundPercentage = 100;
-    refundPolicy = 'Full refund (cancelled by the hotel)';
-  } else if (hoursUntilCheckIn >= 48) {
-    refundPercentage = 100;
-    refundPolicy = 'Full refund (cancelled 48+ hours before check-in)';
-  } else if (hoursUntilCheckIn >= 24) {
-    refundPercentage = 50;
-    refundPolicy = '50% refund (cancelled 24-48 hours before check-in)';
-  } else {
-    refundPolicy = 'No refund (cancelled less than 24 hours before check-in)';
-  }
-  const refundAmount = Math.round(paid * refundPercentage) / 100;
+  const { percentage: refundPercentage, amount: refundAmount, policy: refundPolicy } = refundFor(paid, hoursUntilCheckIn, byHotel);
   const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
   if (isStaff && !isOwner && cleanReason.length < 3) {
     throw Object.assign(new Error('Give a reason for cancelling (at least 3 characters)'), { status: 400 });
@@ -969,18 +952,13 @@ export const requestRefund = asyncHandler(async (req, res) => {
   const checkInDate = new Date(booking.checkIn);
   const hoursUntilCheckIn = (checkInDate - now) / (1000 * 60 * 60);
 
-  let refundPercentage = 0;
-  if (hoursUntilCheckIn >= 48) {
-    refundPercentage = 100;
-  } else if (hoursUntilCheckIn >= 24) {
-    refundPercentage = 50;
-  }
-
-  const refundAmount = (booking.totalAmount * refundPercentage) / 100;
+  // Same rule as cancelling, on the money actually paid (not the full price).
+  const { percentage: refundPercentage, amount: refundAmount } = refundFor(paidForBooking(booking), hoursUntilCheckIn);
 
   // Add refund request note
+  const note = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 300) : 'No reason provided';
   booking.specialRequests = (booking.specialRequests || '') +
-    `\n[Refund Requested] ${reason || 'No reason provided'} - Amount: $${refundAmount}`;
+    `\n[Refund Requested] ${note} - Amount: Rs ${refundAmount.toLocaleString('en-IN')}`;
 
   await booking.save();
 

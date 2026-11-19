@@ -13,6 +13,8 @@ const typeMatches = (eventType, rawContentType) => {
   const contentType = typeof rawContentType === 'string' ? rawContentType.split(':')[0] : rawContentType;
   if (!eventType || !contentType) return true;
   if (eventType === contentType) return true;
+  // The pages summary (footer links) changes with either the FAQ or a legal page.
+  if (contentType === 'pages') return eventType === 'faq' || eventType === 'legal';
 
   const aliases = {
     'hero-banner': 'hero-banners',

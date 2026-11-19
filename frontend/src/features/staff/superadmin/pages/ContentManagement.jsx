@@ -3,6 +3,8 @@ import { toast } from 'react-toastify';
 import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
 import NewsletterSubscribersTab from '../components/NewsletterSubscribersTab';
+import FaqTab from '../components/FaqTab';
+import LegalPagesTab from '../components/LegalPagesTab';
 import {
   getAdminContent,
   createContent,
@@ -1190,6 +1192,7 @@ const BANNER_PLACEMENT_OPTIONS = [
   { value: 'about', label: 'About' },
   { value: 'contact', label: 'Contact' },
   { value: 'auth', label: 'Sign-in and password pages' },
+  { value: 'help', label: 'FAQ, Privacy and Terms pages' },
 ];
 const placementLabel = (value) =>
   (BANNER_PLACEMENT_OPTIONS.find((o) => o.value === (value || 'home')) || BANNER_PLACEMENT_OPTIONS[0]).label;
@@ -1382,6 +1385,18 @@ const TABS = [
     fields: SITE_SETTINGS_FIELDS,
   },
   {
+    id: 'faq',
+    label: 'FAQ',
+    icon: 'quiz',
+    type: 'faq',
+  },
+  {
+    id: 'legal',
+    label: 'Legal pages',
+    icon: 'gavel',
+    type: 'legal',
+  },
+  {
     id: 'newsletter',
     label: 'Subscribers',
     icon: 'mail',
@@ -1395,6 +1410,14 @@ const TABS = [
 const ContentManagement = ({ embedded = false }) => {
   const [activeTab, setActiveTab] = useState(TABS[0].id);
   const currentTab = TABS.find((t) => t.id === activeTab) || TABS[0];
+  // The legal pages editor keeps edits until saved; leaving the tab asks first.
+  const [unsaved, setUnsaved] = useState(false);
+  const [pendingTab, setPendingTab] = useState(null);
+  const openTab = (id) => {
+    if (id === activeTab) return;
+    if (unsaved) setPendingTab(id);
+    else setActiveTab(id);
+  };
 
   const content = (
     <div className="cm-page-shell">
@@ -1414,7 +1437,7 @@ const ContentManagement = ({ embedded = false }) => {
             key={tab.id}
             type="button"
             className={`cm-tab ${activeTab === tab.id ? 'active' : ''}`}
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => openTab(tab.id)}
             aria-pressed={activeTab === tab.id}
           >
             <span className="material-symbols-outlined">{tab.icon}</span>
@@ -1429,6 +1452,10 @@ const ContentManagement = ({ embedded = false }) => {
           <FeaturedHotelsTab key={currentTab.id} />
         ) : currentTab.type === 'newsletter' ? (
           <NewsletterSubscribersTab key={currentTab.id} />
+        ) : currentTab.type === 'faq' ? (
+          <FaqTab key={currentTab.id} />
+        ) : currentTab.type === 'legal' ? (
+          <LegalPagesTab key={currentTab.id} onDirtyChange={setUnsaved} />
         ) : currentTab.type === 'list' ? (
           <ContentListTab
             key={currentTab.id}
@@ -1447,6 +1474,17 @@ const ContentManagement = ({ embedded = false }) => {
           />
         )}
       </div>
+
+      <DeleteConfirmModal
+        isOpen={Boolean(pendingTab)}
+        onClose={() => setPendingTab(null)}
+        onConfirm={() => { setUnsaved(false); setActiveTab(pendingTab); setPendingTab(null); }}
+        title="Leave without saving?"
+        message="Your edits to the legal page are not saved yet."
+        confirmText="Leave without saving"
+        confirmIcon="logout"
+        warningText="Unsaved edits are lost. Choose Cancel and then Save draft to keep them."
+      />
     </div>
   );
 
