@@ -25,6 +25,7 @@ import {
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import { toast } from 'react-toastify';
 import './CheckInOutView.css';
+import { bookingRef } from '../../../../core/utils/bookingRef';
 
 const CheckInOutView = () => {
   const { isDark } = useTheme();
@@ -102,9 +103,12 @@ const CheckInOutView = () => {
           },
           room: { type: d.room?.type || '', number: d.room?.number || '' },
           checkOutTime: d.checkOutTime || '11:00',
-          stayDuration: d.durationNights || 1,
+          stayDuration: d.stayDuration || d.durationNights || 1,
           status: mappedStatus,
           balance: d.balance ?? 0,
+          balanceRoom: d.balanceRoom ?? d.balance ?? 0,
+          balanceRoomService: d.balanceRoomService ?? 0,
+          kitchenOrders: d.kitchenOrders ?? 0,
           minibarCharges: 0,
         };
       };
@@ -183,8 +187,8 @@ const CheckInOutView = () => {
   const visibleSelectableIds = useMemo(() => {
     if (activeTab !== 'arrivals') return [];
     return filteredData
-      .filter(isSelectableArrival)
-      .map(getBookingKey)
+      .filter((item) => item.status !== 'checked-in' && !!item.recordId)
+      .map((item) => String(item.recordId || item.id || ''))
       .filter(Boolean);
   }, [activeTab, filteredData]);
 
@@ -639,7 +643,7 @@ const CheckInOutView = () => {
                 )}
                 <div className="cio-guest-info flex flex-col flex-1">
                   <span className="cio-guest-name font-semibold">{item.guest.name}</span>
-                  <span className="cio-booking-id text-sm text-slate-500" title={item.bookingId}>{item.bookingId}</span>
+                  <span className="cio-booking-id text-sm text-slate-500" title={item.bookingId}>{bookingRef(item.bookingId)}</span>
                 </div>
                 {getStatusBadge(item.status)}
               </div>
@@ -669,6 +673,18 @@ const CheckInOutView = () => {
                   <div className="cio-info-row cio-balance-warning">
                     <span className="cio-info-label">Outstanding Balance</span>
                     <span className="cio-info-value cio-balance">Rs. {Number(item.balance || 0).toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                {activeTab === 'departures' && item.balanceRoomService > 0 && (
+                  <div className="cio-info-row">
+                    <span className="cio-info-label">Incl. room service</span>
+                    <span className="cio-info-value text-sm">Rs. {Number(item.balanceRoomService).toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                {activeTab === 'departures' && item.kitchenOrders > 0 && (
+                  <div className="cio-special-request">
+                    <AlertCircle size={14} />
+                    {item.kitchenOrders} room-service order{item.kitchenOrders === 1 ? '' : 's'} still in the kitchen
                   </div>
                 )}
                 {item.specialRequests && (
@@ -746,7 +762,7 @@ const CheckInOutView = () => {
                 {actionType === 'checkin' ? <LogIn size={28} /> : <LogOut size={28} />}
               </div>
               <h2 className="text-xl font-bold mb-1">{actionType === 'checkin' ? 'Guest Check-In' : 'Guest Check-Out'}</h2>
-              <p className="text-sm text-slate-500">{selectedGuest.bookingId}</p>
+              <p className="text-sm text-slate-500" title={selectedGuest.bookingId}>{bookingRef(selectedGuest.bookingId)}</p>
             </div>
 
             <div className="cio-modal-body mb-6">
@@ -786,6 +802,11 @@ const CheckInOutView = () => {
                         <span className={`value text-sm font-medium ${selectedGuest.balance > 0 ? 'warning text-amber-600' : 'success text-green-600'}`}>
                           {selectedGuest.balance > 0 ? `Rs. ${Number(selectedGuest.balance).toLocaleString('en-IN')}` : 'Settled'}
                         </span>
+                        {selectedGuest.balanceRoomService > 0 && (
+                          <span className="text-xs text-slate-500">
+                            Room Rs. {Number(selectedGuest.balanceRoom).toLocaleString('en-IN')} + room service Rs. {Number(selectedGuest.balanceRoomService).toLocaleString('en-IN')}
+                          </span>
+                        )}
                       </div>
                     </div>
                     {selectedGuest.minibarCharges > 0 && (

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getPendingBankTransfers, approveBankTransfer, rejectBankTransfer } from '../../../../core/api/services/reception.service';
+import { bookingRef } from '../../../../core/utils/bookingRef';
 
 const money = value => `Rs. ${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 // 44px touch targets and 16px inputs (no iOS zoom on focus).
@@ -67,7 +68,7 @@ export default function BankTransferReview({ onSettled }) {
         <div className="space-y-3">
           {items.map(item => <div key={item._id} className="rounded-xl border border-slate-200 p-4 sm:flex sm:items-center sm:justify-between gap-4">
             <div className="min-w-0">
-              <p className="font-semibold text-slate-900">{item.diningSession?.type === 'roomService' ? `Room ${item.diningSession.roomNumber} room service${item.diningSession.customerName ? ` · ${item.diningSession.customerName}` : ''}` : item.order?.orderNumber ? `Order ${item.order.orderNumber}` : item.invoice?.invoiceId ? `Invoice ${item.invoice.invoiceId}` : item.booking?.bookingId ? `Booking ${item.booking.bookingId}` : 'Payment'}</p>
+              <p className="font-semibold text-slate-900">{item.diningSession?.type === 'roomService' ? `Room ${item.diningSession.roomNumber} room service${item.diningSession.customerName ? ` · ${item.diningSession.customerName}` : ''}` : item.order?.orderNumber ? `Order ${item.order.orderNumber}` : item.invoice?.invoiceId ? `Invoice ${item.invoice.invoiceId}` : item.booking?.bookingId ? `Booking ${bookingRef(item.booking.bookingId)}` : 'Payment'}</p>
               <p className="text-sm text-slate-600">{money(item.amount)} · Ref: <span className="font-mono break-all">{item.reference || 'Missing'}</span></p>
               <p className="text-xs text-slate-500">Submitted {new Date(item.createdAt).toLocaleString()}</p>
             </div>

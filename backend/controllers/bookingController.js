@@ -3,6 +3,7 @@ import { bookingQuote } from '../utils/paymentMoney.js';
 import { getBookingTaxRate } from '../services/bookingTax.js';
 import { assertCheckoutAllowed } from '../services/stayCheckout.js';
 import { Room } from "../models/room.schema.js";
+import { Refund } from "../models/refund.model.js";
 import { Hotel } from "../models/hotel.schema.js";
 import "../models/company.schema.js"; // registers the model used by populate('company')
 import { Guest } from "../models/guest.schema.js";
@@ -846,33 +847,69 @@ export const cancelBooking = asyncHandler(async (req, res) => {
     );
   }
 
-  // Calculate refund amount based on cancellation policy
-  const now = new Date();
-  const checkInDate = new Date(booking.checkIn);
-  const hoursUntilCheckIn = (checkInDate - now) / (1000 * 60 * 60);
+  // Refund: only on money actually paid. When the hotel cancels (staff,
+  // "cancelled by the hotel"), the guest gets everything back; otherwise the
+  // policy depends on how close check-in is.
+  const byHotel = isStaff && !isOwner && req.body?.byHotel === true;
+  const paid = booking.paymentStatus === 'paid' ? Number(booking.totalAmount) || 0
+    : booking.paymentStatus === 'partial' ? Math.max(0, Number(booking.paidAmount) || 0) : 0;
+  const hoursUntilCheckIn = (new Date(booking.checkIn) - new Date()) / (1000 * 60 * 60);
 
   let refundPercentage = 0;
   let refundPolicy = '';
-
-  if (hoursUntilCheckIn >= 48) {
+  if (paid <= 0) {
+    refundPolicy = 'Nothing was paid, so there is nothing to refund';
+  } else if (byHotel) {
+    refundPercentage = 100;
+    refundPolicy = 'Full refund (cancelled by the hotel)';
+  } else if (hoursUntilCheckIn >= 48) {
     refundPercentage = 100;
     refundPolicy = 'Full refund (cancelled 48+ hours before check-in)';
   } else if (hoursUntilCheckIn >= 24) {
     refundPercentage = 50;
     refundPolicy = '50% refund (cancelled 24-48 hours before check-in)';
   } else {
-    refundPercentage = 0;
     refundPolicy = 'No refund (cancelled less than 24 hours before check-in)';
   }
+  const refundAmount = Math.round(paid * refundPercentage) / 100;
+  const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
+  if (isStaff && !isOwner && cleanReason.length < 3) {
+    throw Object.assign(new Error('Give a reason for cancelling (at least 3 characters)'), { status: 400 });
+  }
 
-  const refundAmount = (booking.totalAmount * refundPercentage) / 100;
+  // Only one cancel wins, even if two people press it at once.
+  const updated = await Booking.findOneAndUpdate(
+    { _id: booking._id, status: { $in: ['Pending', 'Confirmed'] } },
+    { $set: { status: 'Cancelled', cancellationReason: cleanReason || 'No reason given', cancelledAt: new Date(), cancelledBy: req.user._id } },
+    { new: true },
+  );
+  if (!updated) {
+    throw Object.assign(new Error('This booking changed just now. Reload and try again.'), { status: 409 });
+  }
 
-  // Update booking status
-  booking.status = 'Cancelled';
-  booking.specialRequests = (booking.specialRequests || '') +
-    `\n[Cancelled] ${reason || 'No reason provided'} - ${refundPolicy}`;
+  // Record the refund for finance to pay out (online bookings with a guest account).
+  let refundRecord = null;
+  if (refundAmount > 0 && booking.user) {
+    refundRecord = await Refund.findOne({ booking: booking._id, status: { $nin: ['rejected'] } }).lean()
+      || await Refund.create({
+        booking: booking._id, hotel: booking.hotel._id, guest: booking.user, amount: refundAmount,
+        currency: booking.currency || 'NPR', reason: byHotel ? 'hotel_cancel' : 'guest_request',
+        reasonDetail: `${refundPolicy}. ${cleanReason}`.slice(0, 1000), status: 'requested',
+      });
+  }
 
-  await booking.save();
+  // Tell the guest when someone else cancelled their booking.
+  if (booking.user && !isOwner) {
+    try {
+      const { createNotificationInternal } = await import('./notificationController.js');
+      await createNotificationInternal({
+        userId: booking.user, type: 'booking_cancelled', priority: 'high',
+        title: `Booking at ${booking.hotel?.name || 'the hotel'} cancelled`.slice(0, 100),
+        message: `${cleanReason ? `Reason: ${cleanReason}. ` : ''}${refundPolicy}.`.slice(0, 500),
+        actionUrl: '/guest-dashboard/bookings',
+      });
+    } catch { /* the cancellation stands even if the notice fails */ }
+  }
 
   // Update room status back to available if it was reserved
   if (booking.room.status === 'reserved') {
@@ -883,11 +920,12 @@ export const cancelBooking = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     message: 'Booking cancelled successfully',
-    booking,
+    booking: updated,
     refund: {
       amount: refundAmount,
       percentage: refundPercentage,
-      policy: refundPolicy
+      policy: refundPolicy,
+      recorded: Boolean(refundRecord),
     }
   });
 });

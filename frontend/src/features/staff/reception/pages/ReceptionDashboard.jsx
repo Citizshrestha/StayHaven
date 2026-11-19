@@ -1,4 +1,5 @@
 import React, { useReducer, useEffect, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import './ReceptionDashboard.css';
 import './ReceptionMobile.css';
 import Sidebar from './Sidebar';
@@ -38,9 +39,19 @@ const formatOrderLocation = ({ orderType, roomNumber, tableNumber }) => {
   return tableNumber ? `Table ${tableNumber}` : roomNumber ? `Room ${roomNumber}` : 'Order';
 };
 
+// Sections that have their own address (/reception-dashboard#bookings), so a
+// refresh, the Back button and a shared link all land on the same section.
+const VIEWS = ['dashboard', 'bookings', 'checkinout', 'rooms', 'housekeeping', 'guests', 'orders', 'restaurantBills', 'billing', 'reports', 'staff', 'settings'];
+const viewFromHash = (hash) => {
+  const id = decodeURIComponent(String(hash || '').replace(/^#/, ''));
+  return VIEWS.includes(id) ? id : 'dashboard';
+};
+
 const ReceptionDashboard = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const initialState = {
-    activeView: 'dashboard',
+    activeView: viewFromHash(typeof window !== 'undefined' ? window.location.hash : ''),
     sidebarCollapsed: false,
     isMobile: false,
     isMessagingOpen: false,
@@ -89,6 +100,21 @@ const ReceptionDashboard = () => {
     }
   }, [isDark]);
 
+  // The address decides the section; changing section changes the address.
+  useEffect(() => {
+    dispatch({ type: 'SET_ACTIVE_VIEW', payload: viewFromHash(location.hash) });
+  }, [location.hash]);
+
+  const handleViewChange = useCallback((view) => {
+    if (view === 'messages') {
+      dispatch({ type: 'OPEN_MESSAGING', payload: null });
+      return;
+    }
+    const next = VIEWS.includes(view) ? view : 'dashboard';
+    if (viewFromHash(window.location.hash) === next) return;
+    navigate({ hash: next === 'dashboard' ? '' : next });
+  }, [navigate]);
+
   // Socket.io real-time notifications for orders
   useEffect(() => {
     if (!subscribe || !isConnected) return;
@@ -108,7 +134,7 @@ const ReceptionDashboard = () => {
 
       // Show clickable toast notification
       toast.info(
-        <div onClick={() => dispatch({ type: 'SET_ACTIVE_VIEW', payload: 'orders' })} style={{ cursor: 'pointer' }}>
+        <div onClick={() => handleViewChange('orders')} style={{ cursor: 'pointer' }}>
           <strong>🔔 New Order #{data.order?.orderNumber}</strong>
           <div style={{ fontSize: '13px', marginTop: '4px', opacity: 0.9 }}>
             {location} • Click to view
@@ -119,7 +145,7 @@ const ReceptionDashboard = () => {
           toastId: `new-order-${data.order?._id || data.order?.orderNumber}`,
           position: 'top-right',
           autoClose: 8000,
-          onClick: () => dispatch({ type: 'SET_ACTIVE_VIEW', payload: 'orders' }),
+          onClick: () => handleViewChange('orders'),
           style: { 
             background: 'linear-gradient(135deg, #059669, #10b981)', 
             color: '#fff', 
@@ -145,7 +171,7 @@ const ReceptionDashboard = () => {
 
       // Show clickable toast notification
       toast.info(
-        <div onClick={() => dispatch({ type: 'SET_ACTIVE_VIEW', payload: 'orders' })} style={{ cursor: 'pointer' }}>
+        <div onClick={() => handleViewChange('orders')} style={{ cursor: 'pointer' }}>
           <strong>📊 Order #{data.orderNumber} Updated</strong>
           <div style={{ fontSize: '13px', marginTop: '4px', opacity: 0.9 }}>
             {location} • Status: {data.status} • Click to view
@@ -154,7 +180,7 @@ const ReceptionDashboard = () => {
         {
           position: 'top-right',
           autoClose: 6000,
-          onClick: () => dispatch({ type: 'SET_ACTIVE_VIEW', payload: 'orders' }),
+          onClick: () => handleViewChange('orders'),
           style: { 
             background: 'linear-gradient(135deg, #3B82F6, #2563EB)', 
             color: '#fff', 
@@ -169,7 +195,7 @@ const ReceptionDashboard = () => {
       unsubscribeNewOrder();
       unsubscribeStatusUpdate();
     };
-  }, [subscribe, isConnected, currentUserId]);
+  }, [subscribe, isConnected, currentUserId, handleViewChange]);
 
   useEffect(() => {
     const handleResize = () => dispatch({ type: 'SET_MOBILE', payload: window.innerWidth <= 768 });
@@ -187,14 +213,6 @@ const ReceptionDashboard = () => {
       document.body.style.overflow = prev;
       document.documentElement.style.overflow = prevHtml;
     };
-  }, []);
-
-  const handleViewChange = useCallback((view) => {
-    if (view === 'messages') {
-      dispatch({ type: 'OPEN_MESSAGING', payload: null });
-      return;
-    }
-    dispatch({ type: 'SET_ACTIVE_VIEW', payload: view });
   }, []);
 
   const handleOpenMessageFor = useCallback((recipient) => {
@@ -218,7 +236,7 @@ const ReceptionDashboard = () => {
       case 'billing': return <BillingView />;
       case 'reports': return <ReportsView />;
       case 'staff': return <StaffView onMessageStaff={handleOpenMessageFor} />;
-      case 'settings': return <ReceptionSettings onClose={() => dispatch({ type: 'SET_ACTIVE_VIEW', payload: 'dashboard' })} />;
+      case 'settings': return <ReceptionSettings onClose={() => handleViewChange('dashboard')} />;
       default: return <DashboardContent onNavigate={handleViewChange} />;
     }
   };

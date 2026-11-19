@@ -14,7 +14,8 @@ import { Hotel } from "../models/hotel.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { OperationQueue } from "../models/operationQueue.schema.js";
 import { ShiftHandover } from "../models/shiftHandover.schema.js";
-import { emitToHotel, emitToUser } from "../config/socket.js";
+import { emitToHotel, emitToUser, isStaffOnline } from "../config/socket.js";
+import { MaintenanceSchedule } from "../models/maintenanceSchedule.schema.js";
 import { notifyRequestDevice } from "./roomRequestController.js";
 import { createNotificationInternal } from "./notificationController.js";
 import { sendEmail } from "../config/nodemailer.js";
@@ -438,7 +439,12 @@ export const getTodayDepartures = async (req, res) => {
       .sort({ checkOut: 1 })
       .lean();
 
-    const formatted = departures.map((b) => ({
+    // Same balance the check-out uses: room bill plus unpaid room service.
+    const balances = await Promise.all(departures.map((b) => (
+      b.status === "Checked-In" ? stayBalance(b) : Promise.resolve({ room: 0, roomService: 0, total: 0, kitchenOrders: 0 })
+    )));
+
+    const formatted = departures.map((b, i) => ({
       _id: b._id,
       bookingId: b.bookingId || b.confirmationCode || b._id.toString().slice(-8),
       guest: {
@@ -456,7 +462,10 @@ export const getTodayDepartures = async (req, res) => {
       checkOutTime: new Date(b.checkOut).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: timezone }),
       stayDuration: b.durationNights || Math.ceil((b.checkOut - b.checkIn) / (1000 * 60 * 60 * 24)),
       status: b.status === "Checked-Out" ? "checked-out" : "in-room",
-      balance: b.paymentStatus === "paid" ? 0 : Math.max(0, (b.totalAmount || 0) - (b.paidAmount || 0)),
+      balance: balances[i].total,
+      balanceRoom: balances[i].room,
+      balanceRoomService: balances[i].roomService,
+      kitchenOrders: balances[i].kitchenOrders,
       source: b.bookingSource || "web",
       paymentStatus: b.paymentStatus,
     }));
@@ -862,6 +871,13 @@ export const getReservations = async (req, res) => {
       source: b.bookingSource || "web",
       totalAmount: b.totalAmount,
       paymentStatus: b.paymentStatus,
+      paidAmount: b.paymentStatus === "paid" ? b.totalAmount : (b.paidAmount || 0),
+      guests: { adults: b.guests?.adults || 1, children: b.guests?.children || 0 },
+      phone: b.guest?.phone || b.guestInfo?.phone || "",
+      specialRequests: b.specialRequests || "",
+      cancellationReason: b.cancellationReason || "",
+      cancelledAt: b.cancelledAt || null,
+      createdAt: b.createdAt,
     }));
 
     res.json({
@@ -1466,7 +1482,7 @@ export const getBillingTransactions = async (req, res) => {
 
 export const getStaffList = async (req, res) => {
   try {
-    const { company, filter: hotelFilter } = getCtx(req);
+    const { company, filter: hotelFilter, timezone } = getCtx(req);
     if (!company) return res.status(403).json({ success: false, message: 'Company context is required' });
     const { department, search } = req.query;
     const filter = { company, staffRemovedAt: null };
@@ -1494,28 +1510,61 @@ export const getStaffList = async (req, res) => {
     }
 
     const staff = await User.find(filter)
-      .select("-password -refreshToken -resetOtp -resetOtpExpireAt -inviteToken")
+      .select("fullname username email contact companyRole role isActive accountStatus createdAt profilePicture")
       .populate("role", "name")
       .lean();
 
-    const formatted = staff.map((s, i) => ({
-      _id: s._id,
-      id: `STF-${(1000 + i).toString()}`,
-      name: s.fullname || s.username || "Unknown",
-      initials: (s.fullname || "U").split(" ").map((n) => n[0]).join(""),
-      role: s.companyRole || s.role?.name || "staff",
-      department: getDepartment(s.companyRole),
-      email: s.email,
-      phone: s.contact || "",
-      shift: null,
-      status: s.isActive ? (s.accountStatus === "active" ? "on-duty" : "off-duty") : "on-leave",
-      rating: null,
-      yearsExp: null,
-      joinDate: s.createdAt,
-      tasksCompleted: null,
-      shiftsThisMonth: null,
-      profilePicture: s.profilePicture,
-    }));
+    // Work done this month (hotel time): rooms cleaned, repairs finished and
+    // shifts handed over. All three are recorded by the existing screens.
+    const ids = staff.map((s) => s._id);
+    const since = monthStart(timezone);
+    const hotelMatch = hotelFilter.hotel;
+    const [cleaned, repaired, shifts] = ids.length ? await Promise.all([
+      HousekeepingTask.aggregate([
+        { $match: { hotel: hotelMatch, assignedTo: { $in: ids }, status: { $in: ["clean", "inspected"] }, completedAt: { $gte: since } } },
+        { $group: { _id: "$assignedTo", n: { $sum: 1 } } },
+      ]),
+      MaintenanceSchedule.aggregate([
+        { $match: { hotel: hotelMatch, completedBy: { $in: ids }, status: "completed", completedAt: { $gte: since } } },
+        { $group: { _id: "$completedBy", n: { $sum: 1 } } },
+      ]),
+      ShiftHandover.aggregate([
+        { $match: { hotel: hotelMatch, closedBy: { $in: ids }, shiftEnd: { $gte: since } } },
+        { $sort: { shiftEnd: -1 } },
+        { $group: { _id: "$closedBy", n: { $sum: 1 }, last: { $first: "$shiftType" } } },
+      ]),
+    ]) : [[], [], []];
+    const byId = (rows) => new Map(rows.map((r) => [String(r._id), r]));
+    const cleanedBy = byId(cleaned);
+    const repairedBy = byId(repaired);
+    const shiftsBy = byId(shifts);
+
+    const formatted = staff.map((s) => {
+      const key = String(s._id);
+      const role = s.companyRole || s.role?.name || "staff";
+      const shift = shiftsBy.get(key);
+      const name = s.fullname || s.username || "Unknown";
+      let status = "off-duty";
+      if (s.isActive === false || s.accountStatus === "deactivated") status = "on-leave";
+      else if (isStaffOnline(key)) status = "on-duty";
+      return {
+        _id: s._id,
+        id: `STF-${key.slice(-6).toUpperCase()}`,
+        name,
+        initials: name.split(" ").filter(Boolean).map((n) => n[0]).join("").slice(0, 2).toUpperCase(),
+        role,
+        department: getDepartment(role),
+        email: s.email,
+        phone: s.contact || "",
+        // Last shift type they handed over this month, if any.
+        shift: shift?.last ? shift.last.charAt(0).toUpperCase() + shift.last.slice(1) : null,
+        status,
+        joinDate: s.createdAt,
+        tasksCompleted: (cleanedBy.get(key)?.n || 0) + (repairedBy.get(key)?.n || 0),
+        shiftsThisMonth: shift?.n || 0,
+        profilePicture: s.profilePicture,
+      };
+    });
 
     res.json({ success: true, data: formatted });
   } catch (err) {
@@ -1542,28 +1591,52 @@ function getDepartment(role) {
    REPORTS
    ═══════════════════════════════════════ */
 
+// Report periods offered by the reception Reports screen, in hotel time.
+const REPORT_PERIODS = ["today", "yesterday", "week", "month"];
+const reportPeriodKey = (p) => (REPORT_PERIODS.includes(p) ? p : "today");
+const reportPeriod = (period, timezone) => {
+  const today = dayRange(timezone, 0);
+  switch (reportPeriodKey(period)) {
+    case "yesterday": return dayRange(timezone, -1);
+    case "week": {
+      // Week starts on Sunday, the usual calendar week in Nepal.
+      const back = localWeekday(new Date(), timezone);
+      return { start: dayRange(timezone, -back).start, end: today.end };
+    }
+    case "month": return { start: monthStart(timezone), end: today.end };
+    default: return today;
+  }
+};
+
 export const getReportsOverview = async (req, res) => {
   try {
     const { filter, timezone } = getCtx(req);
-    const { start, end } = todayRange(req);
+    const { start, end } = reportPeriod(req.query.period, timezone);
     const { start: yStart, end: yEnd } = dayRange(timezone, -1);
+    const inPeriod = { $gte: start, $lte: end };
+
+    // Arrivals and departures are booked dates that fall in the period; the
+    // booking status says whether they happened.
+    const countBy = (match) => Booking.aggregate([
+      { $match: { ...filter, ...match } },
+      { $group: { _id: "$status", n: { $sum: 1 } } },
+    ]).then((rows) => Object.fromEntries(rows.map((r) => [r._id, r.n])));
 
     const [
-      totalRooms, occupiedRooms, todayCheckInsCompleted, todayCheckInsTotal,
-      todayCheckOutsCompleted, todayCheckOutsTotal, currentGuests, vipGuests,
-      roomStatusCounts, housekeepingCounts, noShowToday, yesterdayOccupied, lateCheckouts,
+      totalRooms, occupiedRooms, arrivals, departures, currentGuests, vipGuests,
+      roomStatusCounts, openTasks, doneTasks, yesterdayOccupied, lateCheckouts,
     ] = await Promise.all([
       Room.countDocuments(filter),
       Room.countDocuments({ ...filter, status: "occupied" }),
-      Booking.countDocuments({ ...filter, status: "Checked-In", updatedAt: { $gte: start, $lte: end } }),
-      Booking.countDocuments({ ...filter, checkIn: { $gte: start, $lte: end } }),
-      Booking.countDocuments({ ...filter, status: "Checked-Out", updatedAt: { $gte: start, $lte: end } }),
-      Booking.countDocuments({ ...filter, checkOut: { $gte: start, $lte: end } }),
+      countBy({ checkIn: inPeriod, status: { $ne: "Cancelled" } }),
+      countBy({ checkOut: inPeriod, status: { $in: ["Checked-In", "Checked-Out"] } }),
       Guest.countDocuments({ ...filter, status: "In-House" }),
       Guest.countDocuments({ ...filter, vipStatus: true, status: "In-House" }),
       Room.aggregate([{ $match: filter }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
-      HousekeepingTask.aggregate([{ $match: filter }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
-      Booking.countDocuments({ ...filter, status: "No-Show", checkIn: { $gte: start, $lte: end } }),
+      // Work still open right now, whatever the period.
+      HousekeepingTask.aggregate([{ $match: { ...filter, status: { $in: ["needs-cleaning", "in-progress"] } } }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
+      // Rooms finished during the period.
+      HousekeepingTask.aggregate([{ $match: { ...filter, status: { $in: ["clean", "inspected"] }, $or: [{ completedAt: inPeriod }, { completedAt: null, updatedAt: inPeriod }] } }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
       // Rooms that were booked (confirmed or in-house) at any point yesterday.
       Booking.countDocuments({ ...filter, status: { $in: ["Confirmed", "Checked-In", "Checked-Out"] }, checkIn: { $lte: yEnd }, checkOut: { $gt: yStart } }),
       // Still in-house although the departure time has passed.
@@ -1577,7 +1650,13 @@ export const getReportsOverview = async (req, res) => {
     roomStatusCounts.forEach((s) => { roomStatusMap[s._id] = s.count; });
 
     const hkMap = {};
-    housekeepingCounts.forEach((s) => { hkMap[s._id] = s.count; });
+    [...openTasks, ...doneTasks].forEach((s) => { hkMap[s._id] = s.count; });
+
+    const arrived = (arrivals["Checked-In"] || 0) + (arrivals["Checked-Out"] || 0);
+    const noShows = arrivals["No-Show"] || 0;
+    const expectedArrivals = Object.values(arrivals).reduce((a, b) => a + b, 0);
+    const checkedOut = departures["Checked-Out"] || 0;
+    const expectedDepartures = checkedOut + (departures["Checked-In"] || 0);
 
     // Occupancy by room type
     const roomTypeCounts = await Room.aggregate([
@@ -1606,9 +1685,10 @@ export const getReportsOverview = async (req, res) => {
             reserved: roomStatusMap.reserved || 0,
           }
         },
-        checkIns: { today: todayCheckInsTotal, completed: todayCheckInsCompleted, pending: Math.max(0, todayCheckInsTotal - todayCheckInsCompleted - noShowToday), noShow: noShowToday },
-        checkOuts: { today: todayCheckOutsTotal, completed: todayCheckOutsCompleted, pending: Math.max(0, todayCheckOutsTotal - todayCheckOutsCompleted), lateCheckout: lateCheckouts },
-        guestActivity: { currentGuests, vipGuests, newArrivals: todayCheckInsTotal, departures: todayCheckOutsTotal },
+        period: { key: reportPeriodKey(req.query.period), start, end },
+        checkIns: { today: expectedArrivals, completed: arrived, pending: Math.max(0, expectedArrivals - arrived - noShows), noShow: noShows },
+        checkOuts: { today: expectedDepartures, completed: checkedOut, pending: departures["Checked-In"] || 0, lateCheckout: lateCheckouts },
+        guestActivity: { currentGuests, vipGuests, newArrivals: arrived, departures: checkedOut },
         housekeeping: {
           clean: (hkMap.clean || 0) + (hkMap.inspected || 0),
           dirty: hkMap["needs-cleaning"] || 0,

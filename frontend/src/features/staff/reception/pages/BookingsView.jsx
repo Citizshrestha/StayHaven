@@ -12,11 +12,16 @@ import {
   Eye,
   X,
   CheckSquare,
-  Square
+  Square,
+  Plus
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import './BookingsView.css';
+import { bookingRef } from '../../../../core/utils/bookingRef';
+import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
+import ReservationDetail from './ReservationDetail';
+import { NewBookingModalWrapped, ExpressCheckOutModalWrapped, RoomChangeModalWrapped } from './ActionModals';
 
 const getInitials = (fullName, fallback = 'U') => {
   const name = String(fullName || fallback).trim();
@@ -92,6 +97,16 @@ const BookingsView = () => {
   const [selectedBookingIds, setSelectedBookingIds] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [showBulkStatusDropdown, setShowBulkStatusDropdown] = useState(false);
+  const [modal, setModal] = useState(null); // { kind: 'new' | 'checkout' | 'room', bookingId? }
+  const { staffUser } = useStaffAuth();
+  const hotelId = (() => {
+    const fromCtx = staffUser?.activeProperty?._id || staffUser?.activeProperty;
+    if (fromCtx) return String(fromCtx);
+    try {
+      const stored = JSON.parse(sessionStorage.getItem('activeProperty') || 'null');
+      return stored?._id || (typeof stored === 'string' ? stored : null);
+    } catch { return null; }
+  })();
 
   const loadBookings = async () => {
     setIsLoading(true);
@@ -132,9 +147,21 @@ const BookingsView = () => {
             status: b.status === 'Checked-In' ? 'Checked In' : b.status === 'Checked-Out' ? 'Checked Out' : b.status,
             nights: b.nights || b.durationNights || 1,
             createdAt: new Date(b.createdAt || b.checkIn),
+            // Needed by the reservation window's actions.
+            _id: b._id,
+            totalAmount: b.totalAmount,
+            paymentStatus: b.paymentStatus,
+            paidAmount: b.paidAmount || 0,
+            guests: b.guests,
+            phone: b.phone || '',
+            specialRequests: b.specialRequests || '',
+            cancellationReason: b.cancellationReason || '',
+            cancelledAt: b.cancelledAt || null,
+            source: b.source || 'web',
           };
         });
-        setBookings(mapped.sort((a, b) => b.numericId - a.numericId));
+        // Newest booking first (booking codes are random, so they can't be sorted).
+        setBookings(mapped.sort((a, b) => b.createdAt - a.createdAt));
       } else {
         setLoadError('Unable to load reservations. Please try again.');
       }
@@ -303,7 +330,7 @@ const BookingsView = () => {
     if (selectedBookingIds.length === paginatedBookings.length) {
       setSelectedBookingIds([]);
     } else {
-      setSelectedBookingIds(paginatedBookings.map(b => b.id));
+      setSelectedBookingIds(paginatedBookings.map(b => b._id));
     }
   };
 
@@ -327,21 +354,17 @@ const BookingsView = () => {
       });
 
       if (res?.success) {
-        const successIds = new Set((res.data?.success || []).map(s => s.bookingId));
-        setBookings(prev => prev.map(b =>
-          successIds.has(b.id) ? { ...b, status: newStatus } : b
-        ));
-
         const successCount = res.data?.success?.length || 0;
-        const failedCount = res.data?.failed?.length || 0;
-
-        toast.success(`Bulk update completed: ${successCount} successful, ${failedCount} failed`, {
-          position: 'top-right',
-          autoClose: 4000,
-          theme: isDark ? 'dark' : 'light',
-        });
-
+        const failed = res.data?.failed || [];
+        const opts = { position: 'top-right', autoClose: 6000, theme: isDark ? 'dark' : 'light' };
+        if (successCount > 0) toast.success(`${successCount} booking${successCount === 1 ? '' : 's'} marked ${newStatus}`, opts);
+        if (failed.length > 0) {
+          // Show why, so the receptionist knows what to do next.
+          const reasons = [...new Set(failed.map((f) => f.reason).filter(Boolean))].slice(0, 2).join(' · ');
+          toast.warn(`${failed.length} not changed: ${reasons}`, opts);
+        }
         setSelectedBookingIds([]);
+        loadBookings();
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Bulk update failed. Please try again.', {
@@ -504,6 +527,17 @@ const BookingsView = () => {
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => setModal({ kind: 'new' })}
+          disabled={!hotelId}
+          title={hotelId ? 'Create a booking for a walk-in or phone guest' : 'Choose a property first'}
+          className="ml-auto flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold text-white bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        >
+          <Plus size={16} />
+          New booking
+        </button>
       </div>
 
       {/* Bulk Operations Toolbar */}
@@ -608,14 +642,15 @@ const BookingsView = () => {
                 <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 10 }}>
                   <input
                     type="checkbox"
-                    checked={selectedBookingIds.includes(booking.id)}
-                    onChange={() => toggleSelectBooking(booking.id)}
+                    checked={selectedBookingIds.includes(booking._id)}
+                    onChange={() => toggleSelectBooking(booking._id)}
+                    aria-label={`Select booking ${bookingRef(booking.id)}`}
                     style={{ width: 18, height: 18, cursor: 'pointer' }}
                     onClick={(e) => e.stopPropagation()}
                   />
                 </div>
                 <div className="bv-grid-card-header flex items-center justify-between mb-4" style={{ paddingLeft: 28 }}>
-                  <span className="bv-grid-id font-semibold" title={booking.id}>{booking.id}</span>
+                  <span className="bv-grid-id font-semibold" title={booking.id}>{bookingRef(booking.id)}</span>
                   <span className={`bv-status-badge inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium ${getStatusClass(booking.status)}`}>
                     {booking.status}
                   </span>
@@ -660,63 +695,19 @@ const BookingsView = () => {
         </>
       )}
 
-      {/* Booking Detail Modal */}
+      {/* Reservation window with actions for its status */}
       {selectedBooking && (
-        <div className="bv-modal-overlay" onClick={() => setSelectedBooking(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, padding: 20 }}>
-          <div className="bv-modal-content" onClick={e => e.stopPropagation()}
-            style={{ background: 'var(--bg-card, #fff)', borderRadius: 16, maxWidth: 480, width: '100%', boxShadow: '0 20px 60px rgba(0,0,0,0.15)', overflow: 'hidden' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 24px', borderBottom: '1px solid var(--border-primary, #e2e8f0)' }}>
-              <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, color: 'var(--text-primary, #1e293b)' }}>Booking Details</h3>
-              <button onClick={() => setSelectedBooking(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>
-                <X size={20} style={{ color: 'var(--text-secondary, #64748b)' }} />
-              </button>
-            </div>
-            <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary, #1e293b)' }}>{selectedBooking.id}</span>
-                <span className={`bv-status-badge inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium ${getStatusClass(selectedBooking.status)}`}>
-                  {selectedBooking.status}
-                </span>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text-tertiary, #94a3b8)' }}>Guest</span>
-                  <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary, #1e293b)' }}>{selectedBooking.guest.name}</span>
-                  <span style={{ fontSize: 12, color: 'var(--text-secondary, #64748b)' }}>{selectedBooking.guest.email}</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text-tertiary, #94a3b8)' }}>Room</span>
-                  <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary, #1e293b)' }}>{selectedBooking.room.type}</span>
-                  <span style={{ fontSize: 12, color: 'var(--text-secondary, #64748b)' }}>Room {selectedBooking.room.number}</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text-tertiary, #94a3b8)' }}>Check In</span>
-                  <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--text-primary, #1e293b)' }}>{formatDate(selectedBooking.checkIn)}</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text-tertiary, #94a3b8)' }}>Check Out</span>
-                  <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--text-primary, #1e293b)' }}>{formatDate(selectedBooking.checkOut)}</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text-tertiary, #94a3b8)' }}>Duration</span>
-                  <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--text-primary, #1e293b)' }}>{selectedBooking.nights} night{selectedBooking.nights !== 1 ? 's' : ''}</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text-tertiary, #94a3b8)' }}>Booked On</span>
-                  <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--text-primary, #1e293b)' }}>{formatDate(selectedBooking.createdAt)}</span>
-                </div>
-              </div>
-            </div>
-            <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border-primary, #e2e8f0)', display: 'flex', justifyContent: 'flex-end' }}>
-              <button onClick={() => setSelectedBooking(null)}
-                style={{ padding: '8px 20px', fontSize: 13, fontWeight: 600, borderRadius: 8, border: 'none', background: '#6366f1', color: '#fff', cursor: 'pointer' }}>
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+        <ReservationDetail
+          booking={selectedBooking}
+          onClose={() => setSelectedBooking(null)}
+          onChanged={loadBookings}
+          onCheckOut={(bk) => { setSelectedBooking(null); setModal({ kind: 'checkout', bookingId: bk._id }); }}
+          onChangeRoom={(bk) => { setSelectedBooking(null); setModal({ kind: 'room', bookingId: bk._id }); }}
+        />
       )}
+      <NewBookingModalWrapped isOpen={modal?.kind === 'new'} onClose={() => { setModal(null); loadBookings(); }} isDark={isDark} hotelId={hotelId} />
+      <ExpressCheckOutModalWrapped isOpen={modal?.kind === 'checkout'} onClose={() => { setModal(null); loadBookings(); }} isDark={isDark} activeBookingId={modal?.bookingId} hotelId={hotelId} />
+      <RoomChangeModalWrapped isOpen={modal?.kind === 'room'} onClose={() => { setModal(null); loadBookings(); }} isDark={isDark} activeBookingId={modal?.bookingId} hotelId={hotelId} />
 
       {/* Pagination */}
       {!isLoading && filteredBookings.length > 0 && (

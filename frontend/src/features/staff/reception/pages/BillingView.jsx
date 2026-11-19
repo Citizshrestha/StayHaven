@@ -27,6 +27,7 @@ import {
 import './BillingView.css';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import BankTransferReview from './BankTransferReview';
+import { bookingRef } from '../../../../core/utils/bookingRef';
 
 const BillingView = () => {
     const { isDark } = useTheme();
@@ -316,7 +317,7 @@ const BillingView = () => {
                                     </div>
                                     <div className="bl-invoice-guest-info">
                                         <span className="bl-guest-name">{inv.guest.name}</span>
-                                        <span className="bl-booking-id">{inv.bookingId}</span>
+                                        <span className="bl-booking-id" title={inv.bookingId}>{bookingRef(inv.bookingId)}</span>
                                     </div>
                                 </div>
 
@@ -443,7 +444,7 @@ const BillingView = () => {
                                 <div className="bl-modal-section">
                                     <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, opacity: 0.5, marginBottom: 10 }}>Guest Details</div>
                                     <div className="bl-modal-row"><span className="bl-modal-label">Name</span><span style={{ fontWeight: 600 }}>{selectedInvoice.guest.name}</span></div>
-                                    <div className="bl-modal-row"><span className="bl-modal-label">Booking</span><span>{selectedInvoice.bookingId}</span></div>
+                                    <div className="bl-modal-row"><span className="bl-modal-label">Booking</span><span title={selectedInvoice.bookingId}>{bookingRef(selectedInvoice.bookingId)}</span></div>
                                 </div>
                                 <div className="bl-modal-section">
                                     <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, opacity: 0.5, marginBottom: 10 }}>Room Details</div>
@@ -649,7 +650,7 @@ ${isPaid ? '<div class="watermark">PAID</div>' : ''}
     <div>
       <div class="inv-section-title">Guest Information</div>
       <div class="inv-detail"><span class="label">Name</span><br><span class="value">${inv.guest.name}</span></div>
-      <div class="inv-detail"><span class="label">Booking Reference</span><br><span class="value">${inv.bookingId || 'N/A'}</span></div>
+      <div class="inv-detail"><span class="label">Booking Reference</span><br><span class="value">${bookingRef(inv.bookingId) || 'N/A'}</span></div>
     </div>
     <div>
       <div class="inv-section-title">Accommodation</div>

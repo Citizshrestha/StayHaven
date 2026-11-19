@@ -62,8 +62,8 @@ test('hotel staff management is property-scoped and revokes access safely', { ti
     });
     assert.ok(!receptionPayload.data.some(member => String(member._id) === String(other._id)), 'query companyId must not override authenticated company');
     const receptionWorker = receptionPayload.data.find(member => String(member._id) === String(worker._id));
-    assert.equal(receptionWorker.rating, null, 'untracked staff ratings must not be fabricated');
-    assert.equal(receptionWorker.tasksCompleted, null, 'untracked task counts must not be fabricated');
+    assert.equal(receptionWorker.rating, undefined, 'staff ratings are not tracked, so none is sent');
+    assert.equal(receptionWorker.tasksCompleted, 0, 'task counts come from finished work (none yet)');
     assert.equal((await call(management.editManagedStaff, { propertyId, staffId: String(other._id) }, { fullname: 'Wrong', role: 'waiter' })).status, 404);
     assert.equal((await call(management.changeManagedStaffStatus, { propertyId, staffId: String(anotherManager._id) }, { isActive: false })).status, 403);
     const ownerActor = { ...actor, role: { name: 'owner' } };

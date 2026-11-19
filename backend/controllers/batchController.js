@@ -6,7 +6,7 @@ import { Invoice } from "../models/invoice.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { ActivityLog } from "../models/activityLog.schema.js";
 import { emitToHotel } from "../config/socket.js";
-import { getReceptionScope, scopeFilter } from "./receptionScope.js";
+import { getReceptionScope, scopeFilter, dayRange } from "./receptionScope.js";
 import { escapeHtml } from "../utils/html.js";
 import { assertCheckoutAllowed } from "../services/stayCheckout.js";
 
@@ -503,19 +503,39 @@ export const bulkUpdateStatus = async (req, res) => {
             results.failed.push({ bookingId, reason: `Cannot change status from ${booking.status} via bulk update` });
             continue;
           }
+          if (booking.status === newStatus) {
+            results.failed.push({ bookingId, reason: `Already ${newStatus}` });
+            continue;
+          }
+          // A cancelled or no-show booking's room may have been given to someone
+          // else since; bringing it back could double-book. Make a new booking.
+          if (["Cancelled", "No-Show"].includes(booking.status)) {
+            results.failed.push({ bookingId, reason: `A ${booking.status.toLowerCase()} booking can't be restored. Create a new booking instead.` });
+            continue;
+          }
+          // No-show only once the check-in day has come.
+          if (newStatus === "No-Show") {
+            const { end: endOfToday } = dayRange(getReceptionScope(req).timezone);
+            if (new Date(booking.checkIn) > endOfToday) {
+              results.failed.push({ bookingId, reason: "The check-in day hasn't come yet, so this can't be a no-show" });
+              continue;
+            }
+          }
+          // Cancelling money that was paid needs a refund decision: do it from the booking itself.
+          if (newStatus === "Cancelled" && ["paid", "partial"].includes(booking.paymentStatus)) {
+            results.failed.push({ bookingId, reason: "Paid booking: cancel it from its details so the refund is recorded" });
+            continue;
+          }
 
           const oldStatus = booking.status;
           booking.status = newStatus;
 
           if (newStatus === "Cancelled" || newStatus === "No-Show") {
-            booking.cancellationReason = reason;
+            booking.cancellationReason = typeof reason === "string" ? reason.trim().slice(0, 500) : undefined;
             booking.cancelledAt = new Date();
             booking.cancelledBy = userId;
-
-            // Free up the room
-            if (booking.room) {
-              await Room.findByIdAndUpdate(booking.room, { status: "available" }, { session });
-            }
+            // The room's own status is left alone: it describes the room today
+            // (another guest may be in it), not this future booking.
           }
 
           await booking.save({ session });
