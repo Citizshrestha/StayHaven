@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axiosClient from '../../../../core/api/client';
 import { X, Mail, Send, FileText, CheckCircle, AlertTriangle } from 'lucide-react';
 import { useTheme } from '../../../../core/hooks/useTheme';
@@ -6,6 +6,34 @@ import { useTheme } from '../../../../core/hooks/useTheme';
 // ============================================
 // GUEST COMMUNICATION MODAL
 // ============================================
+// Built-in templates, used when the server has none.
+const DEFAULT_TEMPLATES = [
+  {
+    key: 'checkin_welcome',
+    label: 'Check-in Welcome',
+    subject: 'Welcome to {{hotelName}}, {{guestName}}!',
+    body: `Hi {{guestName}},\n\nWelcome to {{hotelName}}! Your check-in is confirmed.\n\nBooking: {{bookingId}}\nRoom: {{roomNumber}} ({{roomType}})\nCheck-in: {{checkInDate}}\nCheck-out: {{checkOutDate}}\n\nIf you need anything, reply to this email or contact front desk.\n\nWarm regards,\n{{hotelName}} Front Desk`,
+  },
+  {
+    key: 'checkout_thankyou',
+    label: 'Check-out Thank You',
+    subject: 'Thank you for staying with us, {{guestName}}',
+    body: `Hi {{guestName}},\n\nThank you for choosing {{hotelName}}. We hope you had a comfortable stay.\n\nBooking: {{bookingId}}\nRoom: {{roomNumber}}\nStay: {{checkInDate}} to {{checkOutDate}}\n\nWe would love to welcome you again soon.\n\nBest regards,\n{{hotelName}} Team`,
+  },
+  {
+    key: 'payment_reminder',
+    label: 'Payment Reminder',
+    subject: 'Payment reminder for booking {{bookingId}}',
+    body: `Hi {{guestName}},\n\nThis is a gentle reminder for pending payment on your booking.\n\nBooking: {{bookingId}}\nRoom: {{roomNumber}}\nTotal Amount: {{totalAmount}}\nStatus: {{paymentStatus}}\n\nPlease contact front desk for assistance.\n\nThank you,\n{{hotelName}} Billing Desk`,
+  },
+  {
+    key: 'special_offers',
+    label: 'Special Offers',
+    subject: 'Exclusive offers for our valued guest {{guestName}}',
+    body: `Hi {{guestName}},\n\nAs our valued guest, we have exclusive offers waiting for you on your next stay!\n\nContact us to learn about:\n- Room upgrades\n- Spa packages\n- Dining discounts\n\nWe look forward to welcoming you back.\n\n{{hotelName}} Team`,
+  },
+];
+
 const GuestCommunicationModal = ({ isOpen, onClose, bookingId = null, hotelId = null }) => {
   const { isDark } = useTheme();
   const [templates, setTemplates] = useState([]);
@@ -18,51 +46,16 @@ const GuestCommunicationModal = ({ isOpen, onClose, bookingId = null, hotelId = 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
 
-  // Communication templates
-  const defaultTemplates = [
-    {
-      key: 'checkin_welcome',
-      label: 'Check-in Welcome',
-      subject: 'Welcome to {{hotelName}}, {{guestName}}!',
-      body: `Hi {{guestName}},\n\nWelcome to {{hotelName}}! Your check-in is confirmed.\n\nBooking: {{bookingId}}\nRoom: {{roomNumber}} ({{roomType}})\nCheck-in: {{checkInDate}}\nCheck-out: {{checkOutDate}}\n\nIf you need anything, reply to this email or contact front desk.\n\nWarm regards,\n{{hotelName}} Front Desk`,
-    },
-    {
-      key: 'checkout_thankyou',
-      label: 'Check-out Thank You',
-      subject: 'Thank you for staying with us, {{guestName}}',
-      body: `Hi {{guestName}},\n\nThank you for choosing {{hotelName}}. We hope you had a comfortable stay.\n\nBooking: {{bookingId}}\nRoom: {{roomNumber}}\nStay: {{checkInDate}} to {{checkOutDate}}\n\nWe would love to welcome you again soon.\n\nBest regards,\n{{hotelName}} Team`,
-    },
-    {
-      key: 'payment_reminder',
-      label: 'Payment Reminder',
-      subject: 'Payment reminder for booking {{bookingId}}',
-      body: `Hi {{guestName}},\n\nThis is a gentle reminder for pending payment on your booking.\n\nBooking: {{bookingId}}\nRoom: {{roomNumber}}\nTotal Amount: {{totalAmount}}\nStatus: {{paymentStatus}}\n\nPlease contact front desk for assistance.\n\nThank you,\n{{hotelName}} Billing Desk`,
-    },
-    {
-      key: 'special_offers',
-      label: 'Special Offers',
-      subject: 'Exclusive offers for our valued guest {{guestName}}',
-      body: `Hi {{guestName}},\n\nAs our valued guest, we have exclusive offers waiting for you on your next stay!\n\nContact us to learn about:\n- Room upgrades\n- Spa packages\n- Dining discounts\n\nWe look forward to welcoming you back.\n\n{{hotelName}} Team`,
-    },
-  ];
-
-  useEffect(() => {
-    if (isOpen) {
-      fetchTemplates();
-      fetchBookings();
-    }
-  }, [isOpen, hotelId]);
-
-  const fetchTemplates = async () => {
+  const fetchTemplates = useCallback(async () => {
     try {
       const response = await axiosClient.get('/api/v1/reception/communications/templates');
-      setTemplates(response.data?.data || defaultTemplates);
+      setTemplates(response.data?.data || DEFAULT_TEMPLATES);
     } catch {
-      setTemplates(defaultTemplates);
+      setTemplates(DEFAULT_TEMPLATES);
     }
-  };
+  }, []);
 
-  const fetchBookings = async () => {
+  const fetchBookings = useCallback(async () => {
     if (!hotelId) return;
     try {
       setLoading(true);
@@ -73,7 +66,15 @@ const GuestCommunicationModal = ({ isOpen, onClose, bookingId = null, hotelId = 
     } finally {
       setLoading(false);
     }
-  };
+  }, [hotelId]);
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchTemplates();
+      fetchBookings();
+    }
+  }, [isOpen, fetchTemplates, fetchBookings]);
+
 
   const handleSelectTemplate = (template) => {
     setSelectedTemplate(template);

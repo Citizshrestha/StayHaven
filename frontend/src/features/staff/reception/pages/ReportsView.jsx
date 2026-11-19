@@ -35,6 +35,8 @@ const ReportsView = () => {
   const [dateRange, setDateRange] = useState('today');
   const [showDateDropdown, setShowDateDropdown] = useState(false);
   const [selectedReport, setSelectedReport] = useState('overview');
+  const [loadError, setLoadError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
   const [reportData, setReportData] = useState({
     occupancy: { current: 0, previous: 0, trend: 'up', rooms: { occupied: 0, available: 0, maintenance: 0, reserved: 0 } },
     checkIns: { today: 0, completed: 0, pending: 0, noShow: 0 },
@@ -48,6 +50,7 @@ const ReportsView = () => {
   useEffect(() => {
     const loadData = async () => {
       setIsLoading(true);
+      setLoadError('');
       try {
         const res = await receptionApi.getReportsOverview({ period: dateRange });
         if (res?.success && res.data) {
@@ -70,14 +73,15 @@ const ReportsView = () => {
             }))
           }));
         }
+        else setLoadError('Could not load the report.');
       } catch {
-        /* silently ignore */
+        setLoadError('Could not load the report. Check your connection and try again.');
       } finally {
         setIsLoading(false);
       }
     };
     loadData();
-  }, [dateRange]);
+  }, [dateRange, reloadKey]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -131,11 +135,15 @@ const ReportsView = () => {
     return colors[type] || 'gray';
   };
 
+  // A real zero is shown as 0; only missing numbers get a dash.
   const showValue = (value, suffix = '') => {
+    if (value === null || value === undefined || value === '') return '—';
     const num = Number(value);
-    if (!Number.isFinite(num) || num === 0) return '—';
+    if (!Number.isFinite(num)) return '—';
     return `${num}${suffix}`;
   };
+  const hasPrevious = reportData.occupancy.previous !== null && reportData.occupancy.previous !== undefined;
+  const occupancyChange = hasPrevious ? Math.abs(reportData.occupancy.current - reportData.occupancy.previous) : null;
 
   const reportTabs = [
     { id: 'overview', label: 'Overview', icon: <BarChart3 size={18} /> },
@@ -169,9 +177,9 @@ const ReportsView = () => {
       ['Available Rooms', reportData.occupancy.rooms.available ?? 0],
       ['Reserved Rooms', reportData.occupancy.rooms.reserved ?? 0],
       ['Maintenance Rooms', reportData.occupancy.rooms.maintenance ?? 0],
-      ['Check-ins Today', reportData.checkIns.today ?? 0],
+      ['Check-ins Expected', reportData.checkIns.today ?? 0],
       ['Check-ins Completed', reportData.checkIns.completed ?? 0],
-      ['Check-outs Today', reportData.checkOuts.today ?? 0],
+      ['Check-outs Expected', reportData.checkOuts.today ?? 0],
       ['Check-outs Completed', reportData.checkOuts.completed ?? 0],
       ['Current Guests', reportData.guestActivity.currentGuests ?? 0],
       ['VIP Guests', reportData.guestActivity.vipGuests ?? 0],
@@ -189,7 +197,7 @@ const ReportsView = () => {
       {/* Header */}
       <div className="rv-header flex items-center justify-between mb-6 flex-wrap gap-4">
         <div className="rv-header-left">
-          <h1 className="text-2xl font-bold mb-1">Daily Operations Report</h1>
+          <h1 className="text-2xl font-bold mb-1">Operations Report · {getDateLabel()}</h1>
           <p className="rv-date text-sm text-slate-500">{formatDate()}</p>
         </div>
         <div className="rv-header-right flex items-center gap-3">
@@ -248,6 +256,13 @@ const ReportsView = () => {
         ))}
       </div>
 
+      {!isLoading && loadError && (
+        <div role="alert" className="flex items-center justify-between gap-3 mb-6 p-4 rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm dark:bg-red-950/30 dark:border-red-900 dark:text-red-300">
+          <span>{loadError}</span>
+          <button type="button" className="font-semibold underline" onClick={() => setReloadKey((k) => k + 1)}>Retry</button>
+        </div>
+      )}
+
       {/* Loading State */}
       {isLoading && (
         <div className="rv-loading flex flex-col items-center justify-center py-20 gap-4">
@@ -268,10 +283,12 @@ const ReportsView = () => {
               </div>
               <div className="rv-metric-value flex items-center gap-2 mb-3">
                 <span className="value text-3xl font-bold">{showValue(reportData.occupancy.current, '%')}</span>
-                <span className={`trend flex items-center text-sm font-medium ${reportData.occupancy.trend}`}>
-                  {getTrendIcon(reportData.occupancy.trend)}
-                  {showValue(Math.abs(reportData.occupancy.current - reportData.occupancy.previous), '%')}
-                </span>
+                {hasPrevious && (
+                  <span className={`trend flex items-center text-sm font-medium ${reportData.occupancy.trend}`} title="Change from yesterday">
+                    {getTrendIcon(reportData.occupancy.trend)}
+                    {showValue(occupancyChange, '%')}
+                  </span>
+                )}
               </div>
               <div className="rv-metric-bar h-2 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
                 <div className="rv-bar-fill h-full rounded-full bg-indigo-600 transition-all duration-500" style={{ width: `${reportData.occupancy.current}%` }}></div>
@@ -281,7 +298,7 @@ const ReportsView = () => {
             <div className="rv-metric-card check-ins p-5 rounded-xl">
               <div className="rv-metric-header flex items-center gap-2 mb-3">
                 <LogIn size={20} className="text-green-600" />
-                <span className="text-sm font-medium">Today's Check-ins</span>
+                <span className="text-sm font-medium">Check-ins · {getDateLabel()}</span>
               </div>
               <div className="rv-metric-value flex items-center gap-2 mb-3">
                 <span className="value text-3xl font-bold">{showValue(reportData.checkIns.completed)}/{showValue(reportData.checkIns.today)}</span>
@@ -301,7 +318,7 @@ const ReportsView = () => {
             <div className="rv-metric-card check-outs p-5 rounded-xl">
               <div className="rv-metric-header flex items-center gap-2 mb-3">
                 <LogOut size={20} className="text-blue-600" />
-                <span className="text-sm font-medium">Today's Check-outs</span>
+                <span className="text-sm font-medium">Check-outs · {getDateLabel()}</span>
               </div>
               <div className="rv-metric-value flex items-center gap-2 mb-3">
                 <span className="value text-3xl font-bold">{showValue(reportData.checkOuts.completed)}/{showValue(reportData.checkOuts.today)}</span>
@@ -413,9 +430,9 @@ const ReportsView = () => {
               <div className="rv-room-types flex flex-col gap-4">
                 {reportData.roomStatus.map((room, idx) => (
                   <div key={idx} className="rv-room-type-item flex items-center gap-3">
-                    <div className="rv-room-type-info flex justify-between w-24">
-                      <span className="name text-sm font-medium">{room.type}</span>
-                      <span className="count text-xs text-slate-500">{room.occupied}/{room.total}</span>
+                    <div className="rv-room-type-info flex flex-col w-28 shrink-0 min-w-0">
+                      <span className="name text-sm font-medium truncate" title={room.type}>{room.type}</span>
+                      <span className="count text-xs text-slate-500">{room.occupied}/{room.total} occupied</span>
                     </div>
                     <div className="rv-room-type-bar flex-1 h-2.5 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
                       <div
@@ -501,10 +518,12 @@ const ReportsView = () => {
             <div className="rv-big-stat text-center mb-8 p-6 rounded-xl">
               <span className="label text-sm text-slate-500 block mb-2">Current Occupancy</span>
               <span className="value text-5xl font-bold block mb-2">{showValue(reportData.occupancy.current, '%')}</span>
-              <span className={`change flex items-center justify-center gap-1 text-sm font-medium ${reportData.occupancy.trend}`}>
-                {getTrendIcon(reportData.occupancy.trend)}
-                {showValue(Math.abs(reportData.occupancy.current - reportData.occupancy.previous), '%')} vs yesterday
-              </span>
+              {hasPrevious && (
+                <span className={`change flex items-center justify-center gap-1 text-sm font-medium ${reportData.occupancy.trend}`}>
+                  {getTrendIcon(reportData.occupancy.trend)}
+                  {showValue(occupancyChange, '%')} vs yesterday
+                </span>
+              )}
             </div>
             <div className="rv-stat-grid grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="rv-stat-box p-4 rounded-xl text-center">
@@ -516,7 +535,7 @@ const ReportsView = () => {
                 <span className="value text-2xl font-bold">{showValue(reportData.occupancy.rooms.available)}</span>
               </div>
               <div className="rv-stat-box p-4 rounded-xl text-center">
-                <span className="label text-xs text-slate-500 block mb-1">Reserved Today</span>
+                <span className="label text-xs text-slate-500 block mb-1">Reserved</span>
                 <span className="value text-2xl font-bold">{showValue(reportData.occupancy.rooms.reserved)}</span>
               </div>
               <div className="rv-stat-box p-4 rounded-xl text-center">

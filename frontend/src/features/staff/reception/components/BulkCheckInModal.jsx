@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axiosClient from '../../../../core/api/client';
 import {
   X,
@@ -26,13 +26,7 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
   const [success, setSuccess] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  useEffect(() => {
-    if (isOpen && hotelId) {
-      fetchBookings();
-    }
-  }, [isOpen, hotelId]);
-
-  const fetchBookings = async () => {
+  const fetchBookings = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -56,7 +50,14 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [hotelId]);
+
+  useEffect(() => {
+    if (isOpen && hotelId) {
+      fetchBookings();
+    }
+  }, [isOpen, hotelId, fetchBookings]);
+
 
   const toggleBooking = (bookingId) => {
     setSelectedBookings((prev) =>

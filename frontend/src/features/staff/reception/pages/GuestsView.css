@@ -1210,12 +1210,73 @@
     min-width: 100%;
   }
 
+  /* Phones: each guest becomes a card instead of a wide table. */
   .gv-table-container {
-    overflow-x: auto;
+    border: none !important;
+    overflow: visible;
   }
 
-  .gv-table {
-    min-width: 800px;
+  .gv-table,
+  .gv-table tbody,
+  .gv-table tr,
+  .gv-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .gv-table thead {
+    display: none;
+  }
+
+  .gv-table tr.gv-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 12px;
+    padding: 14px;
+    margin-bottom: 12px;
+    border: 1px solid var(--border-primary, #e2e8f0);
+    border-radius: 14px;
+  }
+
+  .gv-table td {
+    padding: 0 !important;
+    min-width: 0;
+  }
+
+  .gv-table td[data-label]:not(.gv-cell-guest):not(.gv-cell-actions)::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #94a3b8;
+    margin-bottom: 4px;
+  }
+
+  .gv-table .gv-cell-guest,
+  .gv-table .gv-cell-contact,
+  .gv-table .gv-cell-actions {
+    grid-column: 1 / -1;
+  }
+
+  .gv-table .gv-email,
+  .gv-table .gv-guest-name {
+    overflow-wrap: anywhere;
+  }
+
+  .gv-table .gv-cell-actions {
+    padding-top: 10px !important;
+    border-top: 1px solid var(--border-primary, #e2e8f0);
+  }
+
+  .gv-table .gv-actions {
+    justify-content: flex-end;
+  }
+
+  .gv-table .gv-action-btn {
+    width: 40px;
+    height: 40px;
   }
 
   .gv-pagination {

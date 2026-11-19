@@ -10,12 +10,10 @@ import {
     Clock,
     CheckCircle,
     XCircle,
-    Star,
     Calendar,
     Badge,
     Briefcase,
     MapPin,
-    Award,
     Loader2,
     Eye,
     MoreVertical,
@@ -63,10 +61,9 @@ const StaffView = ({ onMessageStaff }) => {
                     const name = s.name || s.fullName || `${s.firstName || ''} ${s.lastName || ''}`.trim() || 'Unknown';
                     const role = s.role?.name || s.role || s.roleName || s.position || 'Staff';
                     const dept = s.department || getDeptFromRole(role);
-                    const yearsExp = s.yearsExperience ?? null;
                     return {
                         _id: s._id,
-                        id: s.id || s.staffId || `STF-${1000 + i}`,
+                        id: s.id || `STF-${String(s._id || i).slice(-6).toUpperCase()}`,
                         name,
                         initials: name.split(' ').map(n => n[0]).join(''),
                         role,
@@ -75,11 +72,9 @@ const StaffView = ({ onMessageStaff }) => {
                         phone: s.phone || '',
                         shift: s.shift || null,
                         status: s.status || 'on-duty',
-                        rating: s.rating ?? null,
-                        yearsExp,
                         joinDate: s.joinDate ? new Date(s.joinDate) : null,
-                        tasksCompleted: s.tasksCompleted ?? null,
-                        shiftsThisMonth: s.shiftsThisMonth ?? null,
+                        tasksCompleted: s.tasksCompleted ?? 0,
+                        shiftsThisMonth: s.shiftsThisMonth ?? 0,
                     };
                 });
                 setStaff(mapped);
@@ -134,9 +129,9 @@ const StaffView = ({ onMessageStaff }) => {
 
     const getStatusConfig = (status) => {
         const configs = {
-            'on-duty': { class: 'sv-status-on-duty', label: 'On Duty', color: '#10b981' },
-            'off-duty': { class: 'sv-status-off-duty', label: 'Off Duty', color: '#94a3b8' },
-            'on-leave': { class: 'sv-status-on-leave', label: 'On Leave', color: '#f59e0b' },
+            'on-duty': { class: 'sv-status-on-duty', label: 'Online', color: '#10b981' },
+            'off-duty': { class: 'sv-status-off-duty', label: 'Offline', color: '#94a3b8' },
+            'on-leave': { class: 'sv-status-on-leave', label: 'Inactive', color: '#f59e0b' },
         };
         return configs[status] || { class: '', label: status, color: '#94a3b8' };
     };
@@ -214,7 +209,7 @@ const StaffView = ({ onMessageStaff }) => {
                     </div>
                     <div className="sv-stat-info">
                         <span className="sv-stat-number">{stats.onDuty}</span>
-                        <span className="sv-stat-label">On Duty</span>
+                        <span className="sv-stat-label">Online now</span>
                     </div>
                 </div>
                 <div className="sv-stat-card">
@@ -223,7 +218,7 @@ const StaffView = ({ onMessageStaff }) => {
                     </div>
                     <div className="sv-stat-info">
                         <span className="sv-stat-number">{stats.offDuty}</span>
-                        <span className="sv-stat-label">Off Duty</span>
+                        <span className="sv-stat-label">Offline</span>
                     </div>
                 </div>
                 <div className="sv-stat-card">
@@ -338,27 +333,20 @@ const StaffView = ({ onMessageStaff }) => {
                                     </div>
                                     <div className="sv-info-row">
                                         <Clock size={14} />
-                                        <span>{member.shift ? `${member.shift} Shift` : 'Shift not scheduled'}</span>
+                                        <span>{member.shift ? `Last shift: ${member.shift}` : 'No shift handed over this month'}</span>
                                         <span className="sv-shift-dot" style={{ background: getShiftBadge(member.shift) }}></span>
                                     </div>
-                                    <div className="sv-info-row">
-                                        <Award size={14} />
-                                        <span>{member.yearsExp === null ? 'Experience not tracked' : `${member.yearsExp} year${member.yearsExp !== 1 ? 's' : ''} experience`}</span>
-                                    </div>
-                                    <div className="sv-info-row">
-                                        <Star size={14} className="sv-star-icon" />
-                                        <span>{member.rating === null ? 'Rating not tracked' : `${member.rating} rating`}</span>
-                                    </div>
+
                                 </div>
 
                                 <div className="sv-card-stats">
                                     <div className="sv-mini-stat">
-                                        <span className="sv-mini-stat-value">{member.tasksCompleted ?? '—'}</span>
-                                        <span className="sv-mini-stat-label">Tasks Done</span>
+                                        <span className="sv-mini-stat-value">{member.tasksCompleted}</span>
+                                        <span className="sv-mini-stat-label">Tasks this month</span>
                                     </div>
                                     <div className="sv-mini-stat">
-                                        <span className="sv-mini-stat-value">{member.shiftsThisMonth ?? '—'}</span>
-                                        <span className="sv-mini-stat-label">Shifts/Mo</span>
+                                        <span className="sv-mini-stat-value">{member.shiftsThisMonth}</span>
+                                        <span className="sv-mini-stat-label">Shifts this month</span>
                                     </div>
                                 </div>
 

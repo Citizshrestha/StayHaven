@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useTheme } from '../../../../core/hooks/useTheme';
 import {
   Search,
@@ -59,6 +59,36 @@ const GuestAvatar = ({ guest, className = '', modal = false }) => {
   );
 };
 
+// Shape a guest from the API for this screen.
+const mapGuest = (g) => ({
+  id: g.guestId || g._id,
+  _id: g._id,
+  firstName: g.fullName?.split(' ')[0] || '',
+  lastName: g.fullName?.split(' ').slice(1).join(' ') || '',
+  fullName: g.fullName || '',
+  initials: g.initials || (g.fullName || 'U').split(' ').map(n => n[0]).join(''),
+  email: g.email || '',
+  phone: g.phone || '',
+  country: g.country || '',
+  membershipTier: g.membershipTier || 'Bronze',
+  loyaltyPoints: g.loyaltyPoints || 0,
+  totalStays: g.totalStays || 0,
+  totalSpent: g.totalSpent || 0,
+  avatarUrl: g.avatarUrl || null,
+  lastVisit: g.lastVisit || g.updatedAt || null,
+  isCurrentGuest: g.status === 'In-House',
+  isActive: g.isActive !== false,
+  blacklisted: g.blacklisted || false,
+  blacklistReason: g.blacklistReason || '',
+  currentRoom: g.currentRoom || null,
+  checkInDate: g.currentBooking?.checkIn || g.checkInDate || null,
+  checkOutDate: g.currentBooking?.checkOut || g.checkOutDate || null,
+  preferences: g.preferences || {
+    roomType: 'Standard', bedType: 'Queen', smoking: false, floor: 'Low', specialRequests: null
+  },
+  vipStatus: g.vipStatus || false,
+});
+
 const GuestsView = ({ onMessageGuest }) => {
   const { isDark } = useTheme();
   const [guests, setGuests] = useState([]);
@@ -77,36 +107,9 @@ const GuestsView = ({ onMessageGuest }) => {
   const [stats, setStats] = useState({ total: 0, current: 0, vip: 0, newThisMonth: 0 });
   const [loadError, setLoadError] = useState('');
 
-  const mapGuest = (g) => ({
-    id: g.guestId || g._id,
-    _id: g._id,
-    firstName: g.fullName?.split(' ')[0] || '',
-    lastName: g.fullName?.split(' ').slice(1).join(' ') || '',
-    fullName: g.fullName || '',
-    initials: g.initials || (g.fullName || 'U').split(' ').map(n => n[0]).join(''),
-    email: g.email || '',
-    phone: g.phone || '',
-    country: g.country || '',
-    membershipTier: g.membershipTier || 'Bronze',
-    loyaltyPoints: g.loyaltyPoints || 0,
-    totalStays: g.totalStays || 0,
-    totalSpent: g.totalSpent || 0,
-    avatarUrl: g.avatarUrl || null,
-    lastVisit: g.lastVisit || g.updatedAt || new Date().toISOString(),
-    isCurrentGuest: g.status === 'In-House',
-    isActive: g.isActive !== false,
-    blacklisted: g.blacklisted || false,
-    blacklistReason: g.blacklistReason || '',
-    currentRoom: g.currentRoom || null,
-    checkInDate: g.currentBooking?.checkIn || g.checkInDate || null,
-    checkOutDate: g.currentBooking?.checkOut || g.checkOutDate || null,
-    preferences: g.preferences || {
-      roomType: 'Standard', bedType: 'Queen', smoking: false, floor: 'Low', specialRequests: null
-    },
-    vipStatus: g.vipStatus || false,
-  });
 
-  const applyGuestsResponse = (res) => {
+
+  const applyGuestsResponse = useCallback((res) => {
     const mapped = res.data.map(mapGuest);
     setGuests(mapped.sort((a, b) => {
       if (a.isCurrentGuest && !b.isCurrentGuest) return -1;
@@ -122,9 +125,9 @@ const GuestsView = ({ onMessageGuest }) => {
         newThisMonth: res.stats.newThisMonth ?? 0,
       });
     }
-  };
+  }, []);
 
-  const loadGuests = async () => {
+  const loadGuests = useCallback(async () => {
     setIsLoading(true);
     setLoadError('');
     try {
@@ -139,11 +142,11 @@ const GuestsView = ({ onMessageGuest }) => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [applyGuestsResponse]);
 
   useEffect(() => {
     loadGuests();
-  }, []);
+  }, [loadGuests]);
 
   const reloadGuests = async () => {
     try {
@@ -262,7 +265,10 @@ const GuestsView = ({ onMessageGuest }) => {
   };
 
   const formatDate = (date) => {
-    return new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    if (!date) return '—';
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
   const formatCurrency = (amount) => {
@@ -460,8 +466,8 @@ const GuestsView = ({ onMessageGuest }) => {
                 const tierColor = getTierColor(guest.membershipTier);
 
                 return (
-                  <tr key={guest.id} className="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors duration-200">
-                    <td className="p-4">
+                  <tr key={guest.id} className="gv-row border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors duration-200">
+                    <td className="p-4 gv-cell-guest" data-label="Guest">
                       <div className="gv-guest-cell flex items-center gap-3">
                         <GuestAvatar
                           guest={guest}
@@ -473,13 +479,13 @@ const GuestsView = ({ onMessageGuest }) => {
                         </div>
                       </div>
                     </td>
-                    <td className="p-4">
+                    <td className="p-4 gv-cell-contact" data-label="Contact">
                       <div className="gv-contact-cell flex flex-col">
                         <span className="gv-email text-sm">{guest.email}</span>
                         <span className="gv-phone text-xs text-slate-500">{guest.phone}</span>
                       </div>
                     </td>
-                    <td className="p-4">
+                    <td className="p-4 gv-cell-membership" data-label="Membership">
                       <div className="gv-membership-cell flex flex-col gap-1">
                         <span
                           className="gv-tier-badge px-2.5 py-1 rounded-lg text-xs font-medium w-fit"
@@ -493,13 +499,13 @@ const GuestsView = ({ onMessageGuest }) => {
                         <span className="gv-points text-xs text-slate-500">{guest.loyaltyPoints.toLocaleString()} pts</span>
                       </div>
                     </td>
-                    <td className="p-4">
+                    <td className="p-4 gv-cell-stays" data-label="Stays">
                       <div className="gv-stays-cell flex flex-col">
                         <span className="gv-total-stays text-sm font-medium">{guest.totalStays} stays</span>
                         <span className="gv-total-spent text-xs text-slate-500">{formatCurrency(guest.totalSpent)}</span>
                       </div>
                     </td>
-                    <td className="p-4">
+                    <td className="p-4 gv-cell-status" data-label="Status">
                       {guest.isCurrentGuest ? (
                         <div className="gv-status-current flex flex-col gap-1">
                           <span className="gv-status-badge current px-2.5 py-1 rounded-lg text-xs font-medium w-fit bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-400">In-House</span>
@@ -512,7 +518,7 @@ const GuestsView = ({ onMessageGuest }) => {
                         </div>
                       )}
                     </td>
-                    <td className="p-4">
+                    <td className="p-4 gv-cell-actions" data-label="Actions">
                       <div className="gv-actions flex items-center gap-2">
                         <button
                           className="gv-action-btn view w-9 h-9 rounded-lg flex items-center justify-center transition-all duration-200"

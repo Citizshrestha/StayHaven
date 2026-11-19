@@ -428,6 +428,9 @@ export const initSocket = (httpServer) => {
  * Get the Socket.io instance
  * @returns {Server|null} - Socket.io server instance
  */
+/** Whether a staff member has the dashboard open right now. */
+export const isStaffOnline = (userId) => onlineUsers.has(String(userId));
+
 export const getIO = () => {
   if (!io) {
     logger.warn("Socket.io not initialized yet!");
