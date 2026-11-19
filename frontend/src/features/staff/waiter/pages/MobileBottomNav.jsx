@@ -49,6 +49,7 @@ const MobileBottomNav = ({
           return (
             <button
               key={tab.id}
+              data-view={tab.id}
               type="button"
               role="tab"
               aria-selected={isActive}

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { X, Clock, MapPin, User, Trash2, MoreVertical, Edit, Copy, AlertTriangle, Printer, Send, UtensilsCrossed } from "lucide-react";
+import { X, Clock, MapPin, User, Trash2, MoreVertical, Edit, Copy, AlertTriangle, Printer, Receipt, UtensilsCrossed } from "lucide-react";
 import SmartImage from "../../../../../shared/components/SmartImage";
 import ItemCarousel from "../../../../../shared/components/ItemCarousel";
 import BillPreviewModal from "../../../../../shared/components/BillPreviewModal";
@@ -15,7 +15,7 @@ import { useSocket } from "../../../../../core/context/SocketContext";
 import { useTheme } from "../../../../../core/hooks/useTheme";
 
 
-const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
+const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
   const { isDark } = useTheme();
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
@@ -389,7 +389,7 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
   const imageContainerStyle = {
     width: isMobile ? "100%" : isTablet ? "180px" : "240px",
     flexShrink: 0,
-    order: isMobile ? -1 : 0, // Image on top for mobile
+    order: isMobile ? 1 : 0, // On phones the order details come first, photos after
   };
 
   const imageStyle = {
@@ -699,9 +699,10 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
                   })()}
                 </div>
               </div>
-              {/* Print Bill & Send Bill Buttons */}
+              {/* Receipt for this order (print or send), and the table / room bill it is on */}
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                 <button
+                  type="button"
                   onClick={() => setShowBillPreview(true)}
                   style={{
                     flex: 1,
@@ -719,15 +720,16 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
                     alignItems: "center",
                     justifyContent: "center",
                     gap: "6px",
-                    transition: "all 0.2s",
                   }}
                 >
                   <Printer size={16} />
-                  Print Bill
+                  Receipt
                 </button>
-                <button
-                  onClick={() => setShowBillPreview(true)}
-                  style={{
+                {order.session && onOpenBill && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenBill(order.session)}
+                    style={{
                     flex: 1,
                     minWidth: isMobile ? "100%" : "120px",
                     padding: "10px 16px",
@@ -743,12 +745,12 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
                     alignItems: "center",
                     justifyContent: "center",
                     gap: "6px",
-                    transition: "all 0.2s",
                   }}
-                >
-                  <Send size={16} />
-                  Send Bill
-                </button>
+                  >
+                    <Receipt size={16} />
+                    Table bill
+                  </button>
+                )}
               </div>
             </div>
           ) : order.status === "ready" ? (
@@ -816,7 +818,7 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate }) => {
           <ItemCarousel
             items={order.items}
             width={isMobile ? "100%" : isTablet ? 180 : 240}
-            height={isMobile ? 140 : 180}
+            height={isMobile ? 120 : 180}
           />
         ) : (
           <SmartImage src={order.image} alt="" icon={UtensilsCrossed} style={imageStyle} />

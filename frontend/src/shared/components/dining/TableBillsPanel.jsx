@@ -623,7 +623,7 @@ const SessionDetail = ({ detail, role, hotelId, onChange, onClosed }) => {
         <div className="tb-section">
           {t.openKitchenOrders > 0 && (
             <div className="tb-alert warn" style={{ marginBottom: 10 }}>
-              <ChefHat size={14} aria-hidden="true" /> {t.openKitchenOrders} order{t.openKitchenOrders === 1 ? " is" : "s are"} still with the kitchen — the tab closes once {t.openKitchenOrders === 1 ? "it is" : "they are"} ready.
+              <ChefHat size={14} aria-hidden="true" /> {t.openKitchenOrders} order{t.openKitchenOrders === 1 ? " is" : "s are"} still with the kitchen.{t.balance > 0 ? "" : ` The bill is paid, so the tab closes by itself once ${t.openKitchenOrders === 1 ? "it is" : "they are"} ready.`}
             </div>
           )}
           <div className="tb-actions">
@@ -769,7 +769,7 @@ ReportView.propTypes = { hotelId: PropTypes.string.isRequired };
 // ─────────────────────────────────────────────────────────────────────────
 // Panel
 // ─────────────────────────────────────────────────────────────────────────
-const TableBillsPanel = ({ title = "Bills" }) => {
+const TableBillsPanel = ({ title = "Bills", initialSessionId = null }) => {
   const role = getStaffRole();
   const { subscribe } = useSocket();
   const [hotelId, setHotelId] = useState(null);
@@ -779,7 +779,10 @@ const TableBillsPanel = ({ title = "Bills" }) => {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(initialSessionId);
+  // An order's bill that was asked for but isn't open any more (already
+  // settled) is looked for once among today's closed bills.
+  const lookedInClosed = useRef(false);
   const [detail, setDetail] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -794,6 +797,11 @@ const TableBillsPanel = ({ title = "Bills" }) => {
     try {
       const res = await getDiningSessions({ hotelId, status: view === "open" ? "open" : "all" });
       const list = view === "open" ? res.data : res.data.filter((s) => s.status !== "open");
+      if (initialSessionId && view === "open" && !lookedInClosed.current && !list.some((s) => s._id === initialSessionId)) {
+        lookedInClosed.current = true;
+        setView("closed");
+        return;
+      }
       setSessions(list);
       setSelectedId((prev) => (prev && list.some((s) => s._id === prev) ? prev : list[0]?._id || null));
       setError("");
@@ -802,7 +810,7 @@ const TableBillsPanel = ({ title = "Bills" }) => {
     } finally {
       setLoading(false);
     }
-  }, [hotelId, view]);
+  }, [hotelId, view, initialSessionId]);
 
   const loadDetail = useCallback(async (id) => {
     if (!id) { setDetail(null); return; }
@@ -928,7 +936,7 @@ const TableBillsPanel = ({ title = "Bills" }) => {
                               <span>{t.orderCount || 0} order{t.orderCount === 1 ? "" : "s"} · {timeAgo(s.openedAt, now)}</span>
                               {s.billRequestedAt && <span className="tb-badge warn"><BellRing size={11} aria-hidden="true" /> Bill requested</span>}
                               {t.openKitchenOrders > 0 && <span className="tb-badge muted"><ChefHat size={11} aria-hidden="true" /> {t.openKitchenOrders} cooking</span>}
-                              {t.paid > 0 && <span className="tb-badge ok">Part paid</span>}
+                              {t.paid > 0 && <span className="tb-badge ok">{t.balance > 0 ? "Part paid" : "Paid"}</span>}
                             </>
                           ) : s.status === "closed" ? (
                             <span>Receipt #{s.receiptNumber} · {dateTime(s.closedAt)}</span>

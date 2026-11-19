@@ -183,6 +183,7 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
       <nav style={navSectionStyle}>
         {/* Dashboard Button */}
         <button
+          data-view="dashboard"
           style={getMenuItemStyle(activeView === "dashboard")}
           onClick={() => handleMenuClick("dashboard")}
         >
@@ -193,6 +194,7 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
         {/* Assigned Tables Button - Only for waiters, not chiefs */}
         {!isChief && (
           <button
+            data-view="assignedTables"
             style={getMenuItemStyle(activeView === "assignedTables")}
             onClick={() => handleMenuClick("assignedTables")}
           >
@@ -204,6 +206,7 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
         {/* Table bills / payments - waiters only */}
         {!isChief && (
           <button
+            data-view="bills"
             style={getMenuItemStyle(activeView === "bills")}
             onClick={() => handleMenuClick("bills")}
           >
@@ -214,6 +217,7 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
 
         {/* Notifications Button */}
         <button
+          data-view="notifications"
           style={getMenuItemStyle(activeView === "notifications")}
           onClick={() => handleMenuClick("notifications")}
         >
@@ -227,6 +231,7 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
         {/* Waiter Calls Button - Only for waiters, not chiefs */}
         {!isChief && (
           <button
+            data-view="waiterCalls"
             style={getMenuItemStyle(activeView === "waiterCalls")}
             onClick={() => handleMenuClick("waiterCalls")}
           >
@@ -240,6 +245,7 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
 
         {/* Messages Button */}
         <button
+          data-view="messages"
           style={getMenuItemStyle(false)}
           onClick={() => onMessagingToggle && onMessagingToggle()}
         >
@@ -256,6 +262,7 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
       {/* Bottom Actions */}
       <div style={bottomSectionStyle}>
         <button
+          data-view="settings"
           style={getMenuItemStyle(activeView === "settings")}
           onClick={() => setShowSettings(true)}
         >
@@ -264,6 +271,7 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
         </button>
 
         <button
+          data-view="logout"
           style={getMenuItemStyle(activeView === "logout")}
           onClick={handleLogout}
         >

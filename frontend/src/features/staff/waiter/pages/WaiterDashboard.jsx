@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import MobileHeader from "./MobileHeader";
 import DashboardContent from "./DashboardContent";
@@ -21,9 +22,26 @@ import "./WaiterShell.css";
 import useSocketTokenKeepAlive from "./useSocketTokenKeepAlive";
 import useSettingsAutoRefresh from "../../../../core/hooks/useSettingsAutoRefresh";
 
+// Sections with their own address (#bills, #waiterCalls…) so refresh and
+// Back keep the waiter where they were.
+const VIEWS = ["dashboard", "assignedTables", "bills", "notifications", "waiterCalls"];
+const viewFromHash = (hash) => {
+  const id = decodeURIComponent(String(hash || "").replace(/^#/, ""));
+  return VIEWS.includes(id) ? id : "dashboard";
+};
+
 const WaiterDashboard = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [activeFilter, setActiveFilter] = useState("all");
-  const [activeView, setActiveView] = useState("dashboard");
+  const activeView = viewFromHash(location.hash);
+  const setActiveView = useCallback((view) => {
+    const next = VIEWS.includes(view) ? view : "dashboard";
+    if (next === viewFromHash(window.location.hash)) return;
+    navigate({ hash: next === "dashboard" ? "" : next });
+  }, [navigate]);
+  // Bill to open when the waiter jumps from an order to its table bill.
+  const [billToOpen, setBillToOpen] = useState(null);
   const { orders, markServed, removeOrder, fetchOrders, loading, error, updateOrder } =
     useOrderContext();
 
@@ -121,7 +139,13 @@ const WaiterDashboard = () => {
   }, [subscribe, fetchOrders]);
 
   const handleViewChange = (view) => {
+    if (view === "bills") setBillToOpen(null);
     setActiveView(view);
+  };
+
+  const handleOpenBill = (sessionId) => {
+    setBillToOpen(sessionId || null);
+    setActiveView("bills");
   };
 
   const handleFilterByArea = (areaName) => {
@@ -183,7 +207,7 @@ const WaiterDashboard = () => {
           />
         );
       case "bills":
-        return <TableBillsPanel title="Table bills" />;
+        return <TableBillsPanel key={billToOpen || "bills"} title="Table bills" initialSessionId={billToOpen} />;
       /* Order history view removed */
       default:
         return (
@@ -197,6 +221,7 @@ const WaiterDashboard = () => {
             onRefresh={fetchOrders}
             isRefreshing={loading}
             onUpdateOrder={updateOrder}
+            onOpenBill={handleOpenBill}
             onMenuToggle={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
           />
         );
