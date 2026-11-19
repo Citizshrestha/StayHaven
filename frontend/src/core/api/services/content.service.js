@@ -63,3 +63,26 @@ export const reorderContent = (type, items) => apiClient.patch(`${BASE_PATH}/${t
 /** Returns approved+active hotels for the FeaturedHotels picker (superadmin only). */
 export const getApprovedHotels = () =>
   apiClient.get(`${BASE_PATH}/featured-hotels/approved-hotels`);
+
+/* ── FAQ, Privacy Policy and Terms of Service ── */
+
+/** { faq: number of published questions, privacy: {version, publishedAt}|null, terms: … } */
+export const getPagesSummary = () => apiClient.get(`${BASE_PATH}/pages`);
+export const getPublicFaq = () => apiClient.get(`${BASE_PATH}/faq`);
+/** kind: privacy | terms. data is null until the page is first published. */
+export const getPublicLegal = (kind, version) =>
+  apiClient.get(`${BASE_PATH}/legal/${kind}`, { params: version ? { version } : {} });
+
+export const getAdminFaq = () => apiClient.get(`${BASE_PATH}/faq/admin`);
+export const createFaq = (data) => apiClient.post(`${BASE_PATH}/faq/admin`, data);
+export const updateFaq = (id, data) => apiClient.put(`${BASE_PATH}/faq/admin/${id}`, data);
+export const deleteFaq = (id) => apiClient.delete(`${BASE_PATH}/faq/admin/${id}`);
+export const reorderFaq = (category, ids) => apiClient.patch(`${BASE_PATH}/faq/admin/reorder`, { category, ids });
+export const addStarterFaq = () => apiClient.post(`${BASE_PATH}/faq/admin/starter`);
+
+export const getAdminLegal = (kind) => apiClient.get(`${BASE_PATH}/legal/admin/${kind}`);
+export const getLegalTemplate = (kind) => apiClient.get(`${BASE_PATH}/legal/admin/${kind}/template`);
+export const getAdminLegalVersion = (kind, version) => apiClient.get(`${BASE_PATH}/legal/admin/${kind}/versions/${version}`);
+export const saveLegalDraft = (kind, data) => apiClient.put(`${BASE_PATH}/legal/admin/${kind}/draft`, data);
+export const publishLegal = (kind, data) => apiClient.post(`${BASE_PATH}/legal/admin/${kind}/publish`, data);
+export const discardLegalDraft = (kind, data) => apiClient.post(`${BASE_PATH}/legal/admin/${kind}/discard`, data);

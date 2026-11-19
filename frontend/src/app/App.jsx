@@ -70,6 +70,8 @@ const StaffResetPassword = lazy(() => import("../features/public/auth/staff/Staf
 // ============================================
 const Home = lazy(() => import("../features/public/landing/pages/HomePage"));
 const AboutPage = lazy(() => import("../features/public/landing/pages/AboutPage"));
+const FaqPage = lazy(() => import("../features/public/legal/FaqPage"));
+const LegalPage = lazy(() => import("../features/public/legal/LegalPage"));
 const Destination = lazy(() => import("../features/public/landing/pages/Destination"));
 const OffersPage = lazy(() => import("../features/public/landing/pages/OffersPage"));
 const MembershipPage = lazy(() => import("../features/public/landing/pages/MembershipPage"));
@@ -282,6 +284,12 @@ const App = () => {
                       <Route path="/destinations" element={<Destination />} />
                       <Route path="/feedback" element={<Feedback />} />
                       <Route path="/contactus" element={<ContactUs />} />
+                      <Route path="/faq" element={<FaqPage />} />
+                      <Route path="/help" element={<Navigate to="/faq" replace />} />
+                      <Route path="/privacy" element={<LegalPage key="privacy" kind="privacy" />} />
+                      <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
+                      <Route path="/terms" element={<LegalPage key="terms" kind="terms" />} />
+                      <Route path="/terms-of-service" element={<Navigate to="/terms" replace />} />
 
                       {/* Hotels & Booking */}
                       <Route path="/hotels/:id" element={<HotelDetailPage />} />

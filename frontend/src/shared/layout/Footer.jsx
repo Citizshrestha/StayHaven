@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   MapPin, Phone, Mail, Facebook, Twitter, Instagram, Youtube,
   ArrowRight, Heart, Users, Lock, Shield, Clock
 } from 'lucide-react';
 import { useContent } from '../../core/hooks/useContent';
 import { usePublicStats } from '../../core/hooks/usePublicStats';
+import { usePagesSummary } from '../../core/hooks/usePagesSummary';
 import { getFooterContent, subscribeToNewsletter } from '../../core/api/services/content.service';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -17,6 +18,8 @@ const Footer = () => {
   // { type: 'success' | 'error', text } shown under the form.
   const [subscribeStatus, setSubscribeStatus] = useState(null);
   const { stats } = usePublicStats();
+  // FAQ, Privacy and Terms are linked only once a superadmin has published them.
+  const { summary: pages } = usePagesSummary();
 
   const handleSubscribe = async (e) => {
     e.preventDefault();
@@ -69,6 +72,7 @@ const Footer = () => {
       ];
 
   const supportLinks = [
+    ...(pages?.faq > 0 ? [{ label: 'Help & FAQ', path: '/faq' }] : []),
     { label: 'Contact Us', path: '/contactus' },
     { label: 'Feedback', path: '/feedback' },
     { label: 'Saved Hotels', path: '/saved-hotels' },
@@ -352,6 +356,17 @@ const Footer = () => {
                     <p className="text-sm font-semibold tracking-wide text-gray-200 sm:text-base md:text-lg">
                       {footer?.copyrightText || `© ${new Date().getFullYear()} StayHaven. All rights reserved.`}
                     </p>
+                    {(pages?.privacy || pages?.terms) && (
+                      <p className="mt-2 flex flex-wrap items-center justify-center gap-x-1 text-sm text-gray-400">
+                        {pages?.privacy && (
+                          <Link to="/privacy" className="inline-flex min-h-[44px] items-center px-2 hover:text-teal-400">Privacy Policy</Link>
+                        )}
+                        {pages?.privacy && pages?.terms && <span aria-hidden>·</span>}
+                        {pages?.terms && (
+                          <Link to="/terms" className="inline-flex min-h-[44px] items-center px-2 hover:text-teal-400">Terms of Service</Link>
+                        )}
+                      </p>
+                    )}
                     <p className="mt-1.5 flex items-center justify-center gap-1.5 text-sm font-medium text-teal-300 sm:text-base">
                       <MapPin className="h-4 w-4 text-teal-400" />
                       <span className="inline-flex items-center gap-1.5">

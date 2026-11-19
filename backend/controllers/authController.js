@@ -17,6 +17,15 @@ import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import mongoose from "mongoose";
 import { authCookieBase } from "../utils/cookies.js";
+import { currentLegalVersions } from "./content/pages.controller.js";
+
+// Signing up means agreeing to the Terms of Service and Privacy Policy. The
+// versions live at that moment are stored on the account.
+const TERMS_REQUIRED = { success: false, message: "Please agree to the Terms of Service and Privacy Policy." };
+const legalAcceptanceNow = async () => {
+  const v = await currentLegalVersions();
+  return { termsVersion: v.terms, privacyVersion: v.privacy, acceptedAt: new Date() };
+};
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 const validId = value => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
@@ -236,6 +245,7 @@ export const registerUser = asyncHandler(async (req, res) => {
       message: "Full name, username, email, and password are required",
     });
   }
+  if (req.body.acceptTerms !== true) return res.status(400).json(TERMS_REQUIRED);
 
   const passwordErrors = validatePasswordStrength(password);
   if (passwordErrors.length > 0) {
@@ -266,7 +276,8 @@ export const registerUser = asyncHandler(async (req, res) => {
       username, 
       email, 
       password,
-      role: guestRole._id
+      role: guestRole._id,
+      legalAcceptance: await legalAcceptanceNow(),
     };
     
     // Add profilePicture if provided
@@ -372,6 +383,7 @@ export const sendSignupOtp = asyncHandler(async (req, res) => {
       message: "Password is required in signup form data.",
     });
   }
+  if (signupFormData.acceptTerms !== true) return res.status(400).json(TERMS_REQUIRED);
 
   const signupPasswordErrors = validatePasswordStrength(signupFormData.password);
   if (signupPasswordErrors.length > 0) {
@@ -411,6 +423,7 @@ export const sendSignupOtp = asyncHandler(async (req, res) => {
       fullname: signupFormData.fullname || signupFormData.fullName,
       username: signupFormData.username,
       password: signupFormData.password, // Will be hashed by pre-save hook
+      ...(await legalAcceptanceNow()),
     },
     expiresAt: new Date(Date.now() + 15 * 60 * 1000), // 15 minutes
   });
@@ -534,6 +547,11 @@ export const verifySignupOtp = asyncHandler(async (req, res) => {
       email,
       password: signupFormData.password, // Already hashed from OTP record
       role: guestRole._id,
+      legalAcceptance: {
+        termsVersion: signupFormData.termsVersion ?? null,
+        privacyVersion: signupFormData.privacyVersion ?? null,
+        acceptedAt: signupFormData.acceptedAt ?? null,
+      },
     });
 
     newUser.$locals.passwordAlreadyHashed = true;
@@ -992,6 +1010,7 @@ export const googleRegister = asyncHandler(async (req, res) => {
       message: "Google credential is required",
     });
   }
+  if (req.body.acceptTerms !== true) return res.status(400).json(TERMS_REQUIRED);
 
   if (!process.env.GOOGLE_CLIENT_ID) {
     return res.status(503).json({
@@ -1037,7 +1056,8 @@ export const googleRegister = asyncHandler(async (req, res) => {
       password: crypto.randomBytes(32).toString('hex'), // Generate random password
       profilePicture: payload.picture,
       isGoogleUser: true,
-      role: guestRole._id
+      role: guestRole._id,
+      legalAcceptance: await legalAcceptanceNow(),
     };
 
     const user = await User.create(userData);

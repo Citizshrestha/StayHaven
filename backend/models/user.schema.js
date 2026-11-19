@@ -169,6 +169,13 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Which Terms of Service and Privacy Policy versions the person agreed to
+    // when signing up (null = that page wasn't published yet).
+    legalAcceptance: {
+      termsVersion: { type: Number, default: null },
+      privacyVersion: { type: Number, default: null },
+      acceptedAt: { type: Date, default: null },
+    },
   },
   { timestamps: true }
 );

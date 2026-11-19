@@ -80,6 +80,9 @@ const { FooterContent } = await import("../models/FooterContent.model.js");
 const { SiteSettings } = await import("../models/SiteSettings.model.js");
 const { FeaturedHotel } = await import("../models/FeaturedHotel.model.js");
 const { NewsletterSubscriber } = await import("../models/newsletterSubscriber.model.js");
+const { LegalDocument, LegalDocumentVersion } = await import("../models/legalDocument.model.js");
+const { FaqItem } = await import("../models/faqItem.model.js");
+const { LEGAL_TEMPLATES, FAQ_STARTER } = await import("../templates/legalTemplates.js");
 const { generateTableQRCode, generateRoomQRCode } = await import("../utils/qrGenerator.js");
 const { bookingQuote } = await import("../utils/paymentMoney.js");
 const { getBookingTaxRate } = await import("../services/bookingTax.js");
@@ -896,6 +899,20 @@ const run = async () => {
     await Feedback.create({ fullName, phoneNo, email, address, feedback, status });
   }
   tally("cms:destinations", D.DESTINATIONS.length);
+
+  // FAQ, Privacy Policy and Terms: the starter text, published as version 1.
+  for (const [kind, t] of Object.entries(LEGAL_TEMPLATES)) {
+    const content = { title: t.title, intro: t.intro, sections: t.sections.map((s) => ({ ...s })) };
+    const published = { ...content, version: 1, publishedAt: dayAt(-30), publishedBy: superadmin._id, changeNote: "" };
+    await LegalDocument.create({ kind, draft: content, draftUpdatedAt: dayAt(-30), draftUpdatedBy: superadmin._id, published });
+    await LegalDocumentVersion.create({ kind, ...published });
+  }
+  const faqOrder = {};
+  for (const q of FAQ_STARTER) {
+    faqOrder[q.category] = (faqOrder[q.category] ?? -1) + 1;
+    await FaqItem.create({ ...q, status: "published", displayOrder: faqOrder[q.category], updatedBy: superadmin._id });
+  }
+  tally("cms:faq", FAQ_STARTER.length);
 
   // Superadmin notifications: a hotel waiting for approval.
   const pendingHotel = Object.values(hotels).find((x) => x.def.status === "pending");

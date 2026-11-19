@@ -24,6 +24,10 @@ const otpSchema = new mongoose.Schema(
       fullname: String, // Support both naming conventions
       username: String,
       password: String, // This will be hashed before storage
+      // Terms and Privacy versions agreed to on the sign-up form.
+      termsVersion: Number,
+      privacyVersion: Number,
+      acceptedAt: Date,
     },
     expiresAt: {
       type: Date,

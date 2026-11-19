@@ -88,9 +88,9 @@ export const googleLogin = async (credential) => {
   }
 };
 
-export const googleRegister = async (credential) => {
+export const googleRegister = async (credential, { acceptTerms = false } = {}) => {
   try {
-    const res = await axiosClient.post("/api/v1/auth/google-register", { credential });
+    const res = await axiosClient.post("/api/v1/auth/google-register", { credential, acceptTerms });
     if (res.data.accessToken) {
       localStorage.setItem("accessToken", res.data.accessToken);
       localStorage.setItem("userId", res.data._id);

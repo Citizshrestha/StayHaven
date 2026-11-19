@@ -1,0 +1,33 @@
+/* FAQ, Privacy Policy and Terms pages. Layout is Tailwind; this file only
+   holds what Tailwind can't express: print styles. */
+
+@media print {
+  body.sh-print-article nav,
+  body.sh-print-article footer,
+  body.sh-print-article .Toastify,
+  body.sh-print-article .sh-legal-toc,
+  body.sh-print-article .sh-legal-actions,
+  body.sh-print-article .sh-install-prompt {
+    display: none !important;
+  }
+  body.sh-print-article .sh-legal-page,
+  body.sh-print-article .sh-legal-page article {
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+  body.sh-print-article .sh-legal-page header {
+    background: none !important;
+    color: #0f172a !important;
+    padding: 0 0 12pt !important;
+  }
+  body.sh-print-article .sh-legal-page header * {
+    color: #0f172a !important;
+    background: none !important;
+  }
+  body.sh-print-article .sh-legal-page section {
+    break-inside: avoid-page;
+  }
+  body.sh-print-article .sh-legal-history[open] summary ~ * {
+    display: block;
+  }
+}
