@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SuperAdminLayout from './SuperAdminLayout';
 import './SuperadminDashboard.css';
@@ -21,6 +21,15 @@ const formatDate = (dateString) => {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
+const PENDING_ICONS = {
+  hotel: 'corporate_fare',
+  review: 'reviews',
+  payout: 'account_balance_wallet',
+  'hotel-bill': 'receipt_long',
+  'hotel-bill-overdue': 'schedule',
+  membership: 'workspace_premium',
+};
+
 const SuperadminDashboard = () => {
   const navigate = useNavigate();
   const [timeFilter, setTimeFilter] = useState('7d');
@@ -31,11 +40,7 @@ const SuperadminDashboard = () => {
   const [pendingActions, setPendingActions] = useState([]);
   const [commissionBreakdown, setCommissionBreakdown] = useState([]);
 
-  useEffect(() => {
-    fetchDashboardData();
-  }, [timeFilter]);
-
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = useCallback(async () => {
     setLoading(true);
     try {
       // Fetch all dashboard data
@@ -79,8 +84,8 @@ const SuperadminDashboard = () => {
           },
           {
             label: 'Pending Approvals',
-            value: `${metricsData.pendingApprovals.hotels} Hotels`,
-            trend: `${metricsData.pendingApprovals.reviews} Reviews`,
+            value: `${metricsData.pendingApprovals.hotels} ${metricsData.pendingApprovals.hotels === 1 ? 'Hotel' : 'Hotels'}`,
+            trend: `${metricsData.pendingApprovals.reviews} ${metricsData.pendingApprovals.reviews === 1 ? 'Review' : 'Reviews'}`,
             trendUp: null,
             desc: metricsData.pendingApprovals.description,
             icon: 'pending_actions',
@@ -127,7 +132,11 @@ const SuperadminDashboard = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [timeFilter]);
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
 
   return (
     <SuperAdminLayout pageTitle="Dashboard Overview">
@@ -303,12 +312,7 @@ const SuperadminDashboard = () => {
                   <div className="sad-skeleton-line" style={{ width: '100%', height: '40px' }} />
                 ) : (
                   pendingActions.map((action, i) => {
-                    const targetRoute =
-                      action.type === 'hotel'
-                        ? '/hotelmanagement'
-                        : action.type === 'review'
-                        ? '/reviews'
-                        : '/finance';
+                    const targetRoute = action.link || '/finance';
                     return (
                       <div
                         key={i}
@@ -325,7 +329,7 @@ const SuperadminDashboard = () => {
                         style={{ cursor: 'pointer' }}
                       >
                         <span className="material-symbols-outlined">
-                          {action.type === 'hotel' ? 'corporate_fare' : action.type === 'review' ? 'reviews' : 'account_balance_wallet'}
+                          {PENDING_ICONS[action.type] || 'account_balance_wallet'}
                         </span>
                         <p>{action.text}</p>
                       </div>

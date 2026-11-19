@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
@@ -194,7 +194,7 @@ const HotelManagement = () => {
     }
   };
 
-  const fetchHotels = async () => {
+  const fetchHotels = useCallback(async () => {
     setLoading(true);
     try {
       const params = { page, limit: pageSize, sort: '-createdAt' };
@@ -212,7 +212,11 @@ const HotelManagement = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, pageSize, debouncedSearch, statusFilter, activityFilter]);
+
+  useEffect(() => {
+    fetchHotels();
+  }, [fetchHotels]);
 
   const invalidateHotels = async () => {
     await Promise.all([fetchHotels(), fetchStats()]);
@@ -221,10 +225,6 @@ const HotelManagement = () => {
   useEffect(() => {
     fetchStats();
   }, []);
-
-  useEffect(() => {
-    fetchHotels();
-  }, [page, pageSize, debouncedSearch, statusFilter, activityFilter]);
 
   const statCards = useMemo(() => [
     { label: 'Total Hotels', value: stats.total, icon: 'apartment', gradient: 'linear-gradient(135deg, #00BFA6, #00E5CC)', borderColor: '#00BFA6' },
@@ -817,17 +817,6 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
     }
   }, [modalType]);
 
-  useEffect(() => {
-    if (modalType === 'add') {
-      setFormData(initialForm);
-      setHotelDetails(null);
-    }
-
-    if ((modalType === 'view' || modalType === 'edit') && selectedHotel?._id) {
-      fetchHotelDetails(selectedHotel._id);
-    }
-  }, [modalType, selectedHotel]);
-
   const fetchOwners = async () => {
     try {
       const response = await getAdminUsers({ role: 'owner', limit: 100 });
@@ -837,7 +826,7 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
     }
   };
 
-  const fetchHotelDetails = async (hotelId) => {
+  const fetchHotelDetails = useCallback(async (hotelId) => {
     setLoading(true);
     try {
       const response = await getAdminHotelById(hotelId);
@@ -873,7 +862,18 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedHotel]);
+
+  useEffect(() => {
+    if (modalType === 'add') {
+      setFormData(initialForm);
+      setHotelDetails(null);
+    }
+
+    if ((modalType === 'view' || modalType === 'edit') && selectedHotel?._id) {
+      fetchHotelDetails(selectedHotel._id);
+    }
+  }, [modalType, selectedHotel, fetchHotelDetails]);
 
   const updateField = (path, value) => {
     setFormData((current) => {

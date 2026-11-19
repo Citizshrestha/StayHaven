@@ -6,7 +6,9 @@ import { staffHomeRoute } from "./staffRoleRoutes";
 import { roleOfUser } from "../utils/roles";
 const ProtectedStaffRoute = ({ children, allowedRoles = [] }) => {
   const { staffUser, isLoading, isAuthenticated } = useStaffAuth();
-  const loginPath = allowedRoles.includes('superadmin') ? '/login' : '/staff/login';
+  // Every staff account, superadmins included, signs in at /staff/login
+  // (/login now forwards to the guest sign-in page).
+  const loginPath = '/staff/login';
 
   if (isLoading) {
     return (

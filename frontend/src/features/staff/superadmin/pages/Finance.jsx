@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import SuperAdminLayout from './SuperAdminLayout';
 import { toast } from 'react-toastify';
 import { apiError } from '../utils/apiError';
@@ -57,7 +57,7 @@ const Finance = () => {
   const [busyId, setBusyId] = useState(null); // payout/refund id with a request in flight
   const [confirmAction, setConfirmAction] = useState(null); // { kind, id, status, name }
 
-  const dateParams = { dateRange };
+  const dateParams = useMemo(() => ({ dateRange }), [dateRange]);
 
   const loadRevenueData = useCallback(async () => {
     setLoading(true);
@@ -79,7 +79,7 @@ const Finance = () => {
     } finally {
       setLoading(false);
     }
-  }, [dateRange]);
+  }, [dateParams]);
 
   const loadPayoutsData = useCallback(async () => {
     setLoading(true);
@@ -127,7 +127,7 @@ const Finance = () => {
     } finally {
       setLoading(false);
     }
-  }, [dateRange]);
+  }, [dateParams]);
 
   useEffect(() => {
     if (activeTab === 'revenue') loadRevenueData();

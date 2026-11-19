@@ -51,6 +51,7 @@ const UserManagement = () => {
   const [users, setUsers] = useState([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [platformStats, setPlatformStats] = useState(null);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
@@ -95,6 +96,7 @@ const UserManagement = () => {
         const response = await getAdminUsers(params);
         setUsers(response.users || []);
         setTotal(response.total || 0);
+        setPlatformStats(response.stats || null);
         setTotalPages(response.totalPages || 1);
       } catch (error) {
         toast.error(apiError(error, 'Failed to load users'));
@@ -106,21 +108,16 @@ const UserManagement = () => {
     fetchUsers();
   }, [page, debouncedSearch, roleFilter, statusFilter, pageSize]);
 
+  // Counted on the server across all accounts (not just this page of the list).
   const stats = useMemo(() => {
-    const activeUsers = users.filter((user) => user.isActive).length;
-    const suspendedUsers = users.filter((user) => !user.isActive).length;
-    const now = Date.now();
-    const newUsers = users.filter((user) => {
-      if (!user.createdAt) return false;
-      const createdAt = new Date(user.createdAt).getTime();
-      const diffDays = (now - createdAt) / (1000 * 60 * 60 * 24);
-      return diffDays <= 30;
-    }).length;
+    const activeUsers = platformStats?.active ?? 0;
+    const suspendedUsers = platformStats?.suspended ?? 0;
+    const newUsers = platformStats?.new30d ?? 0;
 
     return [
       {
         label: 'Total Users',
-        value: total.toLocaleString(),
+        value: (platformStats?.all ?? total).toLocaleString(),
         icon: 'group',
         gradient: 'linear-gradient(135deg, #06B6D4 0%, #0D9488 100%)',
         borderColor: '#06B6D4'
@@ -147,7 +144,7 @@ const UserManagement = () => {
         borderColor: '#8B5CF6'
       },
     ];
-  }, [users, total]);
+  }, [platformStats, total]);
 
   const handleToggleStatus = async (user) => {
     try {
@@ -192,6 +189,7 @@ const UserManagement = () => {
         const response = await getAdminUsers(params);
         setUsers(response.users || []);
         setTotal(response.total || 0);
+        setPlatformStats(response.stats || null);
         setTotalPages(response.totalPages || 1);
       } catch (error) {
         toast.error(apiError(error, 'Failed to load users'));

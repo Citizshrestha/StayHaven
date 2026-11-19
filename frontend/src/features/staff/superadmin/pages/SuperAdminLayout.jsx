@@ -55,11 +55,9 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
     { id: 'config', label: 'System Configuration', icon: 'tune', path: '/system-config' },
   ];
 
+  // (No separate "Analytics" item: it only opened the Dashboard again, where
+  // Sales Analytics already is.)
   const bottomNavItems = [
-    // Points at the dashboard, which already has the Sales Analytics /
-    // revenue-trend section — there's no separate Analytics page, and this
-    // button previously had no `path` at all, so it silently did nothing.
-    { id: 'analytics', label: 'Analytics', icon: 'analytics', path: '/superadmindashboard' },
     { id: 'logout', label: 'Logout', icon: 'logout' },
   ];
 
@@ -171,12 +169,20 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
 
   const activeNav = getActiveNav();
 
-  const defaultAvatar = "https://lh3.googleusercontent.com/aida-public/AB6AXuCZvaTAK0pLOwTlSZAtXxrKZFqJcKsMaAGUVG9YLsRPyvenQdBwFRf3_6kDT_FEDpAHCwizUawssQVHa4_2rFJ0ABxWFklBT9zE7xH8ZNsgWAHJp1s6VJNyLdI787vXlTtEalvyviaUgooZvh0mQ7rUHMKxcmJIwzwJfFpKmjn3qGX5sRbJwFwRYfbqvO4PpmHNK7-Sp_nYQhVHwKpZTN08lsdO1NTyx-FwuxGORNKJgV4q0ZCDCa8sYdXAIKW2d_oyCv49QyFiug";
+  // Their own picture, or their initials (no stock photo).
   const userAvatar = staffUser?.profilePicture
     ? `${staffUser.profilePicture}${staffUser.profilePicture.includes('?') ? '&' : '?'}v=${staffUser.avatarUpdatedAt || 0}`
-    : defaultAvatar;
-  const userFullName = staffUser?.fullname || "StayHaven Super Admin";
-  const userEmail = staffUser?.email || "superadmin@stayhaven.com";
+    : null;
+  const userFullName = staffUser?.fullname || "Super admin";
+  const userEmail = staffUser?.email || "";
+  const userInitials = userFullName.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const avatarProps = (className) => ({
+    className: `${className}${userAvatar ? "" : " sa-avatar-initials"}`,
+    style: userAvatar ? { backgroundImage: `url(${userAvatar})` } : undefined,
+    role: "img",
+    "aria-label": userFullName,
+    children: userAvatar ? null : userInitials,
+  });
 
   return (
     <div className={`sa-layout ${darkMode ? 'dark' : 'light'}`}>
@@ -230,13 +236,7 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
             <div className="sa-nav-section bottom">
               {/* Profile card inside sidebar */}
               <div className="sa-sidebar-profile">
-                <div
-                  key={userAvatar}
-                  className="sa-profile-avatar"
-                  style={{ backgroundImage: `url(${userAvatar})` }}
-                  role="img"
-                  aria-label={userFullName}
-                />
+                <div key={userAvatar || "initials"} {...avatarProps("sa-profile-avatar")} />
                 <div className="sa-profile-info">
                   <p className="sa-profile-name">{userFullName}</p>
                   <p className="sa-profile-email">{userEmail}</p>
@@ -363,13 +363,7 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
                 )}
               </div>
 
-              <div
-                key={userAvatar}
-                className="sa-user-avatar"
-                style={{ backgroundImage: `url(${userAvatar})` }}
-                role="img"
-                aria-label={userFullName}
-              />
+              <div key={userAvatar || "initials"} {...avatarProps("sa-user-avatar")} />
             </div>
           </header>
 

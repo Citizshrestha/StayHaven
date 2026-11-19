@@ -1,5 +1,5 @@
-/* Icon font: previously arrived only via the superadmin stylesheet, which is now a lazy chunk. */
-@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined');
+/* Icon font, shipped with the app (the superadmin stylesheet is a lazy chunk). */
+@import '../styles/material-symbols.css';
 
 .maintenance-overlay {
   position: fixed;

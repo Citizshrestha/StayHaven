@@ -57,6 +57,8 @@ test('staff session lifecycle and staff-only API gate', { timeout: 600000 }, asy
         }
         assert.notEqual(res.payload.redirectPath, '/dashboard');
         assert.notEqual(res.payload.redirectPath, '/manager-dashboard');
+        const signedIn = await User.findById(users[role]._id).select('lastLoginAt');
+        assert.ok(signedIn.lastLoginAt && Date.now() - signedIn.lastLoginAt < 60000, `${role} sign-in time is recorded`);
       }
 
       // Guest accounts are rejected by staff-only routers.

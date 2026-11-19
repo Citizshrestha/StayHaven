@@ -247,6 +247,7 @@ export const staffLogin = asyncHandler(async (req, res) => {
 
   // Save refresh token to database (for rotation)
   user.refreshToken = refreshToken;
+  user.lastLoginAt = new Date(); // shown as "signed in" on superadmin screens
   await user.save();
 
   // Determine redirect path based on role (shared map, mirrored in the frontend)
