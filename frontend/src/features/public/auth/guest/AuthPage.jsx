@@ -9,6 +9,7 @@ import styles from './AuthPage.module.css';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 
 import { normalizeRole } from '../../../../core/utils/roles';
+import { staffHomeRoute } from '../../../../core/routes/staffRoleRoutes';
 import { useBannerImageCss } from '../../../../core/hooks/usePageBanner';
 import { usePublicStats } from '../../../../core/hooks/usePublicStats';
 const AuthPage = () => {
@@ -161,8 +162,7 @@ const AuthPage = () => {
         }
 
         // Redirect based on user role
-        const staffRoles = ['superadmin', 'owner', 'hoteladmin', 'manager', 'receptionist', 'waiter', 'chief'];
-        if (staffRoles.includes(normalizeRole(response.role))) {
+        if (staffHomeRoute(response.role)) {
           // Build staff user data
           const staffUserData = {
             _id: response._id,
@@ -185,17 +185,8 @@ const AuthPage = () => {
           staffLoginContext(staffUserData);
 
           // Determine target dashboard
-          let dashboardPath = '/hoteladmin-dashboard';
-          if (response.role === 'superadmin') {
-            toast.success('Welcome back, Super Admin!');
-            dashboardPath = '/superadmindashboard';
-          } else if (response.role === 'receptionist') {
-            dashboardPath = '/reception-dashboard';
-          } else if (response.role === 'waiter') {
-            dashboardPath = '/waiter-dashboard';
-          } else if (response.role === 'chief') {
-            dashboardPath = '/kitchen-dashboard';
-          }
+          const dashboardPath = staffHomeRoute(response.role) || '/staff/login';
+          if (normalizeRole(response.role) === 'superadmin') toast.success('Welcome back, Super Admin!');
 
           // Defer navigation by one tick so React flushes the staffUser state
           // update before ProtectedStaffRoute evaluates isAuthenticated
@@ -343,8 +334,7 @@ const AuthPage = () => {
           }
 
           // Redirect based on user role
-          const staffRoles = ['superadmin', 'owner', 'hoteladmin', 'manager', 'receptionist', 'waiter', 'chief'];
-          if (staffRoles.includes(result.role)) {
+          if (staffHomeRoute(result.role)) {
             // Build staff user data
             const staffUserData = {
               _id: result._id,
@@ -365,17 +355,8 @@ const AuthPage = () => {
             staffLoginContext(staffUserData);
 
             // Determine target dashboard
-            let dashboardPath = '/hoteladmin-dashboard';
-            if (result.role === 'superadmin') {
-              toast.success('Welcome back, Super Admin!');
-              dashboardPath = '/superadmindashboard';
-            } else if (result.role === 'receptionist') {
-              dashboardPath = '/reception-dashboard';
-            } else if (result.role === 'waiter') {
-              dashboardPath = '/waiter-dashboard';
-            } else if (result.role === 'chief') {
-              dashboardPath = '/kitchen-dashboard';
-            }
+            const dashboardPath = staffHomeRoute(result.role) || '/staff/login';
+            if (normalizeRole(result.role) === 'superadmin') toast.success('Welcome back, Super Admin!');
 
             // Defer navigation by one tick so React flushes the staffUser state
             // update before ProtectedStaffRoute evaluates isAuthenticated

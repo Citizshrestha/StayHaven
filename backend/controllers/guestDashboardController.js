@@ -26,6 +26,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { uploadToCloudinary } from "../middleware/upload.js";
 import { emitToHotel, emitToUser } from "../config/socket.js";
 import { announceGuestOrder } from "../services/guestOrderAlerts.js";
+import { announce as announceGuestRequest } from "./roomRequestController.js";
 import { priceMenuLines, sendPricingError } from "../services/orderPricing.js";
 import * as Sentry from "@sentry/node";
 import { acceptsDirectPayment } from "../utils/hotelPayments.js";
@@ -1563,16 +1564,17 @@ export const submitRequest = asyncHandler(async (req, res) => {
     },
     description: cleanDescription,
     category,
+    // Which team handles it (housekeeping, maintenance or the front desk).
+    kind: PORTAL_REQUEST_KIND[category],
     urgency,
     status: "open",
+    source: "portal",
+    verifiedStay: activeBooking.status === "Checked-In",
   });
 
-  // Emit real-time notification to hotel staff
+  // Live alert to hotel staff, plus a saved alert for the team that handles it.
   try {
-    emitToHotel(targetHotelId, "new-guest-request", {
-      request: request.toObject(),
-      message: `New ${urgency} request from Room ${resolvedRoomNumber}: ${cleanDescription.substring(0, 50)}`,
-    });
+    await announceGuestRequest(targetHotelId, request);
   } catch (socketError) {
     Sentry.captureException(socketError, { tags: { feature: "guest-request-socket" } });
   }
@@ -1591,6 +1593,8 @@ export const submitRequest = asyncHandler(async (req, res) => {
     },
   });
 });
+
+const PORTAL_REQUEST_KIND = { Amenities: "amenities", Maintenance: "maintenance", Checkout: "checkout", "Room Service": "concierge", Other: "concierge" };
 
 // ──────────────────────────────────────────────────────────────────────
 // GET /api/guest/portal/requests

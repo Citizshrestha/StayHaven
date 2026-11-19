@@ -9,6 +9,7 @@ import { emitToHotel } from "../config/socket.js";
 import { getReceptionScope, scopeFilter, dayRange } from "./receptionScope.js";
 import { escapeHtml } from "../utils/html.js";
 import { assertCheckoutAllowed } from "../services/stayCheckout.js";
+import { syncRoomCardsSoon } from "../services/housekeepingBoard.js";
 
 // Helper: the caller's property scope (see receptionScope.js). Company comes
 // from the authenticated user only; hotel is the selected hotel or null when
@@ -275,6 +276,7 @@ export const bulkCheckOut = async (req, res) => {
             bookingRef: booking.bookingId,
             guestName: booking.guest?.fullName || booking.guestInfo?.name,
             roomNumber: booking.room?.roomNumber,
+            roomId: booking.room?._id ? String(booking.room._id) : undefined,
           });
         } catch (err) {
           results.failed.push({ bookingId, reason: err.message });
@@ -284,6 +286,7 @@ export const bulkCheckOut = async (req, res) => {
 
     // Log bulk activity
     if (results.success.length > 0) {
+      syncRoomCardsSoon({ roomIds: results.success.map((r) => r.roomId).filter(Boolean), reason: "checkout", timezone: getReceptionScope(req).timezone });
       await logActivity({
         hotel,
         company,
@@ -662,6 +665,7 @@ export const bulkUpdateRoomStatus = async (req, res) => {
       for (const item of results.success) {
         emitToHotel(hotel?.toString(), "room-update", { roomId: item.roomId, status: newStatus });
       }
+      syncRoomCardsSoon({ roomIds: results.success.map((r) => r.roomId), roomMarkedReady: newStatus === "available", actorName: userName });
     }
 
     res.json({

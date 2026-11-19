@@ -11,6 +11,7 @@ test('every staff role lands on a dashboard that admits it (no redirect loops, n
   const routeKey = {
     '/waiter-dashboard': 'waiter', '/kitchen-dashboard': 'kitchen', '/reception-dashboard': 'reception',
     '/hoteladmin-dashboard': 'hotelAdmin', '/superadmindashboard': 'superadmin',
+    '/housekeeping-dashboard': 'housekeeping', '/maintenance-dashboard': 'maintenance',
   };
   for (const [role, route] of Object.entries(frontend.STAFF_HOME_ROUTES)) {
     assert.ok(routeKey[route], `${role} → ${route} is not a dashboard route`);

@@ -94,6 +94,7 @@ const WaiterDashboard = lazy(() => import("../features/staff/waiter/pages/Waiter
 // FEATURES - Staff Dashboards (Kitchen)
 // ============================================
 const KitchenDashboard = lazy(() => import("../features/staff/kitchen/pages/KitchenDashboard"));
+const FieldDashboard = lazy(() => import("../features/staff/field/FieldDashboard"));
 
 // ============================================
 // FEATURES - Staff Dashboards (Reception)
@@ -152,6 +153,8 @@ const Layout = ({ children }) => {
     '/waiter-dashboard',
     '/kitchen-dashboard',
     '/reception-dashboard',
+    '/housekeeping-dashboard',
+    '/maintenance-dashboard',
     '/superadmindashboard',
     '/usermanagement',
     '/hotelmanagement',
@@ -307,6 +310,24 @@ const App = () => {
                         element={
                           <ProtectedStaffRoute allowedRoles={DASHBOARD_ROLES.kitchen}>
                             <KitchenDashboard />
+                          </ProtectedStaffRoute>
+                        }
+                      />
+
+                      {/* Housekeeping and maintenance (phone task screens) */}
+                      <Route
+                        path="/housekeeping-dashboard"
+                        element={
+                          <ProtectedStaffRoute allowedRoles={DASHBOARD_ROLES.housekeeping}>
+                            <FieldDashboard team="housekeeping" />
+                          </ProtectedStaffRoute>
+                        }
+                      />
+                      <Route
+                        path="/maintenance-dashboard"
+                        element={
+                          <ProtectedStaffRoute allowedRoles={DASHBOARD_ROLES.maintenance}>
+                            <FieldDashboard team="maintenance" />
                           </ProtectedStaffRoute>
                         }
                       />

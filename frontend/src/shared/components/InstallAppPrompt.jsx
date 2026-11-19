@@ -151,7 +151,8 @@ const InstallAppPrompt = () => {
             style={{
                 position: 'fixed',
                 left: 16,
-                bottom: 'calc(16px + env(safe-area-inset-bottom))',
+                // Above a dashboard's phone menu (it sets --bottom-nav-height).
+                bottom: 'calc(var(--bottom-nav-height, 0px) + 16px + env(safe-area-inset-bottom))',
                 zIndex: 9000,
                 maxWidth: 'calc(100vw - 32px)',
                 padding: '10px 12px',

@@ -29,6 +29,7 @@ const notificationSchema = new mongoose.Schema({
       'waiter_call',
       'waiter_call_resolved',
       'guest_request',
+      'task_assigned',
       'bill_received',
       'message',
       'system',

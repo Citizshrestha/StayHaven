@@ -8,6 +8,8 @@ const STAFF_AND_OPERATIONAL_PREFIXES = [
   '/waiter-dashboard',
   '/kitchen-dashboard',
   '/reception-dashboard',
+  '/housekeeping-dashboard',
+  '/maintenance-dashboard',
   '/superadmindashboard',
   '/usermanagement',
   '/hotelmanagement',

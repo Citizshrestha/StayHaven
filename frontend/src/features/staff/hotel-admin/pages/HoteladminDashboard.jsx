@@ -24,6 +24,7 @@ import ReportsAnalytics from './ReportsAnalytics';
 import NotificationsManagement from './NotificationsManagement';
 import PaymentSettings from './PaymentSettings';
 import StayHavenBills from './StayHavenBills';
+import MaintenanceManagement from './MaintenanceManagement';
 
 const SECTION_TITLES = {
   dashboard: 'Dashboard',
@@ -33,6 +34,7 @@ const SECTION_TITLES = {
   roomqr: 'Room QR Codes',
   orders: 'Orders',
   stock: 'Stock / Inventory',
+  maintenance: 'Maintenance',
   staff: 'Staff Management',
   billing: 'Billing & Payments',
   payments: 'Payment Settings',
@@ -182,6 +184,8 @@ const HoteladminDashboard = () => {
         return <OrderManagement embedded onActiveCount={onActiveCount} />;
       case 'stock':
         return <StockManagement embedded />;
+      case 'maintenance':
+        return <MaintenanceManagement />;
       case 'staff':
         return <StaffManagement embedded />;
       case 'billing':

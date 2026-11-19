@@ -665,6 +665,10 @@ const run = async () => {
         status, priority: departing || room.status === "cleaning" ? "high" : "normal",
         isOccupied: inHouse, checkoutToday: departing,
         estimatedTime: room.price > 9000 ? 45 : 30,
+        ...(["needs-cleaning", "in-progress"].includes(status)
+          ? { reason: room.status === "cleaning" ? "checkout" : "stay-over", dirtySince: minutesAgo(between(20, 90)) }
+          : {}),
+        ...(status === "inspected" && assignee ? { completedAt: minutesAgo(between(60, 300)), completedBy: assignee._id, completedByName: assignee.fullname } : {}),
         startedAt: status === "in-progress" ? minutesAgo(between(5, 25)) : undefined,
         lastCleaned: dayAt(-1, between(10, 15)),
         notes: room.status === "maintenance" ? "Blocked until maintenance signs off." : undefined,
@@ -705,7 +709,9 @@ const run = async () => {
     for (const [i, [description, category, kind, urgency, status, source]] of requests.entries()) {
       const stay = inHouse[i % Math.max(inHouse.length, 1)];
       if (!stay) break;
-      const assignee = status !== "open" ? (ctx.staff.housekeeping[0] || ctx.staff.receptionist[0]) : null;
+      // Repairs go to maintenance, cleaning and supplies to housekeeping.
+      const team = kind === "maintenance" ? ctx.staff.maintenance : ctx.staff.housekeeping;
+      const assignee = status !== "open" ? (team[0] || ctx.staff.receptionist[0]) : null;
       const reqDoc = await GuestRequest.create({
         hotel: ctx.doc._id, company: ctx.company._id, booking: stay.booking._id, room: stay.room._id, roomNumber: stay.room.roomNumber,
         guest: stay.profile._id, guestName: stay.guest.fullname,
@@ -714,6 +720,7 @@ const run = async () => {
         assignedTo: assignee?._id, assignedToName: assignee?.fullname,
         timeRemainingMinutes: status === "open" ? 25 : undefined,
         resolvedAt: status === "resolved" ? minutesAgo(30) : undefined,
+        resolvedBy: status === "resolved" ? assignee?._id : undefined, resolvedByName: status === "resolved" ? assignee?.fullname : undefined,
       });
       await backdate(GuestRequest, reqDoc._id, { createdAt: minutesAgo(between(10, 240)) });
       tally("guestRequests");
@@ -902,7 +909,7 @@ const run = async () => {
 const ROLE_LABEL = { hoteladmin: "Hotel admin", manager: "Manager", receptionist: "Reception", waiter: "Waiter", chief: "Kitchen", housekeeping: "Housekeeping", maintenance: "Maintenance" };
 const ROLE_HOME = {
   hoteladmin: "/hoteladmin-dashboard", manager: "/hoteladmin-dashboard", receptionist: "/reception-dashboard",
-  waiter: "/waiter-dashboard", chief: "/kitchen-dashboard", housekeeping: "(no dashboard yet)", maintenance: "(no dashboard yet)",
+  waiter: "/waiter-dashboard", chief: "/kitchen-dashboard", housekeeping: "/housekeeping-dashboard", maintenance: "/maintenance-dashboard",
 };
 function D_ROOM_IMAGES(set) {
   const P = D.SITE_PHOTOS;

@@ -56,7 +56,7 @@ const findRecipients = async (hotelId, roleNames) => {
   }).select("_id").lean();
 };
 
-const announce = async (hotelId, request) => {
+export const announce = async (hotelId, request) => {
   const kind = ROOM_REQUEST_KINDS[request.kind];
   const title = `Room ${request.roomNumber}: ${kind?.label || "Request"}`.slice(0, 100);
   const message = `${request.urgency === "urgent" ? "URGENT · " : ""}${request.description}${request.verifiedStay === false ? " (no checked-in booking found)" : ""}`.slice(0, 500);
@@ -73,7 +73,7 @@ const announce = async (hotelId, request) => {
       title,
       message,
       priority: request.urgency === "urgent" ? "high" : "medium",
-      payload: { requestId: String(request._id), roomNumber: request.roomNumber, kind: request.kind, source: "room_qr" },
+      payload: { requestId: String(request._id), roomNumber: request.roomNumber, kind: request.kind, source: request.source || "room_qr" },
     })));
   } catch {
     /* best-effort */

@@ -64,6 +64,8 @@ const normalizeServerType = (type, status) => {
   return type || NOTIFICATION_TYPES.ORDER_STATUS;
 };
 
+const NO_ORDER_ALERT_ROLES = new Set(["housekeeping", "maintenance"]);
+
 const desktopAlertsAllowed = (role) => {
   if (role !== "receptionist") return true;
   try {
@@ -319,6 +321,9 @@ export const NotificationProvider = ({ children }) => {
     }
 
     const unsubscribers = [];
+    // Housekeeping and maintenance don't handle food orders, so restaurant
+    // order alerts (sounds, toasts) are not for them.
+    const subscribeOrders = NO_ORDER_ALERT_ROLES.has(staffRole) ? () => () => {} : subscribe;
 
     /**
      * Single entry point for "a new order arrived", whichever channel delivered
@@ -373,7 +378,7 @@ export const NotificationProvider = ({ children }) => {
 
     // New order via real-time socket (skip orders this user placed themselves)
     unsubscribers.push(
-      subscribe('new-order', (data) => {
+      subscribeOrders('new-order', (data) => {
         if (data?.creatorId && currentUserId && data.creatorId === currentUserId) return;
         const order = data?.order;
         if (!order) return;
@@ -451,7 +456,7 @@ export const NotificationProvider = ({ children }) => {
 
     // Pickup alert for waiters (backend sends it only to the waiters room)
     unsubscribers.push(
-      subscribe('order-ready', (data) => {
+      subscribeOrders('order-ready', (data) => {
         if (isSelf(data)) return;
         alertOrderStatus({ ...data, status: 'ready' });
       })
@@ -459,7 +464,7 @@ export const NotificationProvider = ({ children }) => {
 
     // Any status change, broadcast to every staff member of the hotel
     unsubscribers.push(
-      subscribe('order-status-updated', (data) => {
+      subscribeOrders('order-status-updated', (data) => {
         if (isSelf(data)) return;
         alertOrderStatus(data);
       })
@@ -467,7 +472,7 @@ export const NotificationProvider = ({ children }) => {
 
     // Guest-initiated cancellation (older backends only sent this event)
     unsubscribers.push(
-      subscribe('order-cancelled', (data) => {
+      subscribeOrders('order-cancelled', (data) => {
         if (isSelf(data)) return;
         alertOrderStatus({ ...data, status: 'cancelled' });
       })
@@ -475,7 +480,7 @@ export const NotificationProvider = ({ children }) => {
 
     // Order details updated (price, items, customer info, etc.)
     unsubscribers.push(
-      subscribe('order-updated', (data) => {
+      subscribeOrders('order-updated', (data) => {
         // Skip if this is our own update (self-notification)
         if (data.updaterId && currentUserId && data.updaterId === currentUserId) {
           return;

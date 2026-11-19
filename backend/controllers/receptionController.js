@@ -18,6 +18,7 @@ import { emitToHotel, emitToUser, isStaffOnline } from "../config/socket.js";
 import { MaintenanceSchedule } from "../models/maintenanceSchedule.schema.js";
 import { notifyRequestDevice } from "./roomRequestController.js";
 import { createNotificationInternal } from "./notificationController.js";
+import { syncRoomCards, syncRoomCardsSoon, boardCards } from "../services/housekeepingBoard.js";
 import { sendEmail } from "../config/nodemailer.js";
 import { paginateQuery, parsePaginationParams, MAX_PAGE_SIZE } from "../utils/pagination.js";
 import {
@@ -672,6 +673,7 @@ export const performCheckOut = async (req, res) => {
 
     emitToHotel(booking.hotel.toString(), "booking-update", { type: "checkout", booking });
     emitToHotel(booking.hotel.toString(), "room-update", { roomId: booking.room?._id, status: "cleaning" });
+    if (booking.room) syncRoomCardsSoon({ roomIds: [booking.room._id], reason: "checkout", timezone: getCtx(req).timezone });
 
     res.json({ success: true, message: "Check-out successful", data: booking });
   } catch (err) {
@@ -1183,23 +1185,37 @@ export const getGuestById = async (req, res) => {
 
 export const getHousekeepingTasks = async (req, res) => {
   try {
-    const { filter } = getCtx(req);
+    const { filter, timezone } = getCtx(req);
     const { status, floor, priority, search } = req.query;
 
+    // One card per room, kept in line with the rooms (check-outs, repairs,
+    // new rooms) before it is shown.
+    await syncRoomCards({ filter, timezone });
+    const match = {};
     if (status && status !== "all") {
-      filter.status = { $in: String(status).split(",").map((s) => s.trim()) };
+      match.status = { $in: String(status).split(",").map((s) => s.trim()) };
     }
-    if (floor && floor !== "all") filter.floor = clampInt(floor, 0, -10, 500);
-    if (priority && priority !== "all") filter.priority = String(priority);
+    if (floor && floor !== "all") match.floor = clampInt(floor, 0, -10, 500);
+    if (priority && priority !== "all") match.priority = String(priority);
     const rx = searchRegex(search);
     if (rx) {
-      filter.$or = [{ roomNumber: rx }, { roomType: rx }, { assignedToName: rx }];
+      match.$or = [{ roomNumber: rx }, { roomType: rx }, { assignedToName: rx }];
     }
 
-    const tasks = await HousekeepingTask.find(filter)
-      .populate("assignedTo", "fullname profilePicture")
-      .sort({ priority: -1, createdAt: -1 })
-      .lean();
+    const PRIORITY_RANK = { high: 0, medium: 1, normal: 2 };
+    const cards = (await boardCards(filter)).filter((t) => {
+      if (match.status && !match.status.$in.includes(t.status)) return false;
+      if (match.floor !== undefined && t.floor !== match.floor) return false;
+      if (match.priority && t.priority !== match.priority) return false;
+      if (match.$or && ![t.roomNumber, t.roomType, t.assignedToName].some((v) => rx.test(String(v || "")))) return false;
+      return true;
+    });
+    const people = await User.find({ _id: { $in: cards.map((c) => c.assignedTo).filter(Boolean) } }).select("fullname profilePicture").lean();
+    const byId = new Map(people.map((p) => [String(p._id), p]));
+    const tasks = cards
+      .map((t) => ({ ...t, assignedTo: t.assignedTo ? byId.get(String(t.assignedTo)) || { _id: t.assignedTo, fullname: t.assignedToName } : null }))
+      .sort((a, b) => ((PRIORITY_RANK[a.priority] ?? 2) - (PRIORITY_RANK[b.priority] ?? 2))
+        || String(a.roomNumber).localeCompare(String(b.roomNumber), undefined, { numeric: true }));
 
     const statusCounts = {};
     let highPriority = 0;
@@ -1239,7 +1255,7 @@ export const updateHousekeepingTask = async (req, res) => {
   try {
     const { id } = req.params;
     const { status, assignedTo, priority, notes } = req.body || {};
-    const { userId, userName } = getCtx(req);
+    const { userId, userName, company } = getCtx(req);
 
     if (status !== undefined && !HOUSEKEEPING_STATUSES.includes(status)) {
       return res.status(400).json({ success: false, message: `Status must be one of: ${HOUSEKEEPING_STATUSES.join(", ")}` });
@@ -1247,44 +1263,82 @@ export const updateHousekeepingTask = async (req, res) => {
     if (priority !== undefined && !HOUSEKEEPING_PRIORITIES.includes(priority)) {
       return res.status(400).json({ success: false, message: `Priority must be one of: ${HOUSEKEEPING_PRIORITIES.join(", ")}` });
     }
-    if (notes !== undefined && (typeof notes !== "string" || notes.length > 1000)) {
-      return res.status(400).json({ success: false, message: "Notes must be text of at most 1000 characters." });
+    if (notes !== undefined && (typeof notes !== "string" || notes.length > 500)) {
+      return res.status(400).json({ success: false, message: "Notes must be text of at most 500 characters." });
     }
 
     const existing = await findScoped(HousekeepingTask, req, id);
     if (!existing) return notFound(res, "Task");
+    // Only the room's newest card is live; an old screen must not reopen history.
+    const newest = await HousekeepingTask.findOne({ room: existing.room }).sort({ createdAt: -1, _id: -1 }).select("_id").lean();
+    if (newest && String(newest._id) !== String(existing._id)) {
+      return res.status(409).json({ success: false, message: `Room ${existing.roomNumber} changed. Refresh and try again.` });
+    }
 
-    const update = {};
-    if (status) update.status = status;
+    let assignee = null;
     if (assignedTo) {
       // Only staff of the same company assigned to this task's hotel can take it.
-      const assignee = isId(assignedTo)
-        ? await User.findOne({ _id: assignedTo, company: getCtx(req).company, assignedProperties: existing.hotel, staffRemovedAt: null }).select("fullname").lean()
+      assignee = isId(assignedTo)
+        ? await User.findOne({ _id: assignedTo, company, assignedProperties: existing.hotel, staffRemovedAt: null }).select("fullname").lean()
         : null;
       if (!assignee) return res.status(400).json({ success: false, message: "Choose a staff member of this hotel." });
-      update.assignedTo = assignee._id;
-      update.assignedToName = assignee.fullname;
     }
+
+    const CLOSED = ["clean", "inspected"];
+    const now = new Date();
+    const inHouse = existing.room ? await Booking.exists({ room: existing.room, status: "Checked-In" }) : null;
+    const update = {};
+    if (assignee) { update.assignedTo = assignee._id; update.assignedToName = assignee.fullname; }
     if (priority) update.priority = priority;
     if (notes !== undefined) update.notes = notes.trim();
 
-    if (status === "in-progress") update.startedAt = new Date();
-    if (status === "clean" || status === "inspected") update.completedAt = new Date();
+    // A cleaned room that needs cleaning again starts a new card, so the
+    // earlier cleaning stays on record.
+    const reopen = status && CLOSED.includes(existing.status) && !CLOSED.includes(status);
+    if (status) update.status = status;
+    if (status === "in-progress" && existing.status !== "in-progress") update.startedAt = now;
+    if (status === "needs-cleaning") Object.assign(update, { startedAt: null, dirtySince: existing.dirtySince && !reopen ? existing.dirtySince : now });
+    if (CLOSED.includes(status) && !CLOSED.includes(existing.status)) {
+      Object.assign(update, {
+        completedAt: now, lastCleaned: now,
+        completedBy: existing.assignedTo || assignee?._id || null,
+        completedByName: existing.assignedTo ? existing.assignedToName : assignee?.fullname || null,
+      });
+    }
 
-    const task = await HousekeepingTask.findOneAndUpdate({ _id: existing._id }, update, { new: true, runValidators: true })
-      .populate("assignedTo", "fullname profilePicture");
-
-    if (!task) return notFound(res, "Task");
-
-    if (status === "clean" || status === "inspected") {
-      // A cleaned room becomes bookable again, unless a guest is still in it.
-      await Room.updateOne({ _id: task.room, hotel: task.hotel }, { lastCleaned: new Date() });
-      const inHouse = await Booking.exists({ room: task.room, status: "Checked-In" });
+    // Room first, so a board refresh never sees a clean card on a dirty room.
+    if (existing.room && CLOSED.includes(status)) {
+      await Room.updateOne({ _id: existing.room, hotel: existing.hotel }, { lastCleaned: now });
       if (!inHouse) {
-        const freed = await Room.updateOne({ _id: task.room, hotel: task.hotel, status: "cleaning" }, { status: "available" });
-        if (freed.modifiedCount) emitToHotel(task.hotel.toString(), "room-update", { roomId: task.room, status: "available" });
+        const freed = await Room.updateOne({ _id: existing.room, hotel: existing.hotel, status: { $in: ["cleaning", "maintenance"] } }, { status: "available" });
+        if (freed.modifiedCount) emitToHotel(existing.hotel.toString(), "room-update", { roomId: existing.room, status: "available" });
       }
     }
+    if (existing.room && status === "maintenance" && !inHouse) {
+      const blocked = await Room.updateOne({ _id: existing.room, hotel: existing.hotel, status: { $in: ["available", "cleaning"] } }, { status: "maintenance" });
+      if (blocked.modifiedCount) emitToHotel(existing.hotel.toString(), "room-update", { roomId: existing.room, status: "maintenance" });
+    }
+    if (existing.room && reopen && status !== "maintenance" && !inHouse) {
+      await Room.updateOne({ _id: existing.room, hotel: existing.hotel, status: "available" }, { status: "cleaning" });
+    }
+
+    let task;
+    if (reopen) {
+      task = await HousekeepingTask.create({
+        hotel: existing.hotel, company: existing.company, room: existing.room, roomNumber: existing.roomNumber,
+        roomType: existing.roomType, floor: existing.floor, isOccupied: Boolean(inHouse), checkoutToday: existing.checkoutToday,
+        estimatedTime: existing.estimatedTime, lastCleaned: existing.lastCleaned,
+        status, priority: priority || "normal", reason: inHouse ? "stay-over" : "manual", dirtySince: now,
+        startedAt: status === "in-progress" ? now : undefined,
+        assignedTo: assignee?._id, assignedToName: assignee?.fullname,
+        notes: notes !== undefined ? notes.trim() : undefined,
+      });
+      await task.populate("assignedTo", "fullname profilePicture");
+    } else {
+      task = await HousekeepingTask.findOneAndUpdate({ _id: existing._id }, update, { new: true, runValidators: true })
+        .populate("assignedTo", "fullname profilePicture");
+    }
+    if (!task) return notFound(res, "Task");
 
     await logActivity({
       hotel: task.hotel,
@@ -1292,7 +1346,9 @@ export const updateHousekeepingTask = async (req, res) => {
       entityType: "housekeeping",
       entityId: task.roomNumber,
       action: "status-change",
-      description: `Room ${task.roomNumber} moved to <strong>${status || "updated"}</strong>`,
+      description: status
+        ? `Room ${task.roomNumber} moved to <strong>${status}</strong>`
+        : assignee ? `Room ${task.roomNumber} given to <strong>${escapeHtml(assignee.fullname || "staff")}</strong>` : `Room ${task.roomNumber} updated`,
       icon: "Sparkles",
       color: "#f59e0b",
       actor: userId,
@@ -1300,6 +1356,20 @@ export const updateHousekeepingTask = async (req, res) => {
     });
 
     emitToHotel(task.hotel.toString(), "housekeeping-update", task);
+
+    // Tell the cleaner their phone has a new room.
+    if (assignee && String(assignee._id) !== String(existing.assignedTo || "") && String(assignee._id) !== String(userId)) {
+      await createNotificationInternal({
+        userId: assignee._id,
+        senderId: userId,
+        type: "task_assigned",
+        title: `Room ${task.roomNumber} is yours to clean`.slice(0, 100),
+        message: `${userName || "The front desk"} gave you Room ${task.roomNumber}${task.priority === "high" ? " (urgent)" : ""}.`.slice(0, 500),
+        priority: task.priority === "high" ? "high" : "medium",
+        actionUrl: "/housekeeping-dashboard",
+        payload: { taskId: String(task._id), roomNumber: task.roomNumber },
+      }).catch(() => {});
+    }
 
     res.json({ success: true, data: task });
   } catch (err) {
@@ -1342,7 +1412,7 @@ const REQUEST_STATUS_TEXT = {
   ignored: "The front desk closed this request. Contact them if you still need help.",
 };
 
-const notifyRequester = (request) => {
+export const notifyRequester = (request) => {
   if (!request) return;
   const payload = { requestId: request._id, status: request.status, resolvedAt: request.resolvedAt || null };
   const userId = request.guestInfo?.userId;
@@ -1370,21 +1440,38 @@ export const assignGuestRequest = async (req, res) => {
     const { userId, userName } = getCtx(req);
     if (!mongoose.isValidObjectId(id)) return res.status(404).json({ success: false, message: "Request not found" });
 
+    const current = await GuestRequest.findOne({ _id: id, ...requestScope(req) }).select("hotel status").lean();
+    if (!current) return res.status(404).json({ success: false, message: "Request not found" });
+    if (!["open", "assigned"].includes(current.status)) {
+      return res.status(409).json({ success: false, message: "This request is already closed." });
+    }
+
     let assignee = { _id: userId, fullname: userName };
     if (assignedTo && String(assignedTo) !== String(userId)) {
       assignee = isId(assignedTo)
-        ? await User.findOne({ _id: assignedTo, company: getCtx(req).company, staffRemovedAt: null }).select("fullname").lean()
+        ? await User.findOne({ _id: assignedTo, company: getCtx(req).company, assignedProperties: current.hotel, staffRemovedAt: null }).select("fullname").lean()
         : null;
       if (!assignee) return res.status(400).json({ success: false, message: "Choose a staff member of this hotel." });
     }
 
     const request = await GuestRequest.findOneAndUpdate(
-      { _id: id, ...requestScope(req) },
+      { _id: id, ...requestScope(req), status: { $in: ["open", "assigned"] } },
       { status: "assigned", assignedTo: assignee._id, assignedToName: assignee.fullname },
       { new: true }
     );
 
-    if (!request) return res.status(404).json({ success: false, message: "Request not found" });
+    if (!request) return res.status(409).json({ success: false, message: "This request just changed. Refresh and try again." });
+    if (String(assignee._id) !== String(userId)) {
+      await createNotificationInternal({
+        userId: assignee._id,
+        senderId: userId,
+        type: "task_assigned",
+        title: `Room ${request.roomNumber}: guest request`.slice(0, 100),
+        message: `${userName || "The front desk"} asked you to handle: ${request.description}`.slice(0, 500),
+        priority: request.urgency === "urgent" ? "high" : "medium",
+        payload: { requestId: String(request._id), roomNumber: request.roomNumber },
+      }).catch(() => {});
+    }
 
     await logActivity({
       hotel: request.hotel,
@@ -1426,9 +1513,10 @@ export const resolveGuestRequest = async (req, res) => {
   try {
     const { id } = req.params;
     if (!mongoose.isValidObjectId(id)) return res.status(404).json({ success: false, message: "Request not found" });
+    const { userId, userName } = getCtx(req);
     const request = await GuestRequest.findOneAndUpdate(
       { _id: id, ...requestScope(req) },
-      { status: "resolved", resolvedAt: new Date() },
+      { status: "resolved", resolvedAt: new Date(), resolvedBy: userId, resolvedByName: userName },
       { new: true }
     );
     if (!request) return res.status(404).json({ success: false, message: "Request not found" });
@@ -1624,8 +1712,9 @@ export const getStaffList = async (req, res) => {
     const hotelMatch = hotelFilter.hotel;
     const [cleaned, repaired, shifts] = ids.length ? await Promise.all([
       HousekeepingTask.aggregate([
-        { $match: { hotel: hotelMatch, assignedTo: { $in: ids }, status: { $in: ["clean", "inspected"] }, completedAt: { $gte: since } } },
-        { $group: { _id: "$assignedTo", n: { $sum: 1 } } },
+        // Who cleaned it (older cards only recorded the assignee).
+        { $match: { hotel: hotelMatch, status: { $in: ["clean", "inspected"] }, completedAt: { $gte: since }, $or: [{ completedBy: { $in: ids } }, { completedBy: null, assignedTo: { $in: ids } }] } },
+        { $group: { _id: { $ifNull: ["$completedBy", "$assignedTo"] }, n: { $sum: 1 } } },
       ]),
       MaintenanceSchedule.aggregate([
         { $match: { hotel: hotelMatch, completedBy: { $in: ids }, status: "completed", completedAt: { $gte: since } } },
@@ -1898,6 +1987,9 @@ export const updateRoomStatus = async (req, res) => {
     });
 
     emitToHotel(room.hotel.toString(), "room-update", { roomId: room._id, status });
+    // Keep the housekeeping card in line ("available" = staff say it is ready).
+    await syncRoomCards({ roomIds: [room._id], roomMarkedReady: status === "available", actorName: userName, timezone: getCtx(req).timezone })
+      .catch(() => { /* the next board read repairs it */ });
 
     res.json({ success: true, data: room });
   } catch (err) {
@@ -2285,7 +2377,10 @@ export const syncOperations = async (req, res) => {
             } else if (booking && booking.status === "Checked-In") {
               booking.status = "Checked-Out";
               await booking.save();
-              if (booking.room) await Room.findByIdAndUpdate(booking.room, { status: "cleaning" });
+              if (booking.room) {
+                await Room.findByIdAndUpdate(booking.room, { status: "cleaning" });
+                syncRoomCardsSoon({ roomIds: [booking.room], reason: "checkout" });
+              }
               result = { bookingId: booking._id, status: "Checked-Out" };
             } else {
               result = { skipped: true, reason: booking ? `Booking is ${booking.status}` : "Booking not found" };
