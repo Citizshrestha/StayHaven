@@ -125,6 +125,15 @@ test('public site content comes from the database', { timeout: 600000 }, async t
       assert.deepEqual(res.body.data, []);
     });
 
+    await scenario('emptying a box in the editor clears the saved text', async () => {
+      const doc = await AboutContent.create({ companyStory: 'Old story', mission: 'Keep me', status: 'published', isActive: true });
+      const res = await call(about.updateContent, { params: { id: String(doc._id) }, body: { companyStory: '', mission: 'Keep me', status: 'published' }, user: { _id: new mongoose.Types.ObjectId() } });
+      assert.equal(res.status, 200);
+      const saved = await AboutContent.findById(doc._id).lean();
+      assert.equal(saved.companyStory, undefined, 'the emptied field is removed');
+      assert.equal(saved.mission, 'Keep me', 'other fields stay');
+    });
+
     await scenario('newsletter sign-up validates, de-duplicates and can be undone', async () => {
       for (const email of ['', 'no-at-sign', 'a@b', 'x'.repeat(250) + '@x.test', { $gt: '' }]) {
         const bad = await call(newsletter.subscribe, { body: { email } });

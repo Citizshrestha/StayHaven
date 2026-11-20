@@ -364,7 +364,12 @@ export const createContentController = ({
       assertMongoConnected();
 
       const payload = sanitizePayload(Model, req.body);
-      let doc = await withQueryTimeout(Model.findByIdAndUpdate(req.params.id, payload, {
+      // A box the admin emptied must clear the saved value, not be skipped.
+      const emptied = Object.keys(req.body || {}).filter((k) => req.body[k] === "" && !PROTECTED_FIELDS.includes(k) && getModelPath(Model, k));
+      const update = { ...payload };
+      emptied.forEach((k) => delete update[k]);
+      if (emptied.length) update.$unset = Object.fromEntries(emptied.map((k) => [k, 1]));
+      let doc = await withQueryTimeout(Model.findByIdAndUpdate(req.params.id, update, {
         new: true,
         runValidators: true,
       })).lean();
