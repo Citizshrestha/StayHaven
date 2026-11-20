@@ -121,3 +121,13 @@ test('hotel-admin clients share refresh and use versioned base URLs correctly', 
   const result = await admin.failure({ config, response: { status: 401 } });
   assert.equal(result.config.headers.Authorization, 'Bearer new');
 });
+
+test('a guest cancelling their own booking sends the guest token even though /api/v1/bookings is a staff path', () => {
+  const h = harness();
+  h.localStorage.setItem('accessToken', 'guest');
+  const call = (extra) => h.clients[0].request({ url: '/api/v1/bookings/abc/cancel', method: 'post', baseURL: 'https://api.example', headers: {}, ...extra });
+  assert.equal(call({}).headers.Authorization, undefined, 'unmarked calls to this path are staff calls');
+  assert.equal(call({ _authScope: 'guest' }).headers.Authorization, 'Bearer guest');
+  h.sessionStorage.setItem('staffAccessToken', 'staff');
+  assert.equal(call({ _authScope: 'guest' }).headers.Authorization, 'Bearer guest', 'a staff tab does not take over the guest call');
+});
