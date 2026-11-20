@@ -483,11 +483,11 @@ const HotelManagement = () => {
                             </div>
                           </div>
                         </td>
-                        <td className="hm-location">
+                        <td className="hm-location" data-label="Location">
                           <span className="material-symbols-outlined hm-location-icon">location_on</span>
                           {hotel.location?.city || '-'}, {hotel.location?.country || '-'}
                         </td>
-                        <td className="hm-rating">
+                        <td className="hm-rating" data-label="Rating">
                           {hotel.reviewCount > 0 || hotel.rating > 0 ? (
                             <div className="hm-rating-display">
                               <span className="hm-gold-stars">{'★'.repeat(Math.max(1, Math.round(hotel.rating || hotel.starRating || 0)))}</span>
@@ -497,10 +497,10 @@ const HotelManagement = () => {
                             <span className="hm-no-rating">-</span>
                           )}
                         </td>
-                        <td className="hm-commission">
+                        <td className="hm-commission" data-label="Commission">
                           <span className="hm-commission-pill">{commission}%</span>
                         </td>
-                        <td>
+                        <td data-label="Manager">
                           {manager ? (
                             <div className="hm-manager-cell">
                               <div className="hm-manager-avatar">{manager.profilePicture ? <img src={manager.profilePicture} alt={manager.fullname} /> : getInitials(manager)}</div>
@@ -513,12 +513,12 @@ const HotelManagement = () => {
                             <span className="hm-unassigned-pill">Unassigned</span>
                           )}
                         </td>
-                        <td>
+                        <td data-label="Status">
                           <span className="hm-status-badge" style={{ backgroundColor: statusStyle.bg, color: statusStyle.color, borderColor: statusStyle.border }}>
                             {displayStatus}
                           </span>
                         </td>
-                        <td className="hm-date">{formatDate(hotel.createdAt)}</td>
+                        <td className="hm-date" data-label="Created">{formatDate(hotel.createdAt)}</td>
                         <td className="hm-actions-cell">
                           <div className="hm-actions">
                             {hotel.status === 'pending' && (

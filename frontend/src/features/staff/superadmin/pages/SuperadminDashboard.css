@@ -888,3 +888,48 @@
 .sad-stat-card { min-width: 0; }
 .sad-stat-info { min-width: 0; }
 .sad-stat-value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Phones: each recent booking is a card (guest on top, then label / value rows)
+   instead of six squeezed columns. */
+@media (max-width: 640px) {
+  .sad-table-wrapper { margin: 0; overflow: visible; }
+  .sad-table, .sad-table tbody, .sad-table tr, .sad-table td { display: block; width: 100% !important; }
+  .sad-table thead { display: none; }
+  .sad-table tbody tr {
+    border: 1px solid var(--sa-border-light);
+    border-radius: 12px;
+    padding: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+  .sa-layout.dark .sad-table tbody tr { border-color: var(--sa-border-dark); }
+  .sad-table tbody tr:last-child { margin-bottom: 0; }
+  .sad-table td,
+  .sad-table tbody tr:last-child td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.4rem 0;
+    border-bottom: none;
+    white-space: normal;
+    overflow: visible;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .sad-table td:first-child { padding-bottom: 0.6rem; margin-bottom: 0.25rem; border-bottom: 1px solid var(--sa-border-light); text-align: left; }
+  .sa-layout.dark .sad-table td:first-child { border-bottom-color: var(--sa-border-dark); }
+  .sad-table td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--sa-text-secondary-light);
+    text-align: left;
+  }
+  .sa-layout.dark .sad-table td[data-label]::before { color: var(--sa-text-secondary-dark); }
+  .sad-table td[colspan] { display: block; text-align: center; }
+  .sad-guest-cell { min-width: 0; }
+  .sad-guest-name, .sad-guest-email { overflow-wrap: anywhere; }
+  .sad-card-header { flex-wrap: wrap; gap: 0.5rem; }
+  .sad-text-link { min-height: 44px; }
+}
