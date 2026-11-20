@@ -6,7 +6,7 @@ import { useContent } from '../../../../core/hooks/useContent';
 import { getFooterContent } from '../../../../core/api/services/content.service';
 import './Contactus.css';
 
-const EMPTY = { name: '', email: '', phone: '', subject: '', message: '' };
+const EMPTY = { name: '', email: '', phone: '', subject: '', message: '', website: '' };
 
 const ContactUs = () => {
   const [formData, setFormData] = useState(EMPTY);
@@ -58,6 +58,7 @@ const ContactUs = () => {
         source: 'contact',
         subject: formData.subject.trim(),
         feedback: formData.message.trim(),
+        website: formData.website, // spam trap, empty for people
       });
       setIsSubmitted(true);
       setFormData(EMPTY);
@@ -104,6 +105,11 @@ const ContactUs = () => {
                 <h2 id="cu-form-title" className="cu-card-title">Send a message</h2>
                 <form className="cu-form" onSubmit={handleSubmit} noValidate>
                   {submitError && <div role="alert" className="cu-alert cu-wide">{submitError}</div>}
+                  {/* Spam trap: hidden from people and screen readers, bots fill it in. */}
+                  <div className="cu-trap" aria-hidden="true">
+                    <label htmlFor="website">Leave this empty</label>
+                    <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" value={formData.website} onChange={handleChange} />
+                  </div>
                   {field('name', 'Your name', { type: 'text', autoComplete: 'name', maxLength: 100, placeholder: 'Full name' })}
                   {field('email', 'Email', { type: 'email', autoComplete: 'email', inputMode: 'email', maxLength: 100, placeholder: 'you@example.com' })}
                   {field('phone', 'Phone', { type: 'tel', autoComplete: 'tel', inputMode: 'tel', maxLength: 20, placeholder: '+977 98XXXXXXXX' })}

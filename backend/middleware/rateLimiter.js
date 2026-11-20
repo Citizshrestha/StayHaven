@@ -149,6 +149,20 @@ export const newsletterLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Contact us / Feedback forms — public and e-mailed to support, so a bot must not
+// be able to flood the inbox or the mailbox.
+export const contactFormLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: isDev ? 200 : 8,
+  store: redisStore("contact-form"),
+  message: {
+    success: false,
+    message: "Too many messages sent. Please wait an hour or email us directly.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Reception dashboard — generous for polling but protect against abuse
 // Reception staff need frequent updates for bookings, check-ins, orders
 export const receptionLimiter = rateLimit({

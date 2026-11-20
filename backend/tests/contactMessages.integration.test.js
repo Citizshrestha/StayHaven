@@ -113,6 +113,63 @@ test('contact messages: inbox for the superadmin and e-mail to support', { timeo
         assert.equal(await Feedback.countDocuments({ source: 'contact' }), 1);
       });
 
+      await scenario('every active superadmin gets a bell notification that links to Messages', async () => {
+        const { Role } = await import('../models/role.schema.js');
+        const { User } = await import('../models/user.schema.js');
+        const { Notification } = await import('../models/notification.schema.js');
+        const role = await Role.create({ name: 'superadmin' });
+        const a = await User.create({ fullname: 'Super A', username: 'supa', email: 'a@sa.test', password: 'isolated-tests-only', role: role._id });
+        await User.create({ fullname: 'Super B', username: 'supb', email: 'b@sa.test', password: 'isolated-tests-only', role: role._id, isActive: false });
+        await User.create({ fullname: 'Guest', username: 'guest', email: 'g@sa.test', password: 'isolated-tests-only' });
+
+        await call(feedback.submitFeedback, { body: contactBody({ subject: '<img src=x onerror=alert(1)>' }) });
+        await settle(400);
+        const notes = await Notification.find().lean();
+        assert.equal(notes.length, 1, 'only the active superadmin');
+        assert.equal(String(notes[0].user), String(a._id));
+        assert.equal(notes[0].type, 'message');
+        assert.equal(notes[0].actionUrl, '/messages');
+        assert.equal(notes[0].title, 'New Contact us message');
+        assert.match(notes[0].message, /^Sita Gurung: /);
+
+        // the honeypot sends no notification either
+        await call(feedback.submitFeedback, { body: contactBody({ website: 'spam' }) });
+        await settle(300);
+        assert.equal(await Notification.countDocuments(), 1);
+      });
+
+      await scenario('bad input is refused: blank fields, bad email or phone, missing contact email', async () => {
+        const bad = (over) => call(feedback.submitFeedback, { body: contactBody(over) });
+        assert.equal((await bad({ fullName: '   ' })).status, 400, 'whitespace-only name');
+        assert.equal((await bad({ feedback: '\n\t ' })).status, 400, 'whitespace-only message');
+        assert.equal((await bad({ email: '' })).status, 400, 'contact form needs an email');
+        assert.equal((await bad({ email: 'not-an-email' })).status, 400);
+        assert.equal((await bad({ email: '"><script>alert(1)</script>@x.com' })).status, 400, 'no markup in the reply-to address');
+        assert.equal((await bad({ phoneNo: 'call me maybe' })).status, 400);
+        assert.equal((await bad({ phoneNo: '12' })).status, 400);
+        assert.equal((await bad({ fullName: { $gt: '' } })).status, 400, 'objects are not strings');
+        assert.equal(await Feedback.countDocuments(), 0);
+        // the Feedback form still allows no email
+        const ok = await call(feedback.submitFeedback, { body: { fullName: 'Ram', phoneNo: '+977 980-0000012', feedback: 'Nice' } });
+        assert.equal(ok.status, 201);
+      });
+
+      await scenario('a filled honeypot looks like success but saves and sends nothing', async () => {
+        await setFooterEmail('help@stayhaven.com.np');
+        const res = await call(feedback.submitFeedback, { body: contactBody({ website: 'http://spam.example' }) });
+        assert.equal(res.status, 201);
+        await settle();
+        assert.equal(await Feedback.countDocuments(), 0);
+        assert.equal(fake.seen.length, 0);
+      });
+
+      await scenario('control characters are stripped, line breaks in the message kept', async () => {
+        await call(feedback.submitFeedback, { body: contactBody({ fullName: 'Sita\u0000 Gurung\u0007', feedback: 'Line one\r\nLine two\u0000' }) });
+        const doc = await Feedback.findOne().lean();
+        assert.equal(doc.fullName, 'Sita Gurung');
+        assert.equal(doc.feedback, 'Line one\nLine two');
+      });
+
       await scenario('the superadmin inbox lists, filters, searches, updates and deletes', async () => {
         for (let i = 1; i <= 3; i += 1) await call(feedback.submitFeedback, { body: contactBody({ fullName: `Guest ${i}`, subject: `Topic ${i}` }) });
         await call(feedback.submitFeedback, { body: { fullName: 'Ram', phoneNo: '9800000012', feedback: 'Love the maps' } });

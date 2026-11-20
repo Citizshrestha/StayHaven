@@ -2,31 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { getMaintenanceStatus } from '../../core/api/services/maintenance.service';
 import MaintenanceOverlay from './MaintenanceOverlay';
+import { DASHBOARD_ROUTE_PREFIXES, matchesPrefix } from '../config/staffRoutes';
 
+// Dashboards come from the shared list; auth pages stay reachable so staff can sign in.
 const STAFF_AND_OPERATIONAL_PREFIXES = [
   '/staff',
-  '/waiter-dashboard',
-  '/kitchen-dashboard',
-  '/reception-dashboard',
-  '/housekeeping-dashboard',
-  '/maintenance-dashboard',
-  '/superadmindashboard',
-  '/usermanagement',
-  '/hotelmanagement',
-  '/finance',
-  '/member-management',
-  '/hotel-billing',
-  '/reviews',
-  '/system-config',
-  '/contentmanagement',
-  '/hoteladmin-dashboard',
-  '/roommanagement',
-  '/restaurantmanagement',
-  '/tablemanagement',
-  '/roomqrmanagement',
-  '/guest/table',
-  '/guest/room',
-  '/guest-dashboard',
+  ...DASHBOARD_ROUTE_PREFIXES,
   '/guest/login',
   '/login',
   '/forgot-password',
@@ -48,10 +29,7 @@ const PUBLIC_WEBSITE_PREFIXES = [
   '/register',
 ];
 
-const isStaffOrOperationalRoute = (pathname) =>
-  STAFF_AND_OPERATIONAL_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-  );
+const isStaffOrOperationalRoute = (pathname) => matchesPrefix(pathname, STAFF_AND_OPERATIONAL_PREFIXES);
 
 const isPublicWebsiteRoute = (pathname) => {
   if (pathname === '/') return true;
