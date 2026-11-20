@@ -168,6 +168,14 @@ const StringList = ({ label, items, onChange, placeholder }) => {
 /* ─────────────────────────────────────────────
    GENERIC FIELD RENDERER
 ───────────────────────────────────────────── */
+// What an empty box starts as, for each kind of field.
+const blankFor = (f) => {
+  if (f.type === 'checkbox') return false;
+  if (f.type === 'repeater' || f.type === 'string-list') return [];
+  if (f.type === 'group') return {};
+  return '';
+};
+
 const FieldRenderer = ({ field, value, onChange }) => {
   const { label, type, placeholder, options, fields: subFields } = field;
 
@@ -266,6 +274,28 @@ const FieldRenderer = ({ field, value, onChange }) => {
         onChange={onChange}
         placeholder={placeholder}
       />
+    );
+  }
+
+  if (type === 'group') {
+    // One set of boxes that saves as a single object (e.g. the footer's contact details).
+    const obj = value && typeof value === 'object' ? value : {};
+    return (
+      <div className="cm-field-group">
+        <span className="cm-field-label">{label}</span>
+        {(subFields || []).map((f) => (
+          <label key={f.key} className="cm-field-group">
+            <span className="cm-field-label">{f.label}</span>
+            <input
+              type="text"
+              className="cm-input"
+              placeholder={f.placeholder || ''}
+              value={obj[f.key] || ''}
+              onChange={(e) => onChange({ ...obj, [f.key]: e.target.value })}
+            />
+          </label>
+        ))}
+      </div>
     );
   }
 
@@ -407,9 +437,7 @@ const ContentListTab = ({ contentType, fields, cardTitle, cardSubtitle, accent }
   const openCreate = () => {
     const blank = {};
     fields.forEach((f) => {
-      if (f.type === 'checkbox') blank[f.key] = false;
-      else if (f.type === 'repeater' || f.type === 'string-list') blank[f.key] = [];
-      else blank[f.key] = '';
+      blank[f.key] = blankFor(f);
     });
     setFormData(blank);
     setEditingItem(null);
@@ -419,7 +447,7 @@ const ContentListTab = ({ contentType, fields, cardTitle, cardSubtitle, accent }
   const openEdit = (item) => {
     const prefilled = {};
     fields.forEach((f) => {
-      prefilled[f.key] = item[f.key] ?? (f.type === 'checkbox' ? false : f.type === 'repeater' || f.type === 'string-list' ? [] : '');
+      prefilled[f.key] = item[f.key] ?? blankFor(f);
     });
     setFormData(prefilled);
     setEditingItem(item);
@@ -689,7 +717,7 @@ const SingletonTab = ({ contentType, fields, autoPublish }) => {
       setDoc(data);
       const prefilled = {};
       fields.forEach((f) => {
-        prefilled[f.key] = data?.[f.key] ?? (f.type === 'checkbox' ? false : f.type === 'repeater' || f.type === 'string-list' ? [] : '');
+        prefilled[f.key] = data?.[f.key] ?? blankFor(f);
       });
       setFormData(prefilled);
     } catch {
@@ -1287,7 +1315,7 @@ const FOOTER_FIELDS = [
     { key: 'label', label: 'Label', placeholder: 'e.g. Pokhara' },
     { key: 'href', label: 'URL', placeholder: '/hotels' },
   ]},
-  { key: 'contactInfo', label: 'Contact Info', type: 'repeater', fields: [
+  { key: 'contactInfo', label: 'Contact Info', type: 'group', fields: [
     { key: 'address', label: 'Address', placeholder: 'Thamel, Kathmandu' },
     { key: 'phone', label: 'Phone', placeholder: '+977 01-2136 567' },
     { key: 'email', label: 'Email', placeholder: 'support@stayhaven.com.np' },
@@ -1383,6 +1411,15 @@ const TABS = [
     contentType: 'site-settings',
     autoPublish: true,
     fields: SITE_SETTINGS_FIELDS,
+  },
+  {
+    id: 'footer',
+    label: 'Footer & contact',
+    icon: 'call',
+    type: 'singleton',
+    contentType: 'footer',
+    autoPublish: true,
+    fields: FOOTER_FIELDS,
   },
   {
     id: 'faq',
