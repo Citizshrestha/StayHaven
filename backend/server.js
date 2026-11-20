@@ -29,6 +29,7 @@ import receptionRoutes from "./routes/receptionRoutes.js";
 import webhookRoutes from "./routes/webhookRoutes.js";
 import healthRoutes from "./routes/healthRoutes.js";
 import feedbackRoutes from "./routes/feedbackRoutes.js";
+import messageRoutes from "./routes/messageRoutes.js";
 import superadminRoutes from "./routes/superadminRoutes.js";
 import financeRoutes from "./routes/finance.routes.js";
 import reviewModerationRoutes from "./routes/reviewModeration.routes.js";
@@ -386,6 +387,7 @@ app.use("/api/v1/guest/portal", guestDashboardRoutes); // Guest dashboard (authe
 app.use("/api/v1/reception", receptionRoutes); // Reception dashboard APIs (authenticated)
 app.use("/api/v1/webhooks", webhookRoutes);    // Payment gateway webhooks (public)
 app.use("/api/v1/feedback", feedbackRoutes);   // Feedback submission (public + admin)
+app.use("/api/v1/superadmin/messages", messageRoutes);   // Superadmin inbox for Contact us and Feedback
 app.use("/api/v1/superadmin", superadminRoutes); // Super Admin platform management (superadmin only)
 app.use("/api/v1/superadmin/finance", financeRoutes); // Super Admin finance module
 app.use("/api/v1/superadmin/reviews", reviewModerationRoutes); // Super Admin review moderation
