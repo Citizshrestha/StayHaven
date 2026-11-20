@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Loader2, CheckCircle, XCircle, Clock, Home, RefreshCw } from 'lucide-react';
+import { Loader2, CheckCircle, XCircle, Clock, Home, RefreshCw, ArrowLeft } from 'lucide-react';
 import {
   completePaymentCheckout,
   getBookingDetails,
@@ -54,6 +54,7 @@ const PaymentCallback = () => {
   const [targetType, setTargetType] = useState(null);
   const [paymentDetails, setPaymentDetails] = useState(null);
   const [needsLogin, setNeedsLogin] = useState(false);
+  const [retryHotelId, setRetryHotelId] = useState(null);
   const [run, setRun] = useState({ count: 0, verify: true });
   const retryLock = useRef(false);
 
@@ -114,6 +115,13 @@ const PaymentCallback = () => {
         setMessage('');
 
         if (TERMINAL_STATUSES.has(nextStatus)) completePaymentCheckout(attemptId);
+        if (['failed', 'cancelled', 'expired'].includes(nextStatus) && payment.targetType === 'booking' && payment.targetId) {
+          // So the guest can go back to the same hotel and pay again.
+          try {
+            const booking = await getBookingDetails(payment.targetId, { signal: controller.signal });
+            if (active && /^[a-f\d]{24}$/i.test(String(booking.hotelId || ''))) setRetryHotelId(String(booking.hotelId));
+          } catch { /* the buttons below still work without it */ }
+        }
         if (nextStatus === 'succeeded') {
           confirmedSuccess = true;
           if (payment.targetType === 'booking' && payment.targetId) {
@@ -220,6 +228,17 @@ const PaymentCallback = () => {
           </div>
         )}
         <div className="flex flex-col gap-3">
+          {unsuccessful && targetType === 'booking' && (
+            <button onClick={() => navigate(retryHotelId ? `/hotels/${retryHotelId}` : '/hotels')} className="flex items-center justify-center gap-2 px-6 py-3 bg-teal-600 text-white font-semibold rounded-xl">
+              <ArrowLeft className="w-5 h-5" />
+              {retryHotelId ? 'Back to the hotel to try again' : 'Back to hotels'}
+            </button>
+          )}
+          {unsuccessful && targetType !== 'booking' && (
+            <button onClick={() => navigate(destination)} className="flex items-center justify-center gap-2 px-6 py-3 bg-teal-600 text-white font-semibold rounded-xl">
+              <ArrowLeft className="w-5 h-5" /> Back to try again
+            </button>
+          )}
           {needsLogin && <button className="px-6 py-3 bg-teal-600 text-white rounded-xl" onClick={() => navigate(`/guest/login?paymentAttempt=${attemptId}`)}>Sign in to check this payment</button>}
           {validAttempt && (
             <button

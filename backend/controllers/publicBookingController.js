@@ -453,6 +453,7 @@ export const getBookingDetails = asyncHandler(async (req, res) => {
       checkOut: booking.checkOut,
       guests: booking.guests,
       guestInfo: booking.guestInfo,
+      hotelId: booking.hotel?._id,
       hotelName: booking.hotel?.name,
       hotelAddress: booking.hotel?.location?.address,
       hotelImage: booking.hotel?.images?.[0],
