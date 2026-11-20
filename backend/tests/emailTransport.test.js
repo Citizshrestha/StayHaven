@@ -13,6 +13,7 @@ const startFakeBrevo = async () => {
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
       if (req.url === '/v3/account') {
+        if (req.headers['api-key'] === 'restricted-key') { res.statusCode = 403; return res.end(JSON.stringify({ message: 'Key not allowed' })); }
         if (req.headers['api-key'] !== 'good-key') { res.statusCode = 401; return res.end(JSON.stringify({ message: 'Key not found', code: 'unauthorized' })); }
         return res.end(JSON.stringify({ email: 'owner@example.test' }));
       }
@@ -78,6 +79,9 @@ test('mail goes over Brevo HTTPS when BREVO_API_KEY is set', async () => {
     assert.equal(await transporter.verify(), true);
     process.env.BREVO_API_KEY = 'wrong-key';
     await assert.rejects(() => transporter.verify(), /Brevo rejected the API key/);
+    // a restricted key (no account permission) is still a real key
+    process.env.BREVO_API_KEY = 'restricted-key';
+    assert.equal(await transporter.verify(), true);
   } finally {
     for (const [k, v] of Object.entries({ BREVO_API_KEY: saved.key, BREVO_API_URL: saved.url, SMTP_USER: saved.user, SMTP_PASS: saved.pass })) {
       if (v === undefined) delete process.env[k]; else process.env[k] = v;
