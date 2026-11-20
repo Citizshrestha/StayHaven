@@ -42,7 +42,7 @@ test('FAQ, privacy and terms pages', { timeout: 600000 }, async () => {
     res = await call(pages.getPublicLegal, null, { params: { kind: 'cookies' } });
     assert.equal(res.status, 404);
     res = await call(pages.getPagesSummary, null);
-    assert.deepEqual(res.body.data, { faq: 0, privacy: null, terms: null });
+    assert.deepEqual(res.body.data, { faq: 0, privacy: null, terms: null, policy: { vatRate: 13, fullRefundHours: 48, partRefundHours: 24, partRefundPercent: 50 } });
 
     // ── Drafts are checked ──
     res = await call(pages.saveLegalDraft, admin, { params: { kind: 'terms' }, body: { title: 'Terms', sections: [{ heading: 'Refunds', body: '' }] } });

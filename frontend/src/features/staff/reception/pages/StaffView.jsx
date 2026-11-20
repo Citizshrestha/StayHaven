@@ -142,7 +142,6 @@ const StaffView = ({ onMessageStaff }) => {
         try {
             await receptionApi.notifyManagerAboutStaff(reportModal.staff._id, reportReason, reportUrgency);
             toast.success('Issue reported to management successfully.', {
-                position: 'top-right',
                 autoClose: 3000,
                 hideProgressBar: false,
                 closeOnClick: true,
@@ -155,7 +154,6 @@ const StaffView = ({ onMessageStaff }) => {
             setReportUrgency('normal');
         } catch (err) {
             toast.error('Failed to report: ' + (err.response?.data?.message || err.message), {
-                position: 'top-right',
                 autoClose: 4000,
                 hideProgressBar: false,
                 closeOnClick: true,

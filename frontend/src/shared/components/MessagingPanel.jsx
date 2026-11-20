@@ -16,6 +16,8 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { toast } from 'react-toastify';
+import { useConfirm } from '../../core/hooks/useConfirm';
 import {
     MessageCircle, X, Search, Send, Phone, PhoneOff, PhoneIncoming,
     ArrowLeft, Mic, MicOff, Volume2, VolumeX, Users, User, Loader2,
@@ -386,6 +388,7 @@ const MessagingPanel = ({
     defaultRecipient = null,
     showFab = true
 }) => {
+    const [confirm, confirmDialog] = useConfirm();
     const { isDark } = useTheme();
     const { subscribe, emit, isConnected } = useSocket();
 
@@ -1244,7 +1247,8 @@ const MessagingPanel = ({
     // Handle conversation actions
     const handleDeleteConversation = async (partnerId, e) => {
         e?.stopPropagation();
-        if (!window.confirm('Delete this conversation? This cannot be undone.')) return;
+        const ok = await confirm({ title: 'Delete this conversation?', message: 'The messages are removed for you. This cannot be undone.', confirmText: 'Delete', variant: 'danger' });
+        if (!ok) return;
         
         try {
             await messagingApi.deleteConversation(partnerId, hotelId);
@@ -1257,7 +1261,7 @@ const MessagingPanel = ({
             }
         } catch (err) {
             console.error('Failed to delete conversation:', err);
-            alert('Failed to delete conversation. Please try again.');
+            toast.error('The conversation could not be deleted. Please try again.');
         }
     };
 
@@ -1274,7 +1278,7 @@ const MessagingPanel = ({
             }
         } catch (err) {
             console.error('Failed to archive conversation:', err);
-            alert('Failed to archive conversation. Please try again.');
+            toast.error('The conversation could not be archived. Please try again.');
         }
     };
 
@@ -1296,7 +1300,7 @@ const MessagingPanel = ({
             setActiveConvMenu(null);
         } catch (err) {
             console.error('Failed to mute/unmute conversation:', err);
-            alert('Failed to update mute status. Please try again.');
+            toast.error('Mute could not be changed. Please try again.');
         }
     };
 
@@ -1311,7 +1315,7 @@ const MessagingPanel = ({
             setActiveConvMenu(null);
         } catch (err) {
             console.error('Failed to mark as unread:', err);
-            alert('Failed to mark as unread. Please try again.');
+            toast.error('Could not mark it as unread. Please try again.');
         }
     };
 
@@ -1895,6 +1899,7 @@ const MessagingPanel = ({
 
     return (
         <>
+            {confirmDialog}
             {/* Floating Action Button */}
             {showFab && (
                 <button className="msg-fab" onClick={onToggle} title="Messages">

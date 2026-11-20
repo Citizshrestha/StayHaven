@@ -188,7 +188,6 @@ const HousekeepingView = () => {
     } catch (err) {
       fetchRooms(true);
       toast.error(err?.response?.data?.message || 'Failed to update room status. Please try again.', {
-        position: 'top-right',
         autoClose: 4000,
         hideProgressBar: false,
         closeOnClick: true,
@@ -230,7 +229,6 @@ const HousekeepingView = () => {
       ));
 
       toast.success('Staff assigned successfully', {
-        position: 'top-right',
         autoClose: 3000,
         theme: isDark ? 'dark' : 'light',
       });
@@ -240,7 +238,6 @@ const HousekeepingView = () => {
       fetchRooms(true);
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Failed to assign staff. Please try again.', {
-        position: 'top-right',
         autoClose: 4000,
         theme: isDark ? 'dark' : 'light',
       });

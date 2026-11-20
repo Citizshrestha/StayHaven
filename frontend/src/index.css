@@ -172,6 +172,13 @@ select {
   --input-focus: #34d399;
 }
 
+/* Phone bottom bars that toasts, the install banner and the chat button must
+   sit above (dashboards with their own menus set this in their CSS). */
+@media (max-width: 1023px) {
+  :root:has([data-bottom-bar="guest"]) { --bottom-nav-height: 60px; }
+  :root:has([data-bottom-bar="booking"]) { --bottom-nav-height: 84px; }
+}
+
 /* Fix Toastify container to prevent white gaps below footer */
 .Toastify {
   z-index: 9999;
@@ -185,7 +192,7 @@ select {
 
 .Toastify__toast {
   pointer-events: auto;
-  margin-bottom: 12px; /* Space between toasts */
+  margin-bottom: 8px; /* Space between toasts */
   border-radius: 8px; /* Rounded corners */
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); /* Better shadow */
   font-family: 'Nunito', sans-serif; /* Consistent font */

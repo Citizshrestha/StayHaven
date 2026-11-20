@@ -123,10 +123,10 @@ const RequestsView = () => {
     );
     const label = `Request #${data.requestNumber || 'N/A'}`;
     if (data.status === 'resolved') {
-      toast.success(`${label} has been resolved`, { position: 'top-center' });
+      toast.success(`${label} has been resolved`);
       setAnnouncement(`${label} has been resolved`);
     } else if (data.status === 'in-progress') {
-      toast.info(`${label} is being handled`, { position: 'top-center' });
+      toast.info(`${label} is being handled`);
       setAnnouncement(`${label} is being handled`);
     }
   }, []);

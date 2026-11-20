@@ -12,6 +12,7 @@ import {
   CalendarDays, MapPin, BedDouble, Clock, AlertTriangle, RefreshCw, Edit2, X, Hash, Copy, Check, Info, CheckCircle2, Star,
 } from 'lucide-react';
 import { getGuestBookings, modifyBooking, cancelBooking, getMyReviews } from '../guestDashboardApi';
+import { usePagesSummary } from '../../../../core/hooks/usePagesSummary';
 import RateStaySheet from '../components/RateStaySheet';
 import StarRow from '../components/StarRow';
 import { cn } from '../../../../core/utils/cn';
@@ -531,17 +532,22 @@ ModifyBookingSheet.propTypes = {
 // Cancel booking
 // ─────────────────────────────────────────
 
-// Local estimate only — mirrors bookingController.cancelBooking. The server's
-// `refund` in the cancel response is authoritative and is shown afterwards.
-const estimateRefund = (booking) => {
+// Local estimate only, with the server's own rule (backend/utils/cancellationPolicy.js,
+// sent with the pages summary) and on the money actually paid, as the server
+// does. The `refund` in the cancel response is authoritative and is shown afterwards.
+const estimateRefund = (booking, rule) => {
+  const { fullRefundHours: full = 48, partRefundHours: part = 24, partRefundPercent: pct = 50 } = rule || {};
+  const paid = booking.paymentStatus === 'paid' ? Number(booking.totalAmount) || 0
+    : booking.paymentStatus === 'partial' ? Math.max(0, Number(booking.paidAmount) || 0) : 0;
   const hours = hoursUntil(booking.checkIn);
-  const percentage = hours >= 48 ? 100 : hours >= 24 ? 50 : 0;
-  const policy = hours >= 48
-    ? 'Full refund (48+ hours before check-in)'
-    : hours >= 24
-      ? '50% refund (24–48 hours before check-in)'
-      : 'No refund (less than 24 hours before check-in)';
-  return { amount: ((Number(booking.totalAmount) || 0) * percentage) / 100, percentage, policy };
+  if (paid <= 0) return { amount: 0, percentage: 0, policy: 'Nothing has been paid, so there is nothing to refund' };
+  const percentage = hours >= full ? 100 : hours >= part ? pct : 0;
+  const policy = hours >= full
+    ? `Full refund (${full}+ hours before check-in)`
+    : hours >= part
+      ? `${pct}% refund (${part}–${full} hours before check-in)`
+      : `No refund (less than ${part} hours before check-in)`;
+  return { amount: Math.round(paid * percentage) / 100, percentage, policy };
 };
 
 const CancelBookingSheet = ({ booking, onClose, onDone }) => {
@@ -549,7 +555,9 @@ const CancelBookingSheet = ({ booking, onClose, onDone }) => {
   const [reason, setReason] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [result, setResult] = useState(null); // server refund after success
-  const estimate = useMemo(() => estimateRefund(booking), [booking]);
+  const { summary } = usePagesSummary();
+  const rule = summary?.policy;
+  const estimate = useMemo(() => estimateRefund(booking, rule), [booking, rule]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

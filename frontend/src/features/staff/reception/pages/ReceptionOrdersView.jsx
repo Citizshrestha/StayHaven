@@ -912,7 +912,6 @@ const ReceptionOrdersView = () => {
       // Show toast notification for status changes
       if (data.orderNumber && data.status) {
         toast.info(`Order #${data.orderNumber} is now ${data.status}`, {
-          position: 'top-right',
           autoClose: 3000,
           style: { 
             background: 'linear-gradient(135deg, #3B82F6, #2563EB)', 
@@ -933,7 +932,6 @@ const ReceptionOrdersView = () => {
       if (data.order?.orderNumber) {
         toast.success(`New order #${data.order.orderNumber} received!`, {
           toastId: `new-order-${data.order._id || data.order.orderNumber}`,
-          position: 'top-right',
           autoClose: 3000,
           style: { 
             background: 'linear-gradient(135deg, #059669, #10b981)', 
@@ -953,7 +951,6 @@ const ReceptionOrdersView = () => {
       // Show toast notification for order updates
       if (data.orderNumber) {
         toast.info(`Order #${data.orderNumber} was updated`, {
-          position: 'top-right',
           autoClose: 3000,
           style: { 
             background: 'linear-gradient(135deg, #8B5CF6, #7C3AED)', 
@@ -971,7 +968,6 @@ const ReceptionOrdersView = () => {
       
       if (data.orderNumber) {
         toast.success(`📄 Bill sent for Order #${data.orderNumber}. Guest will make payment.`, {
-          position: 'top-right',
           autoClose: 3000,
           style: { 
             background: 'linear-gradient(135deg, #3B82F6, #2563EB)', 
@@ -1011,7 +1007,6 @@ const ReceptionOrdersView = () => {
     const hasItems = newOrder.items.some(i => i.name && Number(i.quantity) > 0 && Number(i.price) >= 0);
     if (!hasItems) {
       toast.error('Add at least one valid item before creating an order.', {
-        position: 'top-right',
         autoClose: 4000,
         style: { background: 'linear-gradient(135deg, #dc2626, #ef4444)', color: '#fff', fontWeight: 600 },
       });
@@ -1019,7 +1014,6 @@ const ReceptionOrdersView = () => {
     }
     if (newOrder.orderType === 'roomService' && !newOrder.roomNumber.trim()) {
       toast.error('Room number is required for room service.', {
-        position: 'top-right',
         autoClose: 4000,
         style: { background: 'linear-gradient(135deg, #dc2626, #ef4444)', color: '#fff', fontWeight: 600 },
       });
@@ -1027,7 +1021,6 @@ const ReceptionOrdersView = () => {
     }
     if (newOrder.orderType === 'dineIn' && !newOrder.tableNumber.trim()) {
       toast.error('Table number is required for dine-in orders.', {
-        position: 'top-right',
         autoClose: 4000,
         style: { background: 'linear-gradient(135deg, #dc2626, #ef4444)', color: '#fff', fontWeight: 600 },
       });
@@ -1052,7 +1045,6 @@ const ReceptionOrdersView = () => {
       resetCreateForm();
       await loadOrders();
       toast.success('Order created successfully!', {
-        position: 'top-right',
         autoClose: 3000,
         style: { background: 'linear-gradient(135deg, #059669, #10b981)', color: '#fff', fontWeight: 600 },
       });
@@ -1060,7 +1052,6 @@ const ReceptionOrdersView = () => {
       const msg = err?.response?.data?.message || 'Failed to create order.';
       setError(msg);
       toast.error(msg, {
-        position: 'top-right',
         autoClose: 4000,
         style: { background: 'linear-gradient(135deg, #dc2626, #ef4444)', color: '#fff', fontWeight: 600 },
       });
@@ -1078,7 +1069,6 @@ const ReceptionOrdersView = () => {
         delivered: 'Delivered',
       };
       toast.success(`Order marked as ${statusLabels[status] || status}!`, {
-        position: 'top-right',
         autoClose: 3000,
         style: { background: 'linear-gradient(135deg, #059669, #10b981)', color: '#fff', fontWeight: 600 },
       });
@@ -1086,7 +1076,6 @@ const ReceptionOrdersView = () => {
       const msg = err?.response?.data?.message || 'Failed to update order status.';
       setError(msg);
       toast.error(msg, {
-        position: 'top-right',
         autoClose: 4000,
         style: { background: 'linear-gradient(135deg, #dc2626, #ef4444)', color: '#fff', fontWeight: 600 },
       });
@@ -1112,7 +1101,6 @@ const ReceptionOrdersView = () => {
       setShowEdit(false); setSelectedOrder(null);
       await loadOrders();
       toast.success('Order updated successfully!', {
-        position: 'top-right',
         autoClose: 3000,
         style: { background: 'linear-gradient(135deg, #059669, #10b981)', color: '#fff', fontWeight: 600 },
       });
@@ -1120,7 +1108,6 @@ const ReceptionOrdersView = () => {
       const msg = err?.response?.data?.message || 'Failed to update order details.';
       setError(msg);
       toast.error(msg, {
-        position: 'top-right',
         autoClose: 4000,
         style: { background: 'linear-gradient(135deg, #dc2626, #ef4444)', color: '#fff', fontWeight: 600 },
       });
@@ -1138,7 +1125,6 @@ const ReceptionOrdersView = () => {
       setDeleteConfirm(null);
       await loadOrders();
       toast.success('Order deleted successfully!', {
-        position: 'top-right',
         autoClose: 3000,
         style: { background: 'linear-gradient(135deg, #059669, #10b981)', color: '#fff', fontWeight: 600 },
       });
@@ -1146,7 +1132,6 @@ const ReceptionOrdersView = () => {
       const msg = err?.response?.data?.message || 'Failed to delete order.';
       setError(msg);
       toast.error(msg, {
-        position: 'top-right',
         autoClose: 4000,
         style: { background: 'linear-gradient(135deg, #dc2626, #ef4444)', color: '#fff', fontWeight: 600 },
       });

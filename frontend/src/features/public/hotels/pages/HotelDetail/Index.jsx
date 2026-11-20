@@ -510,7 +510,7 @@ const HotelDetail = () => {
 
             {/* Sticky reserve bar for phones/tablets */}
             {!mobileBookingOpen && selectedRoom && (
-              <div className="lg:hidden fixed bottom-0 inset-x-0 z-[90] bg-white/95 backdrop-blur border-t border-[rgba(0,191,166,0.25)] shadow-[0_-8px_24px_rgba(0,0,0,0.08)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <div data-bottom-bar="booking" className="lg:hidden fixed bottom-0 inset-x-0 z-[90] bg-white/95 backdrop-blur border-t border-[rgba(0,191,166,0.25)] shadow-[0_-8px_24px_rgba(0,0,0,0.08)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs text-[#546E7A] truncate">{selectedRoom.roomName || selectedRoom.title || 'Room'}</p>

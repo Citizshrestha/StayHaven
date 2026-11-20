@@ -1260,7 +1260,6 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
       });
 
       toast.success('Guest checked out successfully!', {
-        position: 'top-right',
         autoClose: 3000,
         hideProgressBar: false,
         closeOnClick: true,
@@ -1670,7 +1669,6 @@ export const RoomChangeModal = ({ isOpen, onClose, isDark, activeBookingId, hote
       });
 
       toast.success('Room changed successfully!', {
-        position: 'top-right',
         autoClose: 3000,
         hideProgressBar: false,
         closeOnClick: true,

@@ -416,7 +416,7 @@ const GuestRoomView = () => {
           <div className="guest-header">
             <div className="guest-header-icon" aria-hidden="true">{Icons.Room}</div>
             <h1>{hotelData?.name || 'Hotel'}</h1>
-            <p>Room service • Available 24/7</p>
+            <p>Room service and requests</p>
           </div>
 
           <div className="guest-info">

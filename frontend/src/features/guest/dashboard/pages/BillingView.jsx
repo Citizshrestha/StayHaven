@@ -220,14 +220,16 @@ const BillingView = () => {
         </section>
       )}
 
-      <div className="grid grid-cols-3 gap-3 sm:gap-4 mb-5">
-        <StatCard icon={Receipt} tone="indigo" label="Total invoices" value={<span className="guestNum">{totals.totalInvoices}</span>} />
-        <StatCard icon={Wallet} tone="success" label="Total paid" value={formatMoney(totals.totalPaid, 0)} />
+      {/* Phones: the amount gets its own row so it is never cut off. */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-5">
+        <StatCard icon={Wallet} tone="success" label="Total paid" value={formatMoney(totals.totalPaid, 0)} className="col-span-2 sm:col-span-1 sm:order-2" />
+        <StatCard icon={Receipt} tone="indigo" label="Total invoices" value={<span className="guestNum">{totals.totalInvoices}</span>} className="sm:order-1" />
         <StatCard
           icon={Clock}
           tone={totals.dueCount > 0 ? 'warning' : 'neutral'}
           label="Awaiting payment"
           value={<span className="guestNum">{totals.dueCount}</span>}
+          className="sm:order-3"
         />
       </div>
 

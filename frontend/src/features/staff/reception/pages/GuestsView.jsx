@@ -164,7 +164,6 @@ const GuestsView = ({ onMessageGuest }) => {
       await reloadGuests();
     } catch (err) {
       toast.error('Failed to update guest status: ' + (err.response?.data?.message || err.message), {
-        position: 'top-right',
         autoClose: 4000,
         hideProgressBar: false,
         closeOnClick: true,
@@ -194,7 +193,6 @@ const GuestsView = ({ onMessageGuest }) => {
       await reloadGuests();
     } catch (err) {
       toast.error('Failed to update blacklist: ' + (err.response?.data?.message || err.message), {
-        position: 'top-right',
         autoClose: 4000,
         hideProgressBar: false,
         closeOnClick: true,

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useConfirm } from '../../../../core/hooks/useConfirm';
 import { useTheme } from '../../../../core/hooks/useTheme';
 import {
     Search,
@@ -36,6 +37,7 @@ import { toast } from 'react-toastify';
 import './RoomsView.css';
 
 const RoomsView = () => {
+    const [confirm, confirmDialog] = useConfirm();
     const { isDark } = useTheme();
     const [rooms, setRooms] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -225,7 +227,6 @@ const RoomsView = () => {
             }
         } catch {
             toast.error('Failed to update room status. Please try again.', {
-                position: 'top-right',
                 autoClose: 4000,
                 hideProgressBar: false,
                 closeOnClick: true,
@@ -256,9 +257,12 @@ const RoomsView = () => {
     const handleBulkRoomStatusUpdate = async (newStatus) => {
         if (selectedRoomIds.length === 0) return;
 
-        const confirmed = window.confirm(
-            `Are you sure you want to update ${selectedRoomIds.length} room(s) to ${newStatus}?`
-        );
+        const count = selectedRoomIds.length;
+        const confirmed = await confirm({
+            title: `Change ${count} room${count === 1 ? '' : 's'} to ${newStatus}?`,
+            message: `The ${count === 1 ? 'room' : 'rooms'} you ticked will be set to "${newStatus}". Housekeeping and the room board update straight away.`,
+            confirmText: `Set to ${newStatus}`,
+        });
 
         if (!confirmed) return;
 
@@ -280,7 +284,6 @@ const RoomsView = () => {
                 const failedCount = res.data?.failed?.length || 0;
 
                 toast.success(`Bulk update completed: ${successCount} successful, ${failedCount} failed`, {
-                    position: 'top-right',
                     autoClose: 4000,
                     theme: isDark ? 'dark' : 'light',
                 });
@@ -289,7 +292,6 @@ const RoomsView = () => {
             }
         } catch (err) {
             toast.error(err.response?.data?.message || 'Bulk update failed. Please try again.', {
-                position: 'top-right',
                 autoClose: 4000,
                 theme: isDark ? 'dark' : 'light',
             });
@@ -301,6 +303,7 @@ const RoomsView = () => {
 
     return (
         <div className={`rooms-view ${isDark ? 'dark' : ''}`}>
+            {confirmDialog}
             {!!loadError && (
                 <div style={{ marginBottom: 14, padding: '12px 14px', borderRadius: 10, border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                     <span style={{ fontSize: 13, fontWeight: 500 }}>{loadError}</span>

@@ -16,6 +16,7 @@ const TABS = [
 const GuestBottomNav = ({ chatUnread = 0 }) => (
   <nav
     aria-label="Guest portal"
+    data-bottom-bar="guest"
     className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-(--g-surface) border-t border-(--g-border) shadow-(--g-shadow-lg) pb-[env(safe-area-inset-bottom)]"
   >
     <ul className="grid grid-cols-5 h-[60px]">
@@ -41,7 +42,8 @@ const GuestBottomNav = ({ chatUnread = 0 }) => (
                     </span>
                   )}
                 </span>
-                <span className="max-w-full truncate px-1">{label}</span>
+                {/* Slightly smaller on the narrowest phones so "Bookings" fits whole. */}
+                <span className="max-w-full truncate px-0.5 text-[11px] min-[360px]:text-[12px] sm:px-1">{label}</span>
               </>
             )}
           </NavLink>

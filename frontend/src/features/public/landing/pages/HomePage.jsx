@@ -9,11 +9,12 @@ import {
   Search, MapPin, Calendar, Users, ChevronRight,
   Building, Shield, Clock, BadgeCheck, ArrowRight,
   Star, Quote, BadgeDollarSign, CalendarX2,
-  HeadphonesIcon, TrendingDown, Leaf, ConciergeBell,
+  HeadphonesIcon, TrendingDown, Wallet, ConciergeBell,
   BarChart3, MessageSquare, BadgePercent, Lock, CreditCard, Building2
 } from 'lucide-react';
 import { useContent } from '../../../../core/hooks/useContent';
 import { usePublicStats, formatCount } from '../../../../core/hooks/usePublicStats';
+import { usePagesSummary } from '../../../../core/hooks/usePagesSummary';
 import SmartImage from '../../../../shared/components/SmartImage';
 import InitialsAvatar from '../../../../shared/components/InitialsAvatar';
 import { usePageMeta } from '../../hotels/lib/pageMeta';
@@ -525,6 +526,9 @@ const HeroBadges = ({ settings, stats }) => {
 
 // Trust Strip Component
 const TrustStrip = ({ stats }) => {
+  // The refund rule comes from the server (the same rule the Terms page shows).
+  const { summary } = usePagesSummary();
+  const fullRefundHours = summary?.policy?.fullRefundHours;
   const trustItems = [
     {
       icon: Building,
@@ -544,29 +548,29 @@ const TrustStrip = ({ stats }) => {
     },
     {
       icon: Clock,
-      title: 'Real-time Service',
-      description: 'Instant booking confirmation',
+      title: 'Quick confirmation',
+      description: 'Online payments confirm your booking straight away',
       gradient: 'from-cyan-400 to-cyan-600',
       glow: 'group-hover:shadow-cyan-200',
     },
     {
       icon: BadgeCheck,
-      title: 'Verified Properties',
-      description: 'Quality assured stays',
+      title: 'Checked hotels',
+      description: 'Every hotel is approved by our team before listing',
       gradient: 'from-teal-500 to-teal-700',
       glow: 'group-hover:shadow-teal-200',
     },
     {
       icon: CalendarX2,
-      title: 'Easy Cancellation',
-      description: 'Hassle-free refund policy',
+      title: 'Clear refunds',
+      description: fullRefundHours ? `Full refund up to ${fullRefundHours} hours before check-in` : 'Refund rules shown before you book',
       gradient: 'from-sky-400 to-sky-600',
       glow: 'group-hover:shadow-sky-200',
     },
     {
       icon: HeadphonesIcon,
-      title: '24/7 Support',
-      description: 'Always here to help you',
+      title: 'Help during your stay',
+      description: 'Message the front desk from your phone',
       gradient: 'from-indigo-400 to-indigo-600',
       glow: 'group-hover:shadow-indigo-200',
     },
@@ -956,16 +960,17 @@ const HowItWorks = () => {
 
 // For Everyone Component
 const ForEveryone = () => {
+  const navigate = useNavigate();
   const travelerFeatures = [
-    { icon: BadgePercent, text: 'Best-price guarantee' },
-    { icon: Users, text: 'Real guest reviews' },
-    { icon: HeadphonesIcon, text: 'In-hotel service requests' },
+    { icon: BadgePercent, text: 'Member discounts on rooms' },
+    { icon: Users, text: 'Reviews from guests who stayed' },
+    { icon: HeadphonesIcon, text: 'Room service and requests from your phone' },
   ];
 
   const managerFeatures = [
-    { icon: BarChart3, text: 'Channel manager' },
-    { icon: MessageSquare, text: 'Automated messaging' },
-    { icon: Shield, text: 'Analytics dashboard' },
+    { icon: Building2, text: 'Front desk, restaurant and housekeeping in one place' },
+    { icon: MessageSquare, text: 'Automatic emails to guests' },
+    { icon: BarChart3, text: 'Reports on rooms and money' },
   ];
 
   return (
@@ -999,7 +1004,7 @@ const ForEveryone = () => {
                 For travelers
               </h3>
               <p className="text-white/90 mb-6 text-base">
-                Book smarter, stay longer, and enjoy exclusive benefits.
+                Find a hotel across Nepal, pay online and manage your whole stay from your phone.
               </p>
               <div className="space-y-3 mb-6">
                 {travelerFeatures.map((feature, index) => (
@@ -1009,8 +1014,8 @@ const ForEveryone = () => {
                   </div>
                 ))}
               </div>
-              <button className="bg-white text-gray-900 px-6 py-3 rounded-2xl font-semibold hover:bg-gray-100 transition-colors inline-flex items-center">
-                Explore more
+              <button type="button" onClick={() => navigate('/hotels')} className="bg-white text-gray-900 px-6 py-3 rounded-2xl font-semibold hover:bg-gray-100 transition-colors inline-flex items-center">
+                Browse hotels
                 <ArrowRight className="w-5 h-5 ml-2" />
               </button>
             </div>
@@ -1033,7 +1038,7 @@ const ForEveryone = () => {
                 For hotel managers
               </h3>
               <p className="text-white/90 mb-6 text-base">
-                Manage bookings, automate workflows, and boost revenue.
+                Run bookings, rooms, the restaurant and housekeeping from one system.
               </p>
               <div className="space-y-3 mb-6">
                 {managerFeatures.map((feature, index) => (
@@ -1043,8 +1048,8 @@ const ForEveryone = () => {
                   </div>
                 ))}
               </div>
-              <button className="bg-white text-gray-900 px-6 py-3 rounded-2xl font-semibold hover:bg-gray-100 transition-colors inline-flex items-center">
-                Learn more
+              <button type="button" onClick={() => navigate('/contactus')} className="bg-white text-gray-900 px-6 py-3 rounded-2xl font-semibold hover:bg-gray-100 transition-colors inline-flex items-center">
+                List your hotel
                 <ArrowRight className="w-5 h-5 ml-2" />
               </button>
             </div>
@@ -1057,17 +1062,23 @@ const ForEveryone = () => {
 
 // Why Choose Component
 const WhyChoose = () => {
+  const { summary } = usePagesSummary();
+  const policy = summary?.policy;
   const benefits = [
     {
       icon: BadgeDollarSign,
-      title: 'No hidden fees',
-      description: 'Transparent pricing with no surprises at checkout.',
+      title: 'Clear prices',
+      description: policy?.vatRate != null
+        ? `You see the room price, ${policy.vatRate}% VAT and the total before you pay.`
+        : 'You see the room price, VAT and the total before you pay.',
       bgColor: '#10B981', // Emerald green for money/pricing
     },
     {
       icon: CalendarX2,
-      title: 'Flexible cancellation',
-      description: 'Free cancellation on most bookings up to 24 hours before.',
+      title: 'Clear cancellation rules',
+      description: policy?.fullRefundHours
+        ? `Full refund if you cancel ${policy.fullRefundHours} hours or more before check-in.`
+        : 'The refund rules are shown before you cancel.',
       bgColor: '#3B82F6', // Blue for calendar/trust
     },
     {
@@ -1078,20 +1089,20 @@ const WhyChoose = () => {
     },
     {
       icon: HeadphonesIcon,
-      title: '24/7 support',
-      description: 'Our team is here to help anytime, anywhere.',
+      title: 'Talk to the hotel',
+      description: 'Chat with the front desk and send requests during your stay.',
       bgColor: '#F59E0B', // Amber/orange for support/warmth
     },
     {
       icon: TrendingDown,
-      title: 'Price match promise',
-      description: 'Find a lower price? We will match it.',
+      title: 'Member discounts',
+      description: 'StayHaven members get a discount on room prices.',
       bgColor: '#EF4444', // Red for price/offers
     },
     {
-      icon: Leaf,
-      title: 'Eco-friendly stays',
-      description: 'Support sustainable properties worldwide.',
+      icon: Wallet,
+      title: 'Pay the way you like',
+      description: 'eSewa, Khalti, card, or bank transfer where the hotel takes it.',
       bgColor: '#22C55E', // Green for eco/nature
     },
   ];
@@ -1378,6 +1389,8 @@ const Inspiration = ({ categories = [] }) => {
 
 // Final CTA Component
 const FinalCTA = ({ navigate }) => {
+  const { summary } = usePagesSummary();
+  const fullRefundHours = summary?.policy?.fullRefundHours;
   return (
     <Motion.section
       className="relative z-20 py-8 md:py-12 overflow-hidden"
@@ -1401,14 +1414,14 @@ const FinalCTA = ({ navigate }) => {
           <div className="bg-white rounded-3xl shadow-xl border border-gray-100 p-6 md:p-10 lg:p-14 text-center">
             <div className="cta-button inline-flex items-center gap-2 bg-teal-500 rounded-full px-4 md:px-5 py-2 text-white text-xs md:text-sm font-semibold mb-5 md:mb-7 shadow-sm">
               <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
-              Nepal's #1 Hotel Booking Platform
+              Hotels across Nepal
             </div>
             <h2 className="cta-headline text-gray-900 font-extrabold text-[clamp(24px,5vw,44px)] leading-[1.2] mb-4 md:mb-5 px-2">
               Your Next Adventure<br />
               Starts <span className="bg-gradient-to-r from-teal-500 to-emerald-500 bg-clip-text text-transparent">Right Here</span>
             </h2>
             <p className="cta-subheadline text-gray-600 text-sm md:text-base lg:text-lg mb-6 md:mb-9 max-w-xl mx-auto leading-relaxed px-2">
-              Join thousands of travelers who book smarter with StayHaven. Best prices, verified hotels, instant confirmation.
+              Find a hotel, pay online and manage your stay from your phone. Every hotel is checked by our team before it is listed.
             </p>
 
             <div className="flex flex-col sm:flex-row gap-3 justify-center mb-5 md:mb-6 px-2">
@@ -1420,7 +1433,7 @@ const FinalCTA = ({ navigate }) => {
                 Find Your Stay
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </button>
-              <button className="cta-button group border-2 border-gray-200 text-gray-700 bg-white px-6 md:px-8 py-3 md:py-3.5 rounded-xl font-bold text-sm hover:border-teal-300 hover:text-teal-700 hover:bg-teal-50 transition-all inline-flex items-center justify-center gap-2">
+              <button type="button" onClick={() => navigate('/contactus')} className="cta-button group border-2 border-gray-200 text-gray-700 bg-white px-6 md:px-8 py-3 md:py-3.5 rounded-xl font-bold text-sm hover:border-teal-300 hover:text-teal-700 hover:bg-teal-50 transition-all inline-flex items-center justify-center gap-2">
                 <Building className="w-4 h-4" />
                 List Your Property
               </button>
@@ -1429,9 +1442,9 @@ const FinalCTA = ({ navigate }) => {
             <div className="flex flex-wrap items-center justify-center gap-3 md:gap-4 text-[10px] md:text-xs text-gray-500 px-2">
               <span className="flex items-center gap-1"><Shield className="w-3 md:w-3.5 h-3 md:h-3.5 text-teal-500" /> Secure checkout</span>
               <span className="w-1 h-1 bg-gray-300 rounded-full hidden sm:block" />
-              <span>Free cancellation</span>
+              <span>{fullRefundHours ? `Full refund up to ${fullRefundHours} h before check-in` : 'Clear refund rules'}</span>
               <span className="w-1 h-1 bg-gray-300 rounded-full hidden sm:block" />
-              <span>No hidden fees</span>
+              <span>VAT shown before you pay</span>
             </div>
           </div>
         </div>

@@ -120,9 +120,9 @@ const GuestDashboardLogin = () => {
           {/* Features */}
           <div className="space-y-4">
             {[
-              { icon: Shield, title: 'Secure Access', desc: 'Your data is protected with enterprise-grade security' },
-              { icon: Clock, title: '24/7 Service', desc: 'Order room service and request assistance anytime' },
-              { icon: Star, title: 'Premium Experience', desc: 'Manage your stay with our intuitive dashboard' },
+              { icon: Shield, title: 'Your bookings in one place', desc: 'See, pay for and cancel your stays' },
+              { icon: Clock, title: 'During your stay', desc: 'Order room service and ask for towels, cleaning or repairs' },
+              { icon: Star, title: 'After your stay', desc: 'Get your receipts and review the hotel' },
             ].map((feature, idx) => (
               <div key={idx} className="flex items-start gap-4 p-4 bg-white/60 dark:bg-slate-900/60 backdrop-blur-sm rounded-xl border border-teal-100 dark:border-slate-700">
                 <div className="w-12 h-12 bg-linear-to-br from-teal-100 to-emerald-100 dark:from-slate-800 dark:to-slate-700 rounded-lg flex items-center justify-center shrink-0">

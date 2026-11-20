@@ -386,19 +386,22 @@ const ProfileView = () => {
         </div>
 
         <div className="lg:col-span-8 space-y-5 lg:space-y-6">
-          <div className="grid grid-cols-3 gap-3 sm:gap-4">
-            <StatCard
-              icon={Award}
-              label="Total stays"
-              value={<span className="guestNum">{stats?.totalBookings || 0}</span>}
-              onClick={() => navigate('/guest-dashboard/bookings')}
-            />
+          {/* Phones: the amount gets its own row so it is never cut off. */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
             <StatCard
               icon={Wallet}
               tone="success"
               label="Total spent"
               value={formatMoney(stats?.totalSpent, 0)}
               onClick={() => navigate('/guest-dashboard/billing')}
+              className="col-span-2 sm:col-span-1 sm:order-2"
+            />
+            <StatCard
+              icon={Award}
+              label="Total stays"
+              value={<span className="guestNum">{stats?.totalBookings || 0}</span>}
+              onClick={() => navigate('/guest-dashboard/bookings')}
+              className="sm:order-1"
             />
             <StatCard
               icon={CalendarCheck}
@@ -406,6 +409,7 @@ const ProfileView = () => {
               label="Active bookings"
               value={<span className="guestNum">{stats?.activeBookings || 0}</span>}
               onClick={() => navigate('/guest-dashboard/bookings?status=upcoming')}
+              className="sm:order-3"
             />
           </div>
 
