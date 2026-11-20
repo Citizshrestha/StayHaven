@@ -142,7 +142,7 @@ export const sendGuestEmailNow = asyncHandler(async (req, res) => {
   const email = guestEmailOf(booking);
   if (!email) throw new AppError('This booking has no email address. Add one to the booking first.', 409);
   if (!(await remindersAllowed(email))) throw new AppError('The guest turned off stay emails, so this one is not sent.', 409);
-  if (!smtpReady()) throw new AppError('Email is not set up on the server yet. Ask the administrator to set up SMTP.', 503);
+  if (!smtpReady()) throw new AppError('Email is not set up on the server yet. Ask the administrator to set up email.', 503);
 
   const now = new Date();
   const existing = await GuestReminder.findOne({ booking: booking._id, kind }).lean();
