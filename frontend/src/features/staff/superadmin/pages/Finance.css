@@ -630,13 +630,11 @@
     width: 100%;
   }
 
+  /* Each cell carries its own label (data-label), so the header row is not
+     needed. It used to be "visually hidden" with position:absolute, which let it
+     escape the dashboard's scroll area and add a long blank scroll below. */
   .fin-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
+    display: none;
   }
 
   .fin-table tr {
