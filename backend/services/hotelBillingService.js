@@ -21,6 +21,7 @@ import { escapeHtml } from '../utils/html.js';
 import {
   commissionPricer, isCollectedByStayHaven, STAYHAVEN_SOURCES, COMMISSION_VAT_RATE, COMMISSION_BOOKING_FIELDS,
 } from './platformFinance.js';
+import { emailConfigured } from '../config/nodemailer.js';
 
 const logger = createLogger('HotelBilling');
 const DAY = 86400000;
@@ -201,7 +202,7 @@ const recipientsFor = async (bill) => {
   return { emails, userIds: users.map((u) => u._id) };
 };
 
-const smtpReady = () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+const smtpReady = () => emailConfigured();
 const appUrl = () => (process.env.CLIENT_URL || process.env.FRONTEND_URL || '').split(',')[0].trim().replace(/\/$/, '');
 
 const notifyHotelStaff = async (bill, title, message) => {

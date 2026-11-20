@@ -11,6 +11,7 @@ import { escapeHtml } from '../utils/html.js';
 import { dayRange, DEFAULT_TIMEZONE } from '../controllers/receptionScope.js';
 import { stayBalance } from './stayCheckout.js';
 import { createLogger } from '../utils/logger.js';
+import { emailConfigured } from '../config/nodemailer.js';
 
 // Automatic emails to guests about their stay:
 //   arrival     the day before check-in, at the hotel's chosen hour
@@ -35,7 +36,7 @@ export const DEFAULT_SETTINGS = {
 const RETRY_MINUTES = [15, 60, 360];
 const MAX_ATTEMPTS = RETRY_MINUTES.length + 1;
 
-export const smtpReady = () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+export const smtpReady = () => emailConfigured();
 const appUrl = () => (process.env.CLIENT_URL || process.env.FRONTEND_URL || '').split(',')[0].trim().replace(/\/$/, '');
 
 export const settingsOf = (hotel) => {

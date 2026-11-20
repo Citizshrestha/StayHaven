@@ -209,7 +209,7 @@ test('guest stay reminder emails', { timeout: 600000 }, async () => {
       assert.equal(await svc.remindersAllowed('sita@guest.test'), false);
 
       // Without email set up, sending by hand says so.
-      delete process.env.SMTP_HOST;
+      delete process.env.SMTP_USER;
       const lastOne = await stay({ guestInfo: { name: 'Ram', email: 'ram@guest.test' }, checkIn: npt(27, 0), checkOut: npt(28, 0), status: 'Confirmed', createdAt: npt(10, 9) });
       res = await call(ctrl.sendGuestEmailNow, desk, { body: { bookingId: String(lastOne._id), kind: 'arrival' } });
       assert.equal(res.status, 503);

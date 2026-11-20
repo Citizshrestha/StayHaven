@@ -4,7 +4,7 @@
  * Production-ready with proper error handling and logging
  */
 
-import nodemailer from 'nodemailer';
+import { transporter as sharedTransporter } from '../config/nodemailer.js';
 
 /**
  * Send Email using Nodemailer
@@ -12,28 +12,9 @@ import nodemailer from 'nodemailer';
  */
 export const sendEmail = async ({ to, subject, html, text }) => {
   try {
-    // Configure email transporter based on environment variables
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST || 'smtp-relay.brevo.com',
-      port: parseInt(process.env.SMTP_PORT || '587'),
-      secure: process.env.SMTP_SECURE === 'true', // true for 465, false for other ports
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS || process.env.SMTP_PASSWORD, // Support both var names
-      },
-    });
-
-    // Skip verification in development to avoid delays
-    if (process.env.NODE_ENV === 'production') {
-      try {
-        await transporter.verify();
-      } catch (verifyError) {
-        console.warn('⚠️ SMTP verification failed, but will try to send anyway:', verifyError.message);
-      }
-    }
-
-    // Send email
-    const info = await transporter.sendMail({
+    // The shared mailer sends through Brevo's HTTPS API when BREVO_API_KEY is set,
+    // otherwise through SMTP.
+    const info = await sharedTransporter.sendMail({
       from: `"${process.env.SMTP_FROM_NAME || 'StayHaven'}" <${process.env.SMTP_FROM_EMAIL || process.env.SENDER_EMAIL || process.env.SMTP_USER}>`,
       to,
       subject,

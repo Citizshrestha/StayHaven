@@ -2,7 +2,7 @@ import { PlatformSettings } from "../models/platformSettings.model.js";
 import { AuditLog } from "../models/auditLog.model.js";
 import { logAudit } from "../middleware/auditLogger.js";
 import { checkKhaltiConnection, getPaymentGatewayConfig } from "../services/paymentGatewayService.js";
-import { transporter, sendEmail } from "../config/nodemailer.js";
+import { transporter, sendEmail, emailConfigured, brevoKey } from "../config/nodemailer.js";
 import { parsePaging } from "../utils/searchQuery.js";
 import { clearBookingTaxRateCache } from "../services/bookingTax.js";
 
@@ -250,10 +250,10 @@ export const testKhaltiWebhook = async (req, res) => {
 
 export const testSmtp = async (req, res) => {
   try {
-    if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    if (!emailConfigured()) {
       return res.status(400).json({
         success: false,
-        message: "SMTP is not configured — set SMTP_USER and SMTP_PASS in the server environment",
+        message: "Email is not configured — set BREVO_API_KEY (or SMTP_USER and SMTP_PASS) in the server environment",
       });
     }
 
@@ -497,9 +497,11 @@ export const getIntegrationStatus = async (req, res) => {
         // nodemailer defaults host to smtp.gmail.com, so credentials — not
         // host — are what decide whether mail can actually go out.
         configured: !!(
-          (env.SMTP_USER && env.SMTP_PASS) ||
+          emailConfigured() ||
           (settings?.smtpConfig?.host && settings?.smtpConfig?.user)
         ),
+        // "api" = Brevo over HTTPS (works where SMTP ports are blocked), "smtp" = classic SMTP.
+        method: brevoKey() ? "api" : "smtp",
         lastTested: null,
       },
       sentry: {

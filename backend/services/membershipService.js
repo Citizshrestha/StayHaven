@@ -9,6 +9,7 @@ import { AppError } from '../middleware/errorHandler.js';
 import { toPaisa } from '../utils/paymentMoney.js';
 import { getPaymentGatewayConfig } from './paymentGatewayService.js';
 import { createLogger } from '../utils/logger.js';
+import { emailConfigured } from '../config/nodemailer.js';
 
 const logger = createLogger('Membership');
 
@@ -215,7 +216,7 @@ export async function closePurchase(purchaseId, status, { session, reason } = {}
 
 export async function sendMembershipConfirmation(purchaseId) {
   try {
-    if (!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)) return;
+    if (!emailConfigured()) return;
     const purchase = await Purchase.findOneAndUpdate({ _id: purchaseId, status: 'active', confirmationSentAt: { $exists: false } }, { $set: { confirmationSentAt: new Date() } }, { new: true });
     if (!purchase) return;
     const user = await User.findById(purchase.user).select('email fullname username').lean();

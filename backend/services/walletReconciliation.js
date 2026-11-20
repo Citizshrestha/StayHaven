@@ -6,6 +6,7 @@ import { expireDueMemberships, sendMembershipConfirmation } from './membershipSe
 import { hotelBillingTick } from './hotelBillingService.js';
 import { guestReminderTick } from './guestReminders.js';
 import { createLogger } from '../utils/logger.js';
+import { emailConfigured } from '../config/nodemailer.js';
 
 const logger = createLogger('WalletReconciliation');
 
@@ -48,7 +49,7 @@ async function deliverWalletNotifications() {
         // Stable attempt id lets subscribers deduplicate at-least-once events.
         emitToUser(String(attempt.user), 'payment-confirmed', event);
         emitToHotel(String(attempt.hotel), attempt.targetType === 'booking' ? 'booking-confirmed' : 'payment-received', event);
-        if (attempt.targetType === 'booking' && process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+        if (attempt.targetType === 'booking' && emailConfigured()) {
           const booking = await Booking.findById(attempt.targetId);
           if (booking?.guestInfo?.email) {
             const { sendEmail } = await import('../config/nodemailer.js');
