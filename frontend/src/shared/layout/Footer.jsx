@@ -7,6 +7,7 @@ import {
 import { useContent } from '../../core/hooks/useContent';
 import { usePublicStats } from '../../core/hooks/usePublicStats';
 import { usePagesSummary } from '../../core/hooks/usePagesSummary';
+import { usePaymentMethods } from '../../core/hooks/usePaymentMethods';
 import { getFooterContent, subscribeToNewsletter } from '../../core/api/services/content.service';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -20,6 +21,8 @@ const Footer = () => {
   const { stats } = usePublicStats();
   // FAQ, Privacy and Terms are linked only once a superadmin has published them.
   const { summary: pages } = usePagesSummary();
+  // Only the online payment methods the server has switched on.
+  const paymentMethods = usePaymentMethods() || [];
 
   const handleSubscribe = async (e) => {
     e.preventDefault();
@@ -312,7 +315,7 @@ const Footer = () => {
                 </div>
                 <div className="flex items-center gap-2 text-xs text-gray-500 bg-gray-800/50 px-3 py-2.5 rounded-lg">
                   <Clock className="w-4 h-4 shrink-0 text-emerald-500" />
-                  <span className="leading-snug">{contactInfo.hours || 'Online payments confirm straight away'}</span>
+                  <span className="leading-snug">{contactInfo.hours || (paymentMethods.length ? 'Online payments confirm straight away' : 'Bookings are confirmed by the hotel')}</span>
                 </div>
               </div>
             </div>
@@ -322,22 +325,21 @@ const Footer = () => {
               <div className="border-t border-gray-800 mt-4 pt-8">
                 {/* Payment methods */}
                 <div className="flex flex-col md:flex-row items-center justify-between gap-6 mb-6">
-                  <div className="flex items-center gap-4 flex-wrap justify-center">
+                  {paymentMethods.length > 0 ? <div className="flex items-center gap-4 flex-wrap justify-center">
                     <span className="text-xs text-gray-500 font-semibold">We accept:</span>
                     {[
                       { name: 'eSewa', color: 'from-green-500 to-green-600', textColor: 'text-white' },
                       { name: 'Khalti', color: 'from-purple-500 to-purple-600', textColor: 'text-white' },
-                      { name: 'Visa', color: 'from-blue-500 to-blue-600', textColor: 'text-white' },
-                      { name: 'Mastercard', color: 'from-orange-500 to-red-500', textColor: 'text-white' },
-                    ].map((m) => (
+                      { name: 'Card', label: 'Visa / Mastercard', color: 'from-blue-500 to-blue-600', textColor: 'text-white' },
+                    ].filter((m) => paymentMethods.includes(m.name)).map((m) => (
                       <span 
                         key={m.name} 
                         className={`px-4 py-1.5 text-xs font-bold uppercase tracking-wider bg-gradient-to-r ${m.color} ${m.textColor} rounded-lg shadow-md`}
                       >
-                        {m.name}
+                        {m.label || m.name}
                       </span>
                     ))}
-                  </div>
+                  </div> : <span aria-hidden />}
                   
                   {/* Staff Login Button */}
                   <button

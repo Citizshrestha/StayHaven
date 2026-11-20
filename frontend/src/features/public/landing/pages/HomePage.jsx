@@ -15,6 +15,7 @@ import {
 import { useContent } from '../../../../core/hooks/useContent';
 import { usePublicStats, formatCount } from '../../../../core/hooks/usePublicStats';
 import { usePagesSummary } from '../../../../core/hooks/usePagesSummary';
+import { usePaymentMethods, listMethods } from '../../../../core/hooks/usePaymentMethods';
 import SmartImage from '../../../../shared/components/SmartImage';
 import InitialsAvatar from '../../../../shared/components/InitialsAvatar';
 import { usePageMeta } from '../../hotels/lib/pageMeta';
@@ -528,6 +529,8 @@ const HeroBadges = ({ settings, stats }) => {
 const TrustStrip = ({ stats }) => {
   // The refund rule comes from the server (the same rule the Terms page shows).
   const { summary } = usePagesSummary();
+  // Only the payment methods the server has switched on.
+  const payments = usePaymentMethods() || [];
   const fullRefundHours = summary?.policy?.fullRefundHours;
   const trustItems = [
     {
@@ -542,14 +545,14 @@ const TrustStrip = ({ stats }) => {
     {
       icon: BadgeDollarSign,
       title: 'Secure Payments',
-      description: 'eSewa, Khalti & card support',
+      description: payments.length ? `Pay with ${listMethods(payments)}` : 'Pay the hotel by bank transfer',
       gradient: 'from-emerald-400 to-emerald-600',
       glow: 'group-hover:shadow-emerald-200',
     },
     {
       icon: Clock,
       title: 'Quick confirmation',
-      description: 'Online payments confirm your booking straight away',
+      description: payments.length ? 'Online payments confirm your booking straight away' : 'The hotel confirms your booking once your payment arrives',
       gradient: 'from-cyan-400 to-cyan-600',
       glow: 'group-hover:shadow-cyan-200',
     },
@@ -1063,6 +1066,7 @@ const ForEveryone = () => {
 // Why Choose Component
 const WhyChoose = () => {
   const { summary } = usePagesSummary();
+  const payments = usePaymentMethods() || [];
   const policy = summary?.policy;
   const benefits = [
     {
@@ -1102,7 +1106,7 @@ const WhyChoose = () => {
     {
       icon: Wallet,
       title: 'Pay the way you like',
-      description: 'eSewa, Khalti, card, or bank transfer where the hotel takes it.',
+      description: payments.length ? `${listMethods(payments)}, or bank transfer where the hotel takes it.` : 'Bank transfer to the hotel, with the details shown when you book.',
       bgColor: '#22C55E', // Green for eco/nature
     },
   ];
