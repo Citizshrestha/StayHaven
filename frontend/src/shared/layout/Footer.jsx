@@ -54,7 +54,13 @@ const Footer = () => {
   const safeExternalUrl = (url) => (typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : '#');
 
   const quickLinks = footer?.quickLinks?.length > 0
-    ? footer.quickLinks.map(l => ({ label: l.label, path: safeInternalPath(l.href) }))
+    ? footer.quickLinks.map(l => {
+        const path = safeInternalPath(l.href);
+        // Older saved footers have "Contact" pointing at /contact; the page lives at /contactus.
+        return path === '/contact' || /^contact$/i.test((l.label || '').trim())
+          ? { label: 'Contact us', path: '/contactus' }
+          : { label: l.label, path };
+      })
     : [
         { label: 'Home', path: '/' },
         { label: 'About Us', path: '/about' },
@@ -76,7 +82,7 @@ const Footer = () => {
 
   const supportLinks = [
     ...(pages?.faq > 0 ? [{ label: 'Help & FAQ', path: '/faq' }] : []),
-    { label: 'Contact Us', path: '/contactus' },
+    { label: 'Contact us', path: '/contactus' },
     { label: 'Feedback', path: '/feedback' },
     { label: 'Saved Hotels', path: '/saved-hotels' },
   ];

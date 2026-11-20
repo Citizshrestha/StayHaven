@@ -41,6 +41,7 @@ const PUBLIC_WEBSITE_PREFIXES = [
   '/destinations',
   '/feedback',
   '/contactus',
+  '/contact',
   '/hotels',
   '/booking-confirmed',
   '/payment-callback',
