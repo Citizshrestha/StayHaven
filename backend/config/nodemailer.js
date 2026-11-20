@@ -71,10 +71,12 @@ const brevoTransport = {
       return done(null, { messageId: json.messageId, envelope: { from: sender.email, to: accepted }, accepted, rejected: [], response: 'Brevo API accepted the email' });
     }).catch((err) => done(err));
   },
+  // A 403 means the key is real but restricted (no account-read permission). That is
+  // fine: sending is checked when an email is actually sent.
   // Works with a callback (how nodemailer's own transports do it) or as a promise.
   verify(callback) {
     const run = new Promise((resolve, reject) => fetch(`${brevoUrl()}/account`, { headers: { 'api-key': brevoKey(), accept: 'application/json' }, signal: AbortSignal.timeout(10000) })
-      .then((res) => (res.ok ? resolve(true) : reject(Object.assign(new Error(res.status === 401 ? 'Brevo rejected the API key' : `Brevo answered HTTP ${res.status}`), { code: 'EBREVO', responseCode: res.status }))))
+      .then((res) => (res.ok || res.status === 403 ? resolve(true) : reject(Object.assign(new Error(res.status === 401 ? 'Brevo rejected the API key' : `Brevo answered HTTP ${res.status}`), { code: 'EBREVO', responseCode: res.status }))))
       .catch(reject));
     if (typeof callback !== 'function') return run;
     run.then((ok) => callback(null, ok), (err) => callback(err));
