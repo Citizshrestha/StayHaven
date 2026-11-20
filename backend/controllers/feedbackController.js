@@ -5,6 +5,7 @@ import { createLogger } from '../utils/logger.js';
 import { parsePaging, escapeRegex } from '../utils/searchQuery.js';
 import { escapeHtml } from '../utils/html.js';
 import { FooterContent } from '../models/FooterContent.model.js';
+import { notifySuperadmins } from './notificationController.js';
 
 const logger = createLogger('FeedbackController');
 const ALLOWED_FEEDBACK_STATUSES = ['pending', 'reviewed', 'resolved'];
@@ -28,6 +29,13 @@ export const getSupportRecipient = async () => {
     .map((v) => (typeof v === 'string' ? v.trim() : ''));
   return candidates.find((e) => e && EMAIL_RE.test(e) && !PLACEHOLDER_EMAIL_RE.test(e)) || null;
 };
+
+const EMAIL_RX = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[A-Za-z]{2,}$/;
+const PHONE_RX = /^\+?[\d\s\-()]{7,30}$/;
+// Drops control characters (keeps line breaks in the message body).
+const clean = (v, keepNewlines = false) =>
+  // eslint-disable-next-line no-control-regex -- matching control characters is the point
+  String(v).replace(keepNewlines ? /[\u0000-\u0009\u000B-\u001F\u007F]/g : /[\u0000-\u001F\u007F]/g, '').trim();
 
 const oneLine = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
 
@@ -54,6 +62,19 @@ const emailSupport = async (message) => {
   });
 };
 
+const notifyInbox = (message) => {
+  const isContact = message.source === 'contact';
+  const about = message.subject || message.feedback;
+  return notifySuperadmins({
+    type: 'message',
+    title: isContact ? 'New Contact us message' : 'New feedback',
+    message: `${message.fullName}: ${oneLine(about).slice(0, 90)}${oneLine(about).length > 90 ? '…' : ''}`,
+    priority: isContact ? 'high' : 'medium',
+    actionUrl: '/messages',
+    payload: { messageId: String(message._id), source: message.source },
+  });
+};
+
 /**
  * Submit Feedback
  *
@@ -66,11 +87,21 @@ export const submitFeedback = asyncHandler(async (req, res) => {
   const { fullName, phoneNo, email, address, feedback, subject } = req.body || {};
   const source = SOURCES.includes(req.body?.source) ? req.body.source : 'feedback';
 
-  // Validate required fields
-  if (!fullName || !phoneNo || !feedback) {
+  // Hidden "website" field: people never see it, spam bots fill it in. Answer as
+  // if it worked so the bot learns nothing, but save and send nothing.
+  if (typeof req.body?.website === 'string' && req.body.website.trim()) {
+    logger.warn('Contact form honeypot filled; message dropped', { ip: req.ip });
+    return res.status(201).json({ success: true, message: 'Thank you for your feedback! We appreciate your input.' });
+  }
+
+  // Validate required fields (blank-after-trim counts as missing)
+  const blank = (v) => typeof v !== 'string' || !v.trim();
+  if (blank(fullName) || blank(phoneNo) || blank(feedback) || (source === 'contact' && blank(email))) {
     return res.status(400).json({
       success: false,
-      message: 'Full name, phone number, and feedback message are required',
+      message: source === 'contact'
+        ? 'Name, email, phone number and message are required'
+        : 'Full name, phone number, and feedback message are required',
     });
   }
 
@@ -88,20 +119,33 @@ export const submitFeedback = asyncHandler(async (req, res) => {
     });
   }
 
+  // These values end up in mailto:/tel: links and the email reply-to, so they must
+  // be a real address and a real number, not just any text.
+  if (typeof email === 'string' && email.trim() && !EMAIL_RX.test(email.trim())) {
+    return res.status(400).json({ success: false, message: 'Enter a valid email address' });
+  }
+  if (!PHONE_RX.test(phoneNo.trim()) || phoneNo.replace(/\D/g, '').length < 7) {
+    return res.status(400).json({ success: false, message: 'Enter a valid phone number' });
+  }
+
   // Get IP address for tracking
   const ipAddress = req.ip || req.connection?.remoteAddress;
 
   // Create feedback entry
   const newFeedback = await Feedback.create({
-    fullName: fullName.trim(),
+    fullName: clean(fullName),
     phoneNo: phoneNo.trim(),
     email: typeof email === 'string' && email.trim() ? email.trim() : undefined,
     address: typeof address === 'string' && address.trim() ? address.trim() : undefined,
-    feedback: feedback.trim(),
+    feedback: clean(feedback, true),
     source,
-    subject: typeof subject === 'string' && subject.trim() ? subject.trim() : undefined,
+    subject: typeof subject === 'string' && subject.trim() ? clean(subject) : undefined,
     ipAddress,
   });
+
+  // Bell + live socket alert for every superadmin. Saved first, so a failure here
+  // never fails the form.
+  notifyInbox(newFeedback).catch((err) => logger.warn('Inbox notification not sent', { error: err.message }));
 
   // Tell the support mailbox. The message is already saved, so a mail problem must
   // never turn into an error for the visitor.
@@ -111,8 +155,7 @@ export const submitFeedback = asyncHandler(async (req, res) => {
 
   logger.info('Feedback submitted', {
     feedbackId: newFeedback._id,
-    fullName: newFeedback.fullName,
-    phoneNo: newFeedback.phoneNo,
+    source,
   });
 
   return res.status(201).json({

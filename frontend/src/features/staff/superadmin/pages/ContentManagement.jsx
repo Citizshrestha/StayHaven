@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from 'react-toastify';
 import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
@@ -1447,6 +1447,20 @@ const TABS = [
 const ContentManagement = ({ embedded = false }) => {
   const [activeTab, setActiveTab] = useState(TABS[0].id);
   const currentTab = TABS.find((t) => t.id === activeTab) || TABS[0];
+
+  // On narrow screens the tab row scrolls sideways: keep the selected tab in the
+  // middle so the tabs on either side stay visible.
+  const tabsRef = useRef(null);
+  useEffect(() => {
+    const nav = tabsRef.current;
+    const btn = nav?.querySelector('.cm-tab.active');
+    if (!nav || !btn || nav.scrollWidth <= nav.clientWidth) return;
+    const navBox = nav.getBoundingClientRect();
+    const btnBox = btn.getBoundingClientRect();
+    const left = nav.scrollLeft + (btnBox.left - navBox.left) - (nav.clientWidth - btnBox.width) / 2;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    nav.scrollTo({ left: Math.max(0, left), behavior: reduce ? 'auto' : 'smooth' });
+  }, [activeTab]);
   // The legal pages editor keeps edits until saved; leaving the tab asks first.
   const [unsaved, setUnsaved] = useState(false);
   const [pendingTab, setPendingTab] = useState(null);
@@ -1468,7 +1482,7 @@ const ContentManagement = ({ embedded = false }) => {
       </section>
 
       {/* Tabs */}
-      <nav className="cm-tabs" aria-label="Content sections">
+      <nav className="cm-tabs" aria-label="Content sections" ref={tabsRef}>
         {TABS.map((tab) => (
           <button
             key={tab.id}
