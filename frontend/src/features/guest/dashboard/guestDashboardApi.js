@@ -10,6 +10,9 @@
 import axiosClient from "../../../core/api/client";
 
 const BASE = "/api/v1/guest/portal";
+// /api/v1/bookings is also what reception uses, so the shared client treats it as a
+// staff path. These calls are the guest's own, so say so and send the guest's token.
+const GUEST_CALL = { _authScope: "guest" };
 
 /* ════════════════════════════════════════════
    DASHBOARD
@@ -48,7 +51,7 @@ export const extendBooking = (bookingId, additionalNights) =>
  * @param {object} data  – { checkIn?, checkOut?, numGuests?, ... }
  */
 export const modifyBooking = (bookingId, data) =>
-  axiosClient.patch(`/api/v1/bookings/${bookingId}/modify`, data).then((r) => r.data);
+  axiosClient.patch(`/api/v1/bookings/${bookingId}/modify`, data, GUEST_CALL).then((r) => r.data);
 
 /**
  * Cancel a booking.
@@ -56,7 +59,7 @@ export const modifyBooking = (bookingId, data) =>
  * @param {object} data  – { reason? }
  */
 export const cancelBooking = (bookingId, data = {}) =>
-  axiosClient.post(`/api/v1/bookings/${bookingId}/cancel`, data).then((r) => r.data);
+  axiosClient.post(`/api/v1/bookings/${bookingId}/cancel`, data, GUEST_CALL).then((r) => r.data);
 
 /**
  * Request a refund for a cancelled/eligible booking.
@@ -64,7 +67,7 @@ export const cancelBooking = (bookingId, data = {}) =>
  * @param {object} data
  */
 export const requestRefund = (bookingId, data = {}) =>
-  axiosClient.post(`/api/v1/bookings/${bookingId}/refund`, data).then((r) => r.data);
+  axiosClient.post(`/api/v1/bookings/${bookingId}/refund`, data, GUEST_CALL).then((r) => r.data);
 
 /* ════════════════════════════════════════════
    RESTAURANT / ROOM SERVICE
