@@ -328,7 +328,7 @@ const SystemConfiguration = () => {
       if (result.data.sent) {
         toast.success('SMTP test email sent successfully');
       } else {
-        toast.error('SMTP test failed');
+        toast.error(result.data.error || result.data.message || 'Email test failed');
       }
     } catch (error) {
       toast.error(apiError(error, 'Failed to test SMTP'));
@@ -853,7 +853,7 @@ const SystemConfiguration = () => {
 
                 <div className="integration-card">
                   <div className="integration-header">
-                    <h3>SMTP Email Service</h3>
+                    <h3>Email Service</h3>
                     <span className={`status-indicator ${integrations.smtp.configured ? 'active' : 'inactive'}`}>
                       {integrations.smtp.configured ? 'Configured' : 'Not Configured'}
                     </span>
@@ -862,7 +862,7 @@ const SystemConfiguration = () => {
                     Sends booking confirmations, invoices, OTPs and password resets.
                   </p>
                   <div className="integration-details">
-                    <p>Env keys: <code>SMTP_USER</code>, <code>SMTP_PASS</code></p>
+                    <p>Env keys: <code>BREVO_API_KEY</code> (or <code>SMTP_USER</code>, <code>SMTP_PASS</code>)</p>
                   </div>
                   <button className="btn-secondary" onClick={handleTestSmtp}>
                     Send Test Email
