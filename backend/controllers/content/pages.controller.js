@@ -91,13 +91,23 @@ export const currentLegalVersions = async () => {
 
 /* ─────────────── public ─────────────── */
 
-// GET /content/pages — which of the three pages exist, for the footer and sign-up.
+// GET /content/pages — which of the three pages exist (footer, sign-up), plus
+// the booking rules the public pages quote, so no page types them in itself.
 export const getPagesSummary = asyncHandler(async (req, res) => {
-  const [faqCount, legal] = await Promise.all([
+  const [faqCount, legal, facts] = await Promise.all([
     FaqItem.countDocuments({ status: "published" }),
     LegalDocument.find({ "published.version": { $gte: 1 } }).select("kind published.version published.publishedAt").lean(),
+    getLegalFacts(),
   ]);
-  const data = { faq: faqCount, privacy: null, terms: null };
+  const data = {
+    faq: faqCount, privacy: null, terms: null,
+    policy: {
+      vatRate: Number(facts.vatRate),
+      fullRefundHours: Number(facts.fullRefundHours),
+      partRefundHours: Number(facts.partRefundHours),
+      partRefundPercent: Number(facts.partRefundPercent),
+    },
+  };
   legal.forEach((d) => {
     data[d.kind] = { version: d.published.version, publishedAt: d.published.publishedAt };
   });

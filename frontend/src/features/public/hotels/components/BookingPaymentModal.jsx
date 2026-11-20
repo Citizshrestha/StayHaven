@@ -237,7 +237,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
         ? err.message
         : 'We could not confirm your payment yet. If you were charged, do not pay again: use "Check payment again" or contact support.';
       setErrorMessage(message);
-      toast.error(message, { position: 'top-center', autoClose: 6000, toastId: 'payment-error' });
+      toast.error(message, { autoClose: 6000, toastId: 'payment-error' });
       onPaymentError?.(new Error(message));
     }
   };
@@ -312,7 +312,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
         ? 'Payment could not be confirmed. Check the same checkout before making another payment.'
         : (err?.message || 'Payment could not be started. Please try again.');
       setErrorMessage(errorMsg);
-      toast.error(errorMsg, { position: 'top-center', autoClose: 5000, toastId: 'payment-error' });
+      toast.error(errorMsg, { autoClose: 5000, toastId: 'payment-error' });
       if (onPaymentError && !walletSelected) onPaymentError(new Error(errorMsg));
     } finally {
       if (!isRedirecting) {

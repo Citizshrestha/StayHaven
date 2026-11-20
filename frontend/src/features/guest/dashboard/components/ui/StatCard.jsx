@@ -19,7 +19,7 @@ const TONES = {
   teal: 'g-tone-teal',
 };
 
-const StatCard = ({ icon: Icon, label, value, tone = 'primary', onClick }) => {
+const StatCard = ({ icon: Icon, label, value, tone = 'primary', onClick, className }) => {
   const Tag = onClick ? 'button' : 'div';
   return (
     <Tag
@@ -27,7 +27,8 @@ const StatCard = ({ icon: Icon, label, value, tone = 'primary', onClick }) => {
       onClick={onClick}
       className={cn(
         'w-full min-w-0 text-left rounded-(--g-radius-md) bg-(--g-surface) border border-(--g-border) shadow-(--g-shadow-sm) p-4 sm:p-5',
-        onClick && 'g-lift cursor-pointer min-h-[44px]'
+        onClick && 'g-lift cursor-pointer min-h-[44px]',
+        className
       )}
     >
       {Icon && (
@@ -35,8 +36,9 @@ const StatCard = ({ icon: Icon, label, value, tone = 'primary', onClick }) => {
           <Icon className="w-5 h-5" aria-hidden="true" />
         </span>
       )}
-      <span className="block g-money text-(--g-text) truncate">{value}</span>
-      <span className="block g-small text-(--g-text-muted) mt-0.5 truncate">{label}</span>
+      {/* Wraps instead of cutting off: an amount must always be readable. */}
+      <span className="block g-money text-(--g-text) break-words">{value}</span>
+      <span className="block g-small text-(--g-text-muted) mt-0.5 break-words">{label}</span>
     </Tag>
   );
 };
@@ -47,6 +49,7 @@ StatCard.propTypes = {
   value: PropTypes.node,
   tone: PropTypes.oneOf(Object.keys(TONES)),
   onClick: PropTypes.func,
+  className: PropTypes.string,
 };
 
 export default StatCard;

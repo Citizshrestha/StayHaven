@@ -69,9 +69,11 @@ export const COMPANIES = [
 // Photos bundled with the website (frontend/public), so the demo never depends
 // on an outside image host. Paths are relative to the site.
 const PHOTO = {
-  lobby: "/images/hotel-1.jpg", poolSunset: "/images/hotel-2.jpg", bedroom: "/images/hotel-3.jpg",
-  rooftopBar: "/images/hotel-4.jpg", indoorPool: "/images/hotel-5.jpg", restaurant: "/images/hotel-6.jpg",
-  lakeVilla: "/images/insp-beachfront.jpg", reception: "/images/panel-managers.jpg", arrival: "/images/panel-travelers.jpg",
+  // Hotel interiors. The sea-view pool, skyscraper rooftop and beach photos
+  // (hotel-2, hotel-4, insp-beachfront) are not used: nothing in Nepal looks like that.
+  lobby: "/images/hotel-1.jpg", bedroom: "/images/hotel-3.jpg",
+  indoorPool: "/images/hotel-5.jpg", restaurant: "/images/hotel-6.jpg",
+  reception: "/images/panel-managers.jpg", arrival: "/images/panel-travelers.jpg",
   ktmDurbar: "/source/Kathmandu/KathmanduDurbarSquare.jpg", boudha: "/source/Kathmandu/BoudhanathStupa.jpg",
   pashupati: "/source/Kathmandu/Pashupatinath.jpg",
   nagarkot: "/source/Nagarkot/Nagarkot%20and%20Changu%20Narayan%20Hiking%20Tour%20from%20Kathmandu.jpg",
@@ -84,10 +86,10 @@ const PHOTO = {
 };
 export const SITE_PHOTOS = PHOTO;
 
-const KTM_IMAGES = [PHOTO.lobby, PHOTO.rooftopBar, PHOTO.bedroom, PHOTO.ktmDurbar];
-const NAGARKOT_IMAGES = [PHOTO.poolSunset, PHOTO.bedroom, PHOTO.restaurant, PHOTO.nagarkot];
-const PHEWA_IMAGES = [PHOTO.lakeVilla, PHOTO.bedroom, PHOTO.indoorPool, PHOTO.phewa];
-const SARANGKOT_IMAGES = [PHOTO.poolSunset, PHOTO.lobby, PHOTO.sarangkot];
+const KTM_IMAGES = [PHOTO.lobby, PHOTO.bedroom, PHOTO.restaurant, PHOTO.ktmDurbar];
+const NAGARKOT_IMAGES = [PHOTO.nagarkot, PHOTO.bedroom, PHOTO.restaurant, PHOTO.lobby];
+const PHEWA_IMAGES = [PHOTO.phewa, PHOTO.bedroom, PHOTO.indoorPool, PHOTO.restaurant];
+const SARANGKOT_IMAGES = [PHOTO.sarangkot, PHOTO.lobby, PHOTO.bedroom];
 const CHITWAN_IMAGES = [PHOTO.indoorPool, PHOTO.restaurant, PHOTO.bedroom, PHOTO.chitwan];
 const LUMBINI_IMAGES = [PHOTO.restaurant, PHOTO.lobby, PHOTO.mayaDevi];
 
@@ -267,55 +269,55 @@ export const HOTELS = [
 // Menu (NPR). Each hotel gets the shared Nepali core plus its own extras.
 // ─────────────────────────────────────────────────────────────
 
-const food = (id) => `https://images.unsplash.com/photo-${id}?w=600&h=450&fit=crop`;
-
-// [name, category, price, description, isVeg, spiceLevel, prepMinutes, image]
+// [name, category, price, description, isVeg, spiceLevel, prepMinutes]
+// No photos: stock pictures never match the real dish. Hotels add their own
+// in Restaurant; until then the menu shows a plain tile.
 export const MENU_CORE = [
-  ["Nepali Breakfast Set", "Breakfast", 550, "Puri, aloo tarkari, boiled egg, seasonal fruit and milk tea.", false, "mild", 15, food("1565557623262-b51c2513a641")],
-  ["Himalayan Pancakes", "Breakfast", 420, "Buckwheat pancakes with local honey and banana.", true, "none", 12, food("1567620905732-2d1ec7ab7445")],
-  ["English Breakfast", "Breakfast", 680, "Two eggs your way, sausage, hash brown, baked beans, toast.", false, "none", 18, food("1533089862017-5614ecb352ae")],
-  ["Dal Bhat Tarkari Set", "Lunch", 650, "Steamed rice, black lentils, seasonal vegetable curry, saag, achar and papad. Refills included.", true, "medium", 20, food("1604329760661-e71dc83f8f26")],
-  ["Thakali Khana Set (Chicken)", "Lunch", 850, "Thakali-style set with chicken curry, buckwheat dhido or rice, gundruk and timur achar.", false, "medium", 25, food("1603894584373-5ac82b2ae398")],
-  ["Chicken Momo (10 pcs)", "Snacks", 450, "Steamed dumplings with spiced chicken, served with sesame-tomato achar.", false, "medium", 20, food("1534422298391-e4f8c172dddb")],
-  ["Veg Momo (10 pcs)", "Snacks", 380, "Steamed dumplings with cabbage, paneer and spring onion.", true, "mild", 20, food("1534422298391-e4f8c172dddb")],
-  ["Jhol Momo (10 pcs)", "Snacks", 480, "Chicken momo in a warm, tangy sesame-tomato broth.", false, "hot", 22, food("1534422298391-e4f8c172dddb")],
-  ["Chicken Thukpa", "Dinner", 480, "Tibetan noodle soup with chicken, greens and a hint of timur.", false, "medium", 18, food("1547592166-23ac45744acd")],
-  ["Veg Chowmein", "Lunch", 380, "Stir-fried noodles with cabbage, carrot and capsicum.", true, "mild", 15, food("1552611052-33e04de081de")],
-  ["Chicken Sekuwa", "Dinner", 750, "Charcoal-grilled chicken marinated in Nepali spices, with beaten rice and achar.", false, "hot", 25, food("1603360946369-dc9bb6258143")],
-  ["Paneer Butter Masala", "Dinner", 620, "Cottage cheese in a creamy tomato gravy, served with naan or rice.", true, "mild", 20, food("1567188040759-fb8a883dc6d8")],
-  ["Aloo Tama Bodi", "Dinner", 420, "Classic Newari curry of potato, bamboo shoot and black-eyed beans.", true, "medium", 20, food("1455619452474-d2be8b1e70cd")],
-  ["Samosa (3 pcs)", "Appetizers", 220, "Crisp pastry with spiced potato and peas, mint chutney.", true, "mild", 10, food("1601050690597-df0568f70950")],
-  ["Chicken Choila", "Appetizers", 520, "Newari smoked chicken tossed with mustard oil, garlic and green chilli.", false, "very-hot", 15, food("1567620832903-9fc6debc209f")],
-  ["Garlic Bread", "Appetizers", 280, "Toasted baguette with garlic butter and herbs.", true, "none", 8, food("1573140247632-f3a0f2f6b1b7")],
-  ["Masala Chiya", "Drinks", 150, "Nepali milk tea brewed with ginger, cardamom and cloves.", true, "none", 5, food("1571934811356-5cc061b6821f")],
-  ["Lemon Honey Ginger", "Drinks", 180, "Hot lemon with local honey and fresh ginger.", true, "none", 5, food("1513558161293-cdaf765ed2fd")],
-  ["Sweet Lassi", "Drinks", 250, "Chilled yoghurt drink.", true, "none", 5, food("1623065422902-30a2d299bbe4")],
-  ["Cappuccino", "Drinks", 260, "Double shot with steamed milk.", true, "none", 6, food("1572442388796-11668a67e53d")],
-  ["Fresh Orange Juice", "Drinks", 320, "Pressed to order from seasonal oranges.", true, "none", 6, food("1613478223719-2ab802602423")],
+  ["Nepali Breakfast Set", "Breakfast", 550, "Puri, aloo tarkari, boiled egg, seasonal fruit and milk tea.", false, "mild", 15],
+  ["Himalayan Pancakes", "Breakfast", 420, "Buckwheat pancakes with local honey and banana.", true, "none", 12],
+  ["English Breakfast", "Breakfast", 680, "Two eggs your way, sausage, hash brown, baked beans, toast.", false, "none", 18],
+  ["Dal Bhat Tarkari Set", "Lunch", 650, "Steamed rice, black lentils, seasonal vegetable curry, saag, achar and papad. Refills included.", true, "medium", 20],
+  ["Thakali Khana Set (Chicken)", "Lunch", 850, "Thakali-style set with chicken curry, buckwheat dhido or rice, gundruk and timur achar.", false, "medium", 25],
+  ["Chicken Momo (10 pcs)", "Snacks", 450, "Steamed dumplings with spiced chicken, served with sesame-tomato achar.", false, "medium", 20],
+  ["Veg Momo (10 pcs)", "Snacks", 380, "Steamed dumplings with cabbage, paneer and spring onion.", true, "mild", 20],
+  ["Jhol Momo (10 pcs)", "Snacks", 480, "Chicken momo in a warm, tangy sesame-tomato broth.", false, "hot", 22],
+  ["Chicken Thukpa", "Dinner", 480, "Tibetan noodle soup with chicken, greens and a hint of timur.", false, "medium", 18],
+  ["Veg Chowmein", "Lunch", 380, "Stir-fried noodles with cabbage, carrot and capsicum.", true, "mild", 15],
+  ["Chicken Sekuwa", "Dinner", 750, "Charcoal-grilled chicken marinated in Nepali spices, with beaten rice and achar.", false, "hot", 25],
+  ["Paneer Butter Masala", "Dinner", 620, "Cottage cheese in a creamy tomato gravy, served with naan or rice.", true, "mild", 20],
+  ["Aloo Tama Bodi", "Dinner", 420, "Classic Newari curry of potato, bamboo shoot and black-eyed beans.", true, "medium", 20],
+  ["Samosa (3 pcs)", "Appetizers", 220, "Crisp pastry with spiced potato and peas, mint chutney.", true, "mild", 10],
+  ["Chicken Choila", "Appetizers", 520, "Newari smoked chicken tossed with mustard oil, garlic and green chilli.", false, "very-hot", 15],
+  ["Garlic Bread", "Appetizers", 280, "Toasted baguette with garlic butter and herbs.", true, "none", 8],
+  ["Masala Chiya", "Drinks", 150, "Nepali milk tea brewed with ginger, cardamom and cloves.", true, "none", 5],
+  ["Lemon Honey Ginger", "Drinks", 180, "Hot lemon with local honey and fresh ginger.", true, "none", 5],
+  ["Sweet Lassi", "Drinks", 250, "Chilled yoghurt drink.", true, "none", 5],
+  ["Cappuccino", "Drinks", 260, "Double shot with steamed milk.", true, "none", 6],
+  ["Fresh Orange Juice", "Drinks", 320, "Pressed to order from seasonal oranges.", true, "none", 6],
   ["Mineral Water (1 L)", "Drinks", 80, "Sealed bottled water.", true, "none", 5, null],
-  ["Yomari (2 pcs)", "Dessert", 260, "Newari steamed rice dumplings filled with chaku and sesame.", true, "none", 15, food("1590080875515-8a3a8dc5735c")],
-  ["Gulab Jamun (2 pcs)", "Dessert", 220, "Warm milk dumplings in cardamom syrup.", true, "none", 5, food("1590080875515-8a3a8dc5735c")],
-  ["Chocolate Brownie", "Dessert", 340, "Warm brownie with vanilla ice cream.", true, "none", 8, food("1606313564200-e75d5e30476c")],
+  ["Yomari (2 pcs)", "Dessert", 260, "Newari steamed rice dumplings filled with chaku and sesame.", true, "none", 15],
+  ["Gulab Jamun (2 pcs)", "Dessert", 220, "Warm milk dumplings in cardamom syrup.", true, "none", 5],
+  ["Chocolate Brownie", "Dessert", 340, "Warm brownie with vanilla ice cream.", true, "none", 8],
 ];
 
 export const MENU_EXTRAS = {
   thamel: [
-    ["Newari Samay Baji", "Lunch", 780, "Beaten rice, buffalo choila, bara, black soybeans, egg and achar.", false, "hot", 20, food("1604329760661-e71dc83f8f26")],
-    ["Margherita Pizza", "Dinner", 720, "Wood-fired with yak cheese and basil.", true, "none", 20, food("1574071318508-1cdbab80d002")],
+    ["Newari Samay Baji", "Lunch", 780, "Beaten rice, buffalo choila, bara, black soybeans, egg and achar.", false, "hot", 20],
+    ["Margherita Pizza", "Dinner", 720, "Wood-fired with yak cheese and basil.", true, "none", 20],
   ],
   nagarkot: [
-    ["Bonfire BBQ Platter", "Dinner", 1450, "Chicken sekuwa, pork ribs, grilled vegetables and garlic bread for two.", false, "medium", 35, food("1544025162-d76690b60944")],
-    ["Hot Chocolate", "Drinks", 300, "Made with dark cocoa and whole milk.", true, "none", 6, food("1542990253-0d0f5be5f0c3")],
+    ["Bonfire BBQ Platter", "Dinner", 1450, "Chicken sekuwa, pork ribs, grilled vegetables and garlic bread for two.", false, "medium", 35],
+    ["Hot Chocolate", "Drinks", 300, "Made with dark cocoa and whole milk.", true, "none", 6],
   ],
   phewa: [
-    ["Fish Curry (Phewa Style)", "Dinner", 890, "Local fish in a mustard and tomato gravy, with rice.", false, "medium", 25, food("1579208575657-c595a05383b7")],
-    ["Grilled Chicken Wrap", "Lunch", 560, "Grilled chicken, salad and yoghurt dressing in a tortilla.", false, "mild", 12, food("1626700051175-6818013e1d28")],
-    ["Caesar Salad", "Appetizers", 480, "Romaine, parmesan, croutons and Caesar dressing.", false, "none", 10, food("1550304943-4f24f54ddde9")],
+    ["Fish Curry (Phewa Style)", "Dinner", 890, "Local fish in a mustard and tomato gravy, with rice.", false, "medium", 25],
+    ["Grilled Chicken Wrap", "Lunch", 560, "Grilled chicken, salad and yoghurt dressing in a tortilla.", false, "mild", 12],
+    ["Caesar Salad", "Appetizers", 480, "Romaine, parmesan, croutons and Caesar dressing.", false, "none", 10],
   ],
   sarangkot: [],
   chitwan: [
-    ["Tharu Ghonghi Set", "Dinner", 680, "Traditional Tharu set with river snails, rice and greens.", false, "hot", 25, food("1455619452474-d2be8b1e70cd")],
-    ["Fresh Lime Soda", "Drinks", 180, "Sweet, salted or mixed.", true, "none", 4, food("1513558161293-cdaf765ed2fd")],
+    ["Tharu Ghonghi Set", "Dinner", 680, "Traditional Tharu set with river snails, rice and greens.", false, "hot", 25],
+    ["Fresh Lime Soda", "Drinks", 180, "Sweet, salted or mixed.", true, "none", 4],
   ],
   lumbini: [],
 };
@@ -438,7 +440,7 @@ export const PAGE_BANNERS = [
   { placement: "hotels", title: "Find your stay", subtitle: "Compare approved hotels across Nepal and book directly.", backgroundImage: PHOTO.lobby },
   { placement: "destinations", title: "Destinations", subtitle: "Where to go in Nepal, and where to stay when you get there.", backgroundImage: PHOTO.boudha },
   { placement: "offers", title: "Offers and deals", subtitle: "Current discounts from hotels on StayHaven.", backgroundImage: PHOTO.sarangkot },
-  { placement: "memberships", title: "Membership", subtitle: "Member rates and perks at partner hotels.", backgroundImage: PHOTO.rooftopBar },
+  { placement: "memberships", title: "Membership", subtitle: "Member rates and perks at partner hotels.", backgroundImage: PHOTO.boudha },
   { placement: "about", title: "About StayHaven", subtitle: "Booking and hotel operations, built in Kathmandu.", backgroundImage: PHOTO.ktmDurbar },
   { placement: "contact", title: "Contact us", subtitle: "Questions about a booking or listing your hotel? We'll get back to you.", backgroundImage: PHOTO.reception },
   { placement: "auth", title: "Welcome to StayHaven", subtitle: "Sign in to manage your bookings.", backgroundImage: PHOTO.phewa },

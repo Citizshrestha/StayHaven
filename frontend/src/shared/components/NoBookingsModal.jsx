@@ -9,9 +9,15 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarX, Hotel, X } from 'lucide-react';
 import PropTypes from 'prop-types';
+import { usePublicStats, formatCount } from '../../core/hooks/usePublicStats';
+import { usePagesSummary } from '../../core/hooks/usePagesSummary';
 
 const NoBookingsModal = ({ isOpen, onClose }) => {
   const navigate = useNavigate();
+  // Live figures only: hidden when unknown, never a made-up count.
+  const { stats } = usePublicStats();
+  const { summary } = usePagesSummary();
+  const fullRefundHours = summary?.policy?.fullRefundHours;
 
   if (!isOpen) return null;
 
@@ -58,7 +64,7 @@ const NoBookingsModal = ({ isOpen, onClose }) => {
         <div className="p-6 space-y-6">
           <div className="text-center">
             <p className="text-gray-600 dark:text-gray-400 leading-relaxed">
-              You haven't made any hotel bookings yet. Discover Nepal's finest hotels and book your perfect stay with us.
+              You haven't booked a stay yet. Find a hotel in Nepal and book it here.
             </p>
           </div>
 
@@ -78,7 +84,9 @@ const NoBookingsModal = ({ isOpen, onClose }) => {
                   <span className="text-white text-xs font-bold">✓</span>
                 </div>
                 <p className="text-gray-700 dark:text-gray-300">
-                  <span className="font-semibold">500+ Properties</span> across Nepal
+                  {stats?.hotels > 0
+                    ? <><span className="font-semibold">{formatCount(stats.hotels)} {stats.hotels === 1 ? 'hotel' : 'hotels'}</span> ready to book</>
+                    : <><span className="font-semibold">Checked hotels</span>, approved by our team before listing</>}
                 </p>
               </div>
               <div className="flex items-start gap-3">
@@ -86,7 +94,7 @@ const NoBookingsModal = ({ isOpen, onClose }) => {
                   <span className="text-white text-xs font-bold">✓</span>
                 </div>
                 <p className="text-gray-700 dark:text-gray-300">
-                  <span className="font-semibold">Easy Cancellation</span> with hassle-free refunds
+                  <span className="font-semibold">Clear refunds</span>{fullRefundHours ? `: everything back if you cancel ${fullRefundHours} hours or more before check-in` : ', shown before you cancel'}
                 </p>
               </div>
             </div>

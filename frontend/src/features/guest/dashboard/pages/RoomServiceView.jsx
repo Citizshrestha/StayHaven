@@ -146,7 +146,7 @@ const RoomServiceView = () => {
     if (status === 'delivered') scheduleRemoval(data.orderId);
 
     const label = `Order #${data.orderNumber}`;
-    const opts = { position: 'top-center', autoClose: 4000 };
+    const opts = { autoClose: 4000 };
     if (status === 'delivered') toast.success(`${label} has been delivered`, opts);
     else if (status === 'ready') toast.success(`${label} is ready`, opts);
     else if (status === 'preparing') toast.info(`${label} is being prepared`, opts);

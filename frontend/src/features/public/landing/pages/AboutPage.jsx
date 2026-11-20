@@ -1,6 +1,6 @@
 import React from "react";
 import { useContent } from "../../../../core/hooks/useContent";
-import { getAboutContent } from "../../../../core/api/services/content.service";
+import { getAboutContent, getFooterContent } from "../../../../core/api/services/content.service";
 import { usePageMeta } from '../../hotels/lib/pageMeta';
 import { usePageBanner, bannerBackground } from "../../../../core/hooks/usePageBanner";
 import { usePublicStats, formatCount } from "../../../../core/hooks/usePublicStats";
@@ -34,6 +34,10 @@ const TeamSection = ({ members }) => {
 const AboutPage = () => {
   usePageMeta({ title: "About us", description: "Learn about StayHaven, the hotel booking and hotel operations platform built for Nepal." });
   const { data: aboutDataArray } = useContent('about', getAboutContent);
+  // Support hours as the superadmin set them (Content → Footer); no promise we can't keep.
+  const { data: footerData } = useContent('footer', getFooterContent);
+  const supportHours = footerData?.[0]?.contactInfo?.hours;
+  const supportText = `Contact us about a booking${supportHours ? ` (${supportHours})` : ''}. During your stay you can message the front desk from your guest dashboard.`;
   const about = aboutDataArray?.[0] || null;
   const { banner } = usePageBanner('about');
   const { stats } = usePublicStats();
@@ -54,7 +58,7 @@ const AboutPage = () => {
     {
       icon: "💎",
       title: "Quality First",
-      description: "We partner only with verified hotels that meet our high standards for cleanliness, service, and guest satisfaction."
+      description: "We check every hotel before it is listed, and guest reviews show how each stay really went."
     },
     {
       icon: "🤝",
@@ -186,22 +190,22 @@ const AboutPage = () => {
                   <div className="commitment-point">
                     <div className="point-icon">⭐</div>
                     <div className="point-text">
-                      <h4>Verified Properties Only</h4>
-                      <p>Every hotel is personally inspected and verified to ensure quality, safety, and authentic guest experiences</p>
+                      <h4>Checked before listing</h4>
+                      <p>Our team checks every hotel's details before it appears on StayHaven, and guests can only review a stay they actually had.</p>
                     </div>
                   </div>
                   <div className="commitment-point">
                     <div className="point-icon">🛡️</div>
                     <div className="point-text">
-                      <h4>24/7 Customer Support</h4>
-                      <p>Our dedicated team is always available to assist with bookings, changes, or any questions during your stay</p>
+                      <h4>Help when you need it</h4>
+                      <p>{supportText}</p>
                     </div>
                   </div>
                   <div className="commitment-point">
                     <div className="point-icon">💰</div>
                     <div className="point-text">
-                      <h4>Best Price Guarantee</h4>
-                      <p>We work directly with hotels to offer competitive rates and exclusive deals you won't find elsewhere</p>
+                      <h4>Clear prices</h4>
+                      <p>You see the room price, VAT and the total before you pay. StayHaven members get a discount on room prices.</p>
                     </div>
                   </div>
                 </div>

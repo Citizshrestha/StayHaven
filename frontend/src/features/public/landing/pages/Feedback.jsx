@@ -1,333 +1,119 @@
-import React, { useState } from 'react';
-
-
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, MessageSquareHeart, Send } from 'lucide-react';
 import axiosClient from '../../../../core/api/client';
 import { usePageMeta } from '../../hotels/lib/pageMeta';
 
-const Feedback = () => {
-  usePageMeta({ title: "Feedback", description: "Share your feedback with the StayHaven team." });
-  const [formData, setFormData] = useState({
-    fullName: '',
-    phoneNo: '',
-    email: '',
-    address: '',
-    feedback: ''
-  });
-  const [isSubmitting, setIsSubmitting] = useState(false);
+// Same limits as POST /api/v1/feedback.
+const LIMITS = { fullName: 100, phoneNo: 30, email: 254, address: 300, feedback: 2000 };
+const EMPTY = { fullName: '', phoneNo: '', email: '', address: '', feedback: '' };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-  const handleChange = (e) => {
+const INPUT = 'block w-full min-w-0 rounded-xl border-2 border-slate-200 bg-white px-4 py-3 text-base text-gray-900 placeholder:text-gray-400 transition-colors focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/15 aria-[invalid=true]:border-red-400';
+
+const validate = (f) => {
+  const e = {};
+  if (!f.fullName.trim()) e.fullName = 'Enter your name.';
+  if (f.phoneNo.replace(/\D/g, '').length < 7) e.phoneNo = 'Enter a phone number we can reach you on.';
+  if (f.email.trim() && !EMAIL_RE.test(f.email.trim())) e.email = 'This email address doesn\'t look right.';
+  if (f.feedback.trim().length < 5) e.feedback = 'Tell us a little more (at least 5 characters).';
+  return e;
+};
+
+/** /feedback: tell StayHaven what went well or what to improve. */
+const Feedback = () => {
+  usePageMeta({ title: 'Feedback', description: 'Tell the StayHaven team what went well and what we can do better.' });
+  const [form, setForm] = useState(EMPTY);
+  const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState('');
+
+  // An error disappears as soon as that field is changed.
+  const change = (e) => {
     const { name, value } = e.target;
-    setFormData(prevState => ({
-      ...prevState,
-      [name]: value
-    }));
+    setForm((f) => ({ ...f, [name]: value }));
+    if (errors[name]) setErrors((x) => ({ ...x, [name]: '' }));
+    if (submitError) setSubmitError('');
   };
 
-  const handleSubmit = async (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    setIsSubmitting(true);
-
-    // Validate email format
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (formData.email && !emailRegex.test(formData.email)) {
-      alert('Please enter a valid email address');
-      setIsSubmitting(false);
+    const found = validate(form);
+    setErrors(found);
+    const first = Object.keys(found)[0];
+    if (first) {
+      document.getElementById(first)?.focus();
       return;
     }
-
+    setSending(true);
+    setSubmitError('');
     try {
-      // Send to backend server
-      const { data } = await axiosClient.post('/api/v1/feedback', formData);
-
-      if (data && data.success) {
-        alert(data.message || 'Thank you for your feedback!');
-
-        // Reset form
-        setFormData({
-          fullName: '',
-          phoneNo: '',
-          email: '',
-          address: '',
-          feedback: ''
-        });
-      } else {
-        throw new Error(data.message || 'Failed to send feedback');
-      }
-    } catch (error) {
-      console.error('Error sending feedback:', error);
-      alert(error.message || 'There was an error sending your feedback. Please try again.');
+      const body = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim()]));
+      const { data } = await axiosClient.post('/api/v1/feedback', body);
+      setSent(data?.message || 'Thank you for your feedback!');
+      setForm(EMPTY);
+    } catch (err) {
+      setSubmitError(err?.response?.data?.message || 'Your feedback could not be sent. Check your connection and try again.');
     } finally {
-      setIsSubmitting(false);
+      setSending(false);
     }
   };
 
-  // Inline CSS styles
-  const styles = {
-    page: {
-      minHeight: '200vh',
-      backgroundColor: '#fff6f6',
-      fontFamily: "'Nunito', Tahoma, Geneva, Verdana, sans-serif"
-    },
-    container: {
-      maxWidth: '800px',
-      margin: '0 auto',
-      padding: '30px 20px'
-    },
-    header: {
-      textAlign: 'center',
-      marginBottom: '40px'
-    },
-    title: {
-      color: '#00A797',
-      fontSize: '2.5rem',
-      marginBottom: '15px',
-      marginTop: '60px',
-      fontWeight: '600'
-    },
-    subtitle: {
-      color: '#666',
-      fontSize: '1.2rem',
-      marginBottom: '10px'
-    },
-    form: {
-      background: 'white',
-      padding: '40px',
-      borderRadius: '12px',
-      boxShadow: '0 5px 20px rgba(0, 0, 0, 0.1)'
-    },
-    formGroup: {
-      marginBottom: '25px'
-    },
-    label: {
-      display: 'block',
-      marginBottom: '8px',
-      fontWeight: '600',
-      color: '#333',
-      fontSize: '1.1rem'
-    },
-    input: {
-      width: '100%',
-      padding: '14px',
-      border: '2px solid #e1e8ed',
-      borderRadius: '8px',
-      fontSize: '1rem',
-      transition: 'border-color 0.3s ease, box-shadow 0.3s ease',
-      fontFamily: 'inherit'
-    },
-    inputFocus: {
-      outline: 'none',
-      borderColor: '#00A797',
-      boxShadow: '0 0 0 3px rgba(0, 167, 151, 0.2)'
-    },
-    textarea: {
-      resize: 'vertical',
-      minHeight: '100px',
-      width: '100%',
-      padding: '14px',
-      border: '2px solid #e1e8ed',
-      borderRadius: '8px',
-      fontSize: '1rem',
-      transition: 'border-color 0.3s ease, box-shadow 0.3s ease',
-      fontFamily: 'inherit'
-    },
-    submitBtn: {
-      backgroundColor: '#00A797',
-      color: 'white',
-      border: 'none',
-      padding: '16px 32px',
-      borderRadius: '8px',
-      cursor: 'pointer',
-      fontWeight: 'bold',
-      fontSize: '1.1rem',
-      transition: 'background-color 0.3s ease, transform 0.2s',
-      width: '100%',
-      marginTop: '10px'
-    },
-    submitBtnHover: {
-      backgroundColor: '#10A394',
-      transform: 'translateY(-2px)'
-    },
-    submitBtnDisabled: {
-      backgroundColor: '#95a5a6',
-      cursor: 'not-allowed',
-      transform: 'none'
-    },
-    // Media queries as objects
-    mobile: {
-      container: {
-        padding: '20px 15px'
-      },
-      title: {
-        fontSize: '2rem'
-      },
-      subtitle: {
-        fontSize: '1.1rem'
-      },
-      form: {
-        padding: '25px'
-      },
-      label: {
-        fontSize: '1rem'
-      },
-      input: {
-        padding: '12px',
-        fontSize: '0.95rem'
-      },
-      textarea: {
-        padding: '12px',
-        fontSize: '0.95rem'
-      },
-      submitBtn: {
-        padding: '14px 24px',
-        fontSize: '1rem'
-      }
-    },
-    smallMobile: {
-      title: {
-        fontSize: '1.8rem'
-      },
-      subtitle: {
-        fontSize: '1rem'
-      },
-      form: {
-        padding: '20px 15px'
-      },
-      formGroup: {
-        marginBottom: '20px'
-      }
-    }
-  };
-
-  // Function to handle input focus
-  const handleFocus = (e) => {
-    e.target.style.outline = 'none';
-    e.target.style.borderColor = '#00A797';
-    e.target.style.boxShadow = '0 0 0 3px rgba(0, 167, 151, 0.2)';
-  };
-
-  // Function to handle input blur
-  const handleBlur = (e) => {
-    e.target.style.borderColor = '#e1e8ed';
-    e.target.style.boxShadow = 'none';
-  };
-
-  // Function to handle button hover
-  const handleMouseEnter = (e) => {
-    if (!isSubmitting) {
-      e.target.style.backgroundColor = '#10A394';
-      e.target.style.transform = 'translateY(-2px)';
-    }
-  };
-
-  // Function to handle button leave
-  const handleMouseLeave = (e) => {
-    if (!isSubmitting) {
-      e.target.style.backgroundColor = '#00A797';
-      e.target.style.transform = 'translateY(0)';
-    }
-  };
+  const field = (id, label, { required = false, rows, ...props }) => (
+    <div className="min-w-0">
+      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-gray-800">
+        {label}{required ? <span className="text-red-600"> *</span> : <span className="font-normal text-gray-500"> (optional)</span>}
+      </label>
+      {rows ? (
+        <textarea id={id} name={id} rows={rows} value={form[id]} onChange={change} maxLength={LIMITS[id]} aria-invalid={Boolean(errors[id])} aria-describedby={errors[id] ? `${id}-err` : undefined} className={`${INPUT} resize-y`} {...props} />
+      ) : (
+        <input id={id} name={id} value={form[id]} onChange={change} maxLength={LIMITS[id]} aria-invalid={Boolean(errors[id])} aria-describedby={errors[id] ? `${id}-err` : undefined} className={INPUT} {...props} />
+      )}
+      {errors[id] && <p id={`${id}-err`} className="mt-1.5 text-sm font-medium text-red-600">{errors[id]}</p>}
+    </div>
+  );
 
   return (
-    <div style={styles.page}>
+    <div className="min-h-screen bg-slate-50 px-4 pb-16 pt-28 sm:px-6 sm:pt-32">
+      <div className="mx-auto max-w-2xl">
+        <header className="mb-6 text-center sm:mb-8">
+          <MessageSquareHeart className="mx-auto h-10 w-10 text-teal-600" aria-hidden />
+          <h1 className="mt-3 text-3xl font-bold text-gray-900 sm:text-4xl">Tell us what you think</h1>
+          <p className="mx-auto mt-2 max-w-lg text-gray-600">What went well, and what we can do better. The StayHaven team reads every message.</p>
+        </header>
 
-      <div style={styles.container}>
-        <div style={styles.header}>
-          <h1 style={styles.title}>We Value Your Feedback</h1>
-          <p style={styles.subtitle}>Your opinion helps us improve our services</p>
-        </div>
-
-        <form style={styles.form} onSubmit={handleSubmit}>
-          <div style={styles.formGroup}>
-            <label htmlFor="fullName" style={styles.label}>Full Name *</label>
-            <input
-              type="text"
-              id="fullName"
-              name="fullName"
-              value={formData.fullName}
-              onChange={handleChange}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              required
-              placeholder="Enter your full name"
-              style={styles.input}
-            />
+        {sent ? (
+          <div className="rounded-2xl bg-white p-6 text-center shadow-sm sm:p-10" role="status">
+            <CheckCircle2 className="mx-auto h-12 w-12 text-teal-600" aria-hidden />
+            <h2 className="mt-3 text-xl font-bold text-gray-900">Feedback sent</h2>
+            <p className="mt-1 text-gray-600">{sent}</p>
+            <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+              <button type="button" onClick={() => setSent('')} className="min-h-[48px] rounded-xl border border-slate-300 bg-white px-5 font-semibold text-gray-800 hover:bg-slate-50">Send more feedback</button>
+              <Link to="/" className="inline-flex min-h-[48px] items-center justify-center rounded-xl bg-teal-600 px-5 font-semibold text-white hover:bg-teal-700">Back to home</Link>
+            </div>
           </div>
-
-          <div style={styles.formGroup}>
-            <label htmlFor="phoneNo" style={styles.label}>Phone Number *</label>
-            <input
-              type="tel"
-              id="phoneNo"
-              name="phoneNo"
-              value={formData.phoneNo}
-              onChange={handleChange}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              required
-              placeholder="Enter your phone number"
-              style={styles.input}
-            />
-          </div>
-
-          <div style={styles.formGroup}>
-            <label htmlFor="email" style={styles.label}>Email Address</label>
-            <input
-              type="email"
-              id="email"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              placeholder="Enter your email address"
-              style={styles.input}
-            />
-          </div>
-
-          <div style={styles.formGroup}>
-            <label htmlFor="address" style={styles.label}>Address</label>
-            <textarea
-              id="address"
-              name="address"
-              value={formData.address}
-              onChange={handleChange}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              rows="3"
-              placeholder="Enter your address"
-              style={styles.textarea}
-            ></textarea>
-          </div>
-
-          <div style={styles.formGroup}>
-            <label htmlFor="feedback" style={styles.label}>Your Feedback *</label>
-            <textarea
-              id="feedback"
-              name="feedback"
-              value={formData.feedback}
-              onChange={handleChange}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              required
-              rows="5"
-              placeholder="Please share your thoughts, suggestions, or concerns..."
-              style={styles.textarea}
-            ></textarea>
-          </div>
-
-          <button
-            type="submit"
-            style={{
-              ...styles.submitBtn,
-              ...(isSubmitting ? styles.submitBtnDisabled : {})
-            }}
-            disabled={isSubmitting}
-            onMouseEnter={handleMouseEnter}
-            onMouseLeave={handleMouseLeave}
-          >
-            {isSubmitting ? 'Submitting...' : 'Submit Feedback'}
-          </button>
-        </form>
+        ) : (
+          <form onSubmit={submit} noValidate className="space-y-5 rounded-2xl bg-white p-5 shadow-sm sm:p-8">
+            {submitError && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700" role="alert">{submitError}</p>}
+            {field('fullName', 'Your name', { required: true, type: 'text', autoComplete: 'name', placeholder: 'Full name' })}
+            <div className="grid gap-5 sm:grid-cols-2">
+              {field('phoneNo', 'Phone number', { required: true, type: 'tel', inputMode: 'tel', autoComplete: 'tel', placeholder: '+977 98XXXXXXXX' })}
+              {field('email', 'Email', { type: 'email', inputMode: 'email', autoComplete: 'email', placeholder: 'you@example.com' })}
+            </div>
+            {field('address', 'Address', { rows: 2, autoComplete: 'street-address', placeholder: 'City or address' })}
+            <div>
+              {field('feedback', 'Your feedback', { required: true, rows: 6, placeholder: 'What happened, and what would make it better?' })}
+              <p className="mt-1 text-right text-xs text-gray-500">{form.feedback.trim().length}/{LIMITS.feedback}</p>
+            </div>
+            <button type="submit" disabled={sending} className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-6 text-base font-bold text-white transition-colors hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60">
+              <Send className="h-5 w-5" aria-hidden /> {sending ? 'Sending…' : 'Send feedback'}
+            </button>
+            <p className="text-center text-sm text-gray-500">
+              Need an answer about a booking? <Link to="/contactus" className="font-semibold text-teal-700 underline">Contact us</Link> instead.
+            </p>
+          </form>
+        )}
       </div>
     </div>
   );

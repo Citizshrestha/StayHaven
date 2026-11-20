@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useConfirm } from '../../../../core/hooks/useConfirm';
 import { toast } from 'react-toastify';
 import { getUserById, updateUser, resetUserPassword } from '../../../../core/api/services/user.service';
 import { formatRs } from '../utils/format';
@@ -28,6 +29,7 @@ const roleColors = {
 };
 
 const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
+  const [confirm, confirmDialog] = useConfirm();
   const [loading, setLoading] = useState(false);
   const [userData, setUserData] = useState(null);
   const [formData, setFormData] = useState({});
@@ -133,7 +135,8 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
   };
 
   const handleResetPassword = async () => {
-    if (!window.confirm('Send password reset email to this user?')) return;
+    const ok = await confirm({ title: 'Send a password reset email?', message: `${selectedUser.email || 'This user'} gets an email with a link to set a new password.`, confirmText: 'Send email', variant: 'info' });
+    if (!ok) return;
 
     setLoading(true);
     try {
@@ -163,6 +166,7 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
   if (modalType === 'view') {
     return createPortal(
       <div className="uam-backdrop" onClick={handleBackdropClick}>
+        {confirmDialog}
         <div className="uam-drawer">
           <div className="uam-drawer-header">
             <h2>User Profile</h2>

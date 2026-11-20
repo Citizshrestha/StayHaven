@@ -233,7 +233,6 @@ const CheckInOutView = () => {
       setSelectedBookingIds([]);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Bulk check-in failed. Please retry.', {
-        position: 'top-right',
         autoClose: 4000,
         hideProgressBar: false,
         closeOnClick: true,
@@ -297,7 +296,6 @@ const CheckInOutView = () => {
     // Edge case guards
     if (actionType === 'checkin' && selectedGuest.status === 'checked-in') {
       toast.info('This guest is already checked in.', {
-        position: 'top-center',
         autoClose: 3000,
         hideProgressBar: false,
         closeOnClick: true,
@@ -310,7 +308,6 @@ const CheckInOutView = () => {
     }
     if (actionType === 'checkout' && selectedGuest.status === 'checked-out') {
       toast.info('This guest is already checked out.', {
-        position: 'top-center',
         autoClose: 3000,
         hideProgressBar: false,
         closeOnClick: true,
@@ -352,7 +349,6 @@ const CheckInOutView = () => {
           });
         } catch (err) {
           toast.warning(err.response?.data?.message || 'Action succeeded, but guest communication failed to send.', {
-            position: 'top-right',
             autoClose: 5000,
             hideProgressBar: false,
             closeOnClick: true,
@@ -366,7 +362,6 @@ const CheckInOutView = () => {
       }
     } catch (err) {
       toast.error(err.response?.data?.message || `Failed to ${actionType === 'checkin' ? 'check in' : 'check out'} guest. Please try again.`, {
-        position: 'top-right',
         autoClose: 4000,
         hideProgressBar: false,
         closeOnClick: true,

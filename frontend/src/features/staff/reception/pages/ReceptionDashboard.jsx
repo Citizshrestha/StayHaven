@@ -18,7 +18,6 @@ import ReportsView from './ReportsView';
 import StaffView from './StaffView';
 import ReceptionSettings from './ReceptionSettings';
 import MessagingPanel from '../../../../shared/components/MessagingPanel';
-import { ToastContainer } from '../../../../shared/components/Toast';
 import { useTheme } from '../../../../core/hooks/useTheme';
 import { useSocket } from '../../../../core/context/SocketContext';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
@@ -144,7 +143,6 @@ const ReceptionDashboard = () => {
         {
           // Same id as the orders view's toast → the guest order shows once.
           toastId: `new-order-${data.order?._id || data.order?.orderNumber}`,
-          position: 'top-right',
           autoClose: 8000,
           onClick: () => handleViewChange('orders'),
           style: { 
@@ -179,7 +177,6 @@ const ReceptionDashboard = () => {
           </div>
         </div>,
         {
-          position: 'top-right',
           autoClose: 6000,
           onClick: () => handleViewChange('orders'),
           style: { 
@@ -269,8 +266,6 @@ const ReceptionDashboard = () => {
         defaultRecipient={state.messageRecipient}
         showFab={true}
       />
-      {/* Toast Notifications */}
-      <ToastContainer />
     </div>
   );
 };

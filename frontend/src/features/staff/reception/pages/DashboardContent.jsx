@@ -704,7 +704,6 @@ const DashboardContent = ({ onNavigate }) => {
   const handleCall = async (channel) => {
     if (!isLoggedIn) {
       toast.info('Please log in to use calling features', {
-        position: 'top-center',
         autoClose: 3000,
         hideProgressBar: false,
         closeOnClick: true,

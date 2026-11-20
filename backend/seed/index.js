@@ -953,9 +953,9 @@ function D_ROOM_IMAGES(set) {
   const P = D.SITE_PHOTOS;
   const ROOM_IMAGES = {
     standard: [P.bedroom],
-    deluxe: [P.bedroom, P.poolSunset],
-    suite: [P.bedroom, P.lobby, P.rooftopBar],
-    cottage: [P.lakeVilla, P.bedroom],
+    deluxe: [P.bedroom, P.indoorPool],
+    suite: [P.bedroom, P.lobby, P.restaurant],
+    cottage: [P.phewa, P.bedroom],
     budget: [P.bedroom],
   };
   return ROOM_IMAGES[set] || ROOM_IMAGES.standard;

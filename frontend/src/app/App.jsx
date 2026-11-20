@@ -495,8 +495,11 @@ const App = () => {
 
         {/* Toast Container */}
         <ToastContainer
-          position={isNarrowViewport ? "top-center" : "top-right"}
+          // Bottom of the screen, so messages never cover a page's title or its
+          // top buttons. On phones they sit above the bottom menu.
+          position={isNarrowViewport ? "bottom-center" : "bottom-right"}
           autoClose={4000}
+          limit={3}
           hideProgressBar={true}
           newestOnTop={true}
           closeOnClick
@@ -508,9 +511,11 @@ const App = () => {
           style={{
             // Above every modal/dialog layer (ConfirmDialog overlay is 9999).
             zIndex: 10050,
-            // Clear dashboard top bars (~64px on phones, ~72px on desktop).
-            top: isNarrowViewport ? 'calc(64px + env(safe-area-inset-top))' : '80px',
-            ...(isNarrowViewport ? { width: 'calc(100vw - 32px)', left: '50%', transform: 'translateX(-50%)' } : {}),
+            top: 'auto',
+            // Phones: above any bottom menu (dashboards set --bottom-nav-height).
+            // Desktop: above the chat button in the corner.
+            bottom: isNarrowViewport ? 'calc(var(--bottom-nav-height, 0px) + 8px + env(safe-area-inset-bottom))' : '96px',
+            ...(isNarrowViewport ? { width: 'calc(100vw - 24px)', left: '50%', transform: 'translateX(-50%)', padding: 0 } : {}),
           }}
           toastStyle={{
             maxWidth: '400px',

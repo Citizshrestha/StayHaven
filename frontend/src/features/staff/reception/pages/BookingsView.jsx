@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useConfirm } from '../../../../core/hooks/useConfirm';
 import { useTheme } from '../../../../core/hooks/useTheme';
 import { getApiBaseUrl } from '../../../../core/utils/apiConfig';
 import {
@@ -75,6 +76,7 @@ const GuestAvatar = ({ avatar, name, initials }) => {
 };
 
 const BookingsView = () => {
+  const [confirm, confirmDialog] = useConfirm();
   const { isDark } = useTheme();
 
   // State management
@@ -339,9 +341,13 @@ const BookingsView = () => {
   const handleBulkStatusUpdate = async (newStatus) => {
     if (selectedBookingIds.length === 0) return;
 
-    const confirmed = window.confirm(
-      `Are you sure you want to update ${selectedBookingIds.length} booking(s) to ${newStatus}?`
-    );
+    const count = selectedBookingIds.length;
+    const confirmed = await confirm({
+      title: `Mark ${count} booking${count === 1 ? '' : 's'} as ${newStatus}?`,
+      message: `The ${count === 1 ? 'booking' : 'bookings'} you ticked will be marked "${newStatus}". Any that can't be changed are listed afterwards with the reason.`,
+      confirmText: `Mark ${newStatus}`,
+      variant: newStatus === 'Cancelled' || newStatus === 'No-Show' ? 'danger' : 'warning',
+    });
 
     if (!confirmed) return;
 
@@ -356,7 +362,7 @@ const BookingsView = () => {
       if (res?.success) {
         const successCount = res.data?.success?.length || 0;
         const failed = res.data?.failed || [];
-        const opts = { position: 'top-right', autoClose: 6000, theme: isDark ? 'dark' : 'light' };
+        const opts = { autoClose: 6000, theme: isDark ? 'dark' : 'light' };
         if (successCount > 0) toast.success(`${successCount} booking${successCount === 1 ? '' : 's'} marked ${newStatus}`, opts);
         if (failed.length > 0) {
           // Show why, so the receptionist knows what to do next.
@@ -368,7 +374,6 @@ const BookingsView = () => {
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Bulk update failed. Please try again.', {
-        position: 'top-right',
         autoClose: 4000,
         theme: isDark ? 'dark' : 'light',
       });
@@ -403,6 +408,7 @@ const BookingsView = () => {
 
   return (
     <div className={`bookings-view ${isDark ? 'dark' : ''}`}>
+      {confirmDialog}
       {!!loadError && (
         <div style={{ marginBottom: 14, padding: '12px 14px', borderRadius: 10, border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <span style={{ fontSize: 13, fontWeight: 500 }}>{loadError}</span>

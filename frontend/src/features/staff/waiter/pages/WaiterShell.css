@@ -1,7 +1,8 @@
 /* Waiter dashboard shell: small overrides that only apply while the waiter dashboard is mounted. */
 
 @media (max-width: 1023px) {
-  .waiter-shell {
+  .waiter-shell,
+  :root:has(.waiter-shell) {
     --bottom-nav-height: 124px;
   }
   /* NotificationContext shows a fixed "Sound alerts are paused" button at bottom-left (z-index 9999).
