@@ -170,6 +170,59 @@ test('contact messages: inbox for the superadmin and e-mail to support', { timeo
         assert.equal(doc.feedback, 'Line one\nLine two');
       });
 
+      await scenario('a reply is e-mailed to the visitor and saved only when the e-mail went out', async () => {
+        await setFooterEmail('help@stayhaven.com.np');
+        await call(feedback.submitFeedback, { body: contactBody({ subject: 'Feature my hotel' }) });
+        const msg = await Feedback.findOne().lean();
+        await settle(); fake.seen.length = 0;
+        const admin = { _id: new mongoose.Types.ObjectId(), fullname: 'Super Admin' };
+        const reply = (body, over = {}) => call(feedback.replyToMessage, { params: { id: String(msg._id) }, body, user: admin, ...over });
+
+        assert.equal((await reply({ body: '   ' })).status, 400, 'empty reply');
+        assert.equal((await reply({ body: 'x'.repeat(5001) })).status, 400, 'too long');
+        assert.equal((await reply({ body: { $ne: '' } })).status, 400, 'not a string');
+        assert.equal((await call(feedback.replyToMessage, { params: { id: 'nope' }, body: { body: 'Hi' } })).status, 404);
+        assert.equal(fake.seen.length, 0, 'nothing sent for bad input');
+
+        const ok = await reply({ body: 'Featuring costs Rs. 5,000 a month.\n<script>alert(1)</script>' });
+        assert.equal(ok.status, 200);
+        await settle();
+        assert.equal(fake.seen.length, 1);
+        const mail = fake.seen[0];
+        assert.deepEqual(mail.to, [{ email: 'sita@guest.test' }]);
+        assert.deepEqual(mail.replyTo, { email: 'help@stayhaven.com.np' }, 'answers go to support');
+        assert.equal(mail.subject, 'Re: Feature my hotel');
+        assert.ok(!mail.htmlContent.includes('<script>'), 'reply text is escaped');
+        assert.equal(ok.body.data.replies.length, 1);
+        assert.equal(ok.body.data.replies[0].sentByName, 'Super Admin');
+        assert.equal(ok.body.data.status, 'reviewed', 'a new message becomes read');
+        assert.ok(!('ipAddress' in ok.body.data));
+
+        const done = await reply({ body: 'Booked you in.', resolve: true });
+        assert.equal(done.body.data.status, 'resolved');
+        assert.equal(done.body.data.replies.length, 2);
+
+        // a failed e-mail does not save the reply
+        fake.setRefuse(true);
+        const failed = await reply({ body: 'This one bounces' });
+        assert.equal(failed.status, 502);
+        assert.equal((await Feedback.findById(msg._id).lean()).replies.length, 2);
+        fake.setRefuse(false);
+
+        // no email address on a Feedback-form message
+        await call(feedback.submitFeedback, { body: { fullName: 'Ram', phoneNo: '9800000012', feedback: 'Nice' } });
+        const noMail = await Feedback.findOne({ fullName: 'Ram' }).lean();
+        assert.equal((await call(feedback.replyToMessage, { params: { id: String(noMail._id) }, body: { body: 'Thanks' }, user: admin })).status, 422);
+
+        // email service not configured
+        const key = process.env.BREVO_API_KEY; delete process.env.BREVO_API_KEY;
+        const smtp = [process.env.SMTP_USER, process.env.SMTP_PASS]; delete process.env.SMTP_USER; delete process.env.SMTP_PASS;
+        assert.equal((await reply({ body: 'Hello' })).status, 503);
+        process.env.BREVO_API_KEY = key;
+        if (smtp[0] !== undefined) process.env.SMTP_USER = smtp[0];
+        if (smtp[1] !== undefined) process.env.SMTP_PASS = smtp[1];
+      });
+
       await scenario('the superadmin inbox lists, filters, searches, updates and deletes', async () => {
         for (let i = 1; i <= 3; i += 1) await call(feedback.submitFeedback, { body: contactBody({ fullName: `Guest ${i}`, subject: `Topic ${i}` }) });
         await call(feedback.submitFeedback, { body: { fullName: 'Ram', phoneNo: '9800000012', feedback: 'Love the maps' } });

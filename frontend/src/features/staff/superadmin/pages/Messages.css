@@ -61,3 +61,24 @@
 .sa-layout.dark .msg-btn-primary { background: var(--sa-primary, #00bfa6); border-color: transparent; }
 .sa-layout.dark .msg-summary, .sa-layout.dark .msg-date, .sa-layout.dark .msg-pager { color: #94a3b8; }
 .sa-layout.dark .msg-skeleton div { background: #1e293b; }
+
+/* Replies */
+.msg-thread { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.msg-thread li { padding: 10px 12px; border-left: 3px solid var(--sa-primary, #00bfa6); border-radius: 0 10px 10px 0; background: #f0fdfa; }
+.msg-thread-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
+.msg-thread-head time { color: #64748b; }
+.msg-thread p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.msg-answer { margin-top: 12px; display: grid; gap: 6px; }
+.msg-answer-label { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.msg-answer textarea {
+  width: 100%; min-height: 120px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; resize: vertical;
+  background: var(--sa-card-light, #fff); color: inherit; font: inherit; font-size: 16px; line-height: 1.5; box-sizing: border-box;
+}
+.msg-answer textarea:focus-visible { outline: none; border-color: var(--sa-primary, #00bfa6); box-shadow: 0 0 0 3px rgba(0, 191, 166, 0.2); }
+.msg-answer-meta { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: #64748b; }
+.msg-answer-error { margin: 0; padding: 8px 12px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 14px; }
+.msg-answer .msg-actions { margin-top: 4px; }
+.msg-no-email { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: #64748b; }
+.sa-layout.dark .msg-thread li { background: rgba(0, 191, 166, 0.08); }
+.sa-layout.dark .msg-answer textarea { background: var(--sa-card-dark, #1e293b); border-color: #334155; }
+.sa-layout.dark .msg-answer-meta, .sa-layout.dark .msg-no-email, .sa-layout.dark .msg-thread-head time { color: #94a3b8; }

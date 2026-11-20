@@ -47,6 +47,15 @@ const feedbackSchema = new mongoose.Schema(
     ipAddress: {
       type: String,
     },
+    // Answers sent from the superadmin inbox (each one was e-mailed to the visitor).
+    replies: [
+      {
+        body: { type: String, required: true, trim: true, maxlength: 5000 },
+        sentBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        sentByName: { type: String, trim: true },
+        sentAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   {
     timestamps: true,
