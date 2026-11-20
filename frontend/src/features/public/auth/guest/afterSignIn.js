@@ -1,6 +1,7 @@
 // Where a person goes right after signing in on the guest sign-in pages.
 // Order: an unfinished online payment, then an unfinished booking, then a
-// staff dashboard for staff accounts, then the page that sent them here.
+// staff dashboard for staff accounts, then the page that sent them here, and
+// otherwise the home page (a guest opens the dashboard from the navbar).
 import { toast } from 'react-toastify';
 import { normalizeRole } from '../../../../core/utils/roles';
 import { staffHomeRoute } from '../../../../core/routes/staffRoleRoutes';
@@ -16,7 +17,7 @@ export const paymentAttemptFrom = (search) => {
   return ID.test(id || '') ? id : null;
 };
 
-export function finishSignIn({ response, navigate, location, staffLogin, fallback = '/guest-dashboard' }) {
+export function finishSignIn({ response, navigate, location, staffLogin, fallback = '/' }) {
   const attempt = paymentAttemptFrom(location.search);
   if (attempt) {
     navigate(`/payment-callback?attempt=${attempt}`, { replace: true });
