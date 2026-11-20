@@ -79,3 +79,4 @@
   .cu-spinner { animation-duration: 2s; }
   .cu-field input, .cu-field textarea, .cu-submit { transition: none; }
 }
+.cu-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }

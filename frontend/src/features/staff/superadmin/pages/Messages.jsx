@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
+import { useSocket } from '../../../../core/context/SocketContext';
+import { useNotifications } from '../../../../core/context/useNotifications';
 import { getMessages, setMessageStatus, deleteMessage, normalizeMessage, normalizeSummary, mailLink, SOURCE_LABEL, SOURCE_OPTIONS } from '../../../../core/api/services/messages.service';
 import './Messages.css';
 
@@ -129,6 +131,26 @@ const Messages = () => {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Live: a new Contact us / Feedback message arrives as a "notification" socket
+  // event pointing at /messages. Reload quietly so it shows without Refresh.
+  const { subscribe } = useSocket() || {};
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    if (!subscribe) return undefined;
+    return subscribe('notification', (data) => {
+      if (data?.actionUrl === '/messages') loadRef.current();
+    });
+  }, [subscribe]);
+
+  // Being on this page means the "new message" bell items are seen.
+  const { notifications, markRead } = useNotifications();
+  useEffect(() => {
+    notifications
+      .filter((n) => !n.isRead && n.actionUrl === '/messages')
+      .forEach((n) => markRead(n.id));
+  }, [notifications, markRead]);
 
   const handleStatus = async (message, next) => {
     setBusyId(message._id);

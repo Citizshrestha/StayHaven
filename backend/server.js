@@ -53,6 +53,7 @@ import { apiLimiter } from "./middleware/rateLimiter.js";
 import { auditMiddleware } from "./middleware/auditLogger.js";
 import { generateCsrfToken } from "./middleware/csrf.js";
 import { sanitizeMongoOperators } from "./middleware/sanitization.js";
+import { apiVersion } from "./middleware/apiVersion.js";
 import { initSentry, sentryRequestHandler, sentryTracingHandler, sentryErrorHandler, captureException } from "./config/sentry.js";
 import mongoose from "mongoose";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
@@ -184,7 +185,7 @@ app.use(
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token", "Idempotency-Key", "X-Idempotency-Key"],
-    exposedHeaders: ["Set-Cookie"],
+    exposedHeaders: ["Set-Cookie", "API-Version"],
     maxAge: 86400, // 24 hours
     preflightContinue: false,
     optionsSuccessStatus: 204
@@ -356,6 +357,9 @@ app.use(checkMaintenanceMode);
 // Health check endpoints (no authentication required)
 app.use("/health", healthRoutes);
 
+// API versioning: everything lives under /api/v1 (see middleware/apiVersion.js).
+app.use("/api", apiVersion);
+
 // Fail fast when MongoDB is not connected instead of letting Mongoose buffer
 // each query for 10s and then surface a cryptic "buffering timed out" error.
 app.use("/api", (req, res, next) => {
@@ -395,7 +399,6 @@ app.use("/api/v1/superadmin/memberships", superadminMembershipRoutes); // Member
 app.use("/api/v1/superadmin/hotel-bills", superadminHotelBillingRoutes); // Monthly StayHaven bills to hotels
 app.use("/api/v1/superadmin/system", systemConfigRoutes); // Super Admin system configuration
 app.use("/api/v1/content", contentRoutes);
-app.use("/api/content", contentRoutes);
 app.use("/api/v1/testimonials", testimonialsRoutes); // Public testimonials endpoint
 app.use("/api/v1/stay-emails", stayEmailRoutes);         // "Stop stay emails" link (public, signed token)
 app.use("/api/v1/newsletter", newsletterRoutes);       // Newsletter sign-up (public) + subscriber list (superadmin)
