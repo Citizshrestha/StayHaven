@@ -4,7 +4,7 @@ import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
 import { useSocket } from '../../../../core/context/SocketContext';
 import { useNotifications } from '../../../../core/context/useNotifications';
-import { getMessages, setMessageStatus, deleteMessage, normalizeMessage, normalizeSummary, mailLink, SOURCE_LABEL, SOURCE_OPTIONS } from '../../../../core/api/services/messages.service';
+import { getMessages, setMessageStatus, deleteMessage, sendAnswer, ANSWER_MAX, ANSWER_COPY, normalizeMessage, normalizeSummary, mailLink, SOURCE_LABEL, SOURCE_OPTIONS } from '../../../../core/api/services/messages.service';
 import './Messages.css';
 
 const PAGE_SIZE = 20;
@@ -17,8 +17,77 @@ const formatDate = (value) =>
     ? new Date(value).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : '';
 
-const MessageCard = ({ message, busy, onStatus, onDelete }) => {
+const AnswerBox = ({ message, onSent, onClose }) => {
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const boxRef = useRef(null);
+  const trimmed = draft.trim();
+
+  useEffect(() => { boxRef.current?.focus(); }, []);
+
+  const submit = async (markResolved) => {
+    if (!trimmed || sending) return;
+    setSending(true);
+    setError('');
+    try {
+      const { data } = await sendAnswer(message._id, trimmed, markResolved);
+      toast.success(markResolved ? ANSWER_COPY.sentResolved : ANSWER_COPY.sent);
+      onSent(data?.data);
+    } catch (err) {
+      setError(err?.response?.data?.message || ANSWER_COPY.failed);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const leave = () => {
+    if (trimmed && !window.confirm(ANSWER_COPY.discardAsk)) return;
+    onClose();
+  };
+
+  return (
+    <div className="msg-answer">
+      <label htmlFor={`answer-${message._id}`} className="msg-answer-label">
+        {ANSWER_COPY.to(message.email)}
+      </label>
+      <textarea
+        id={`answer-${message._id}`}
+        ref={boxRef}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(false);
+          if (e.key === 'Escape') leave();
+        }}
+        maxLength={ANSWER_MAX}
+        rows={5}
+        placeholder={`Hi ${message.fullName.split(' ')[0]}, …`}
+        disabled={sending}
+      />
+      <div className="msg-answer-meta">
+        <span>{ANSWER_COPY.hint}</span>
+        <span>{draft.length}/{ANSWER_MAX}</span>
+      </div>
+      {error && <p role="alert" className="msg-answer-error">{error}</p>}
+      <div className="msg-actions">
+        <button type="button" className="msg-btn msg-btn-primary" disabled={!trimmed || sending} onClick={() => submit(false)}>
+          {sending ? ANSWER_COPY.sending : ANSWER_COPY.send}
+        </button>
+        {message.status !== 'resolved' && (
+          <button type="button" className="msg-btn" disabled={!trimmed || sending} onClick={() => submit(true)}>
+            {ANSWER_COPY.sendResolve}
+          </button>
+        )}
+        <button type="button" className="msg-btn" disabled={sending} onClick={leave}>{ANSWER_COPY.discard}</button>
+      </div>
+    </div>
+  );
+};
+
+const MessageCard = ({ message, busy, onStatus, onDelete, onAnswered }) => {
   const [open, setOpen] = useState(false);
+  const [answering, setAnswering] = useState(false);
   const text = message.text;
   const long = text.length > LONG_MESSAGE;
   const status = message.status || 'pending';
@@ -59,9 +128,37 @@ const MessageCard = ({ message, busy, onStatus, onDelete }) => {
         )}
       </div>
 
+      {message.answers.length > 0 && (
+        <ol className="msg-thread" aria-label={ANSWER_COPY.listLabel}>
+          {message.answers.map((a) => (
+            <li key={a._id || a.sentAt}>
+              <div className="msg-thread-head">
+                <strong>{ANSWER_COPY.replied(a.sentByName)}</strong>
+                <time dateTime={a.sentAt}>{formatDate(a.sentAt)}</time>
+              </div>
+              <p>{a.body}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {answering ? (
+        <AnswerBox
+          message={message}
+          onClose={() => setAnswering(false)}
+          onSent={(updated) => { setAnswering(false); onAnswered(updated); }}
+        />
+      ) : (
       <div className="msg-actions">
+        {message.email ? (
+          <button type="button" className="msg-btn msg-btn-primary" disabled={busy} onClick={() => setAnswering(true)}>
+            {message.answers.length ? ANSWER_COPY.again : ANSWER_COPY.first}
+          </button>
+        ) : (
+          <span className="msg-no-email">{ANSWER_COPY.noEmail}</span>
+        )}
         {status !== 'resolved' && (
-          <button type="button" className="msg-btn msg-btn-primary" disabled={busy} onClick={() => onStatus(message, 'resolved')}>
+          <button type="button" className="msg-btn" disabled={busy} onClick={() => onStatus(message, 'resolved')}>
             Mark resolved
           </button>
         )}
@@ -79,6 +176,7 @@ const MessageCard = ({ message, busy, onStatus, onDelete }) => {
           Delete
         </button>
       </div>
+      )}
     </li>
   );
 };
@@ -165,6 +263,12 @@ const Messages = () => {
     }
   };
 
+  // Show the sent answer straight away, then refresh the counts.
+  const handleAnswered = (updated) => {
+    if (updated?._id) setItems((prev) => prev.map((m) => (m._id === updated._id ? normalizeMessage(updated) : m)));
+    load();
+  };
+
   const handleDelete = async () => {
     if (!confirmDelete) return;
     setDeleting(true);
@@ -229,7 +333,7 @@ const Messages = () => {
           <>
             <ul className="msg-list">
               {items.map((m) => (
-                <MessageCard key={m._id} message={m} busy={busyId === m._id} onStatus={handleStatus} onDelete={setConfirmDelete} />
+                <MessageCard key={m._id} message={m} busy={busyId === m._id} onStatus={handleStatus} onDelete={setConfirmDelete} onAnswered={handleAnswered} />
               ))}
             </ul>
             {pagination.pages > 1 && (

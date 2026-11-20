@@ -300,3 +300,81 @@ export const deleteMessage = asyncHandler(async (req, res) => {
   logger.info('Message deleted', { feedbackId: req.params.id });
   return res.status(200).json({ success: true, message: 'Message deleted' });
 });
+
+const REPLY_MAX = 5000;
+
+/**
+ * Reply to a Contact us / Feedback message by e-mail, from the superadmin inbox.
+ * The reply is only saved once the e-mail has actually been accepted for
+ * delivery, so the history never shows an answer the visitor did not get.
+ *
+ * @route POST /api/v1/superadmin/messages/:id/reply
+ * body: { body: string, resolve?: boolean }
+ */
+export const replyToMessage = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'Message not found' });
+  }
+  const raw = req.body?.body;
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return res.status(400).json({ success: false, message: 'Write a reply first' });
+  }
+  const body = clean(raw, true);
+  if (!body) return res.status(400).json({ success: false, message: 'Write a reply first' });
+  if (body.length > REPLY_MAX) {
+    return res.status(400).json({ success: false, message: `Keep the reply under ${REPLY_MAX} characters` });
+  }
+
+  const message = await Feedback.findById(req.params.id);
+  if (!message) return res.status(404).json({ success: false, message: 'Message not found' });
+  if (!message.email || !EMAIL_RX.test(message.email)) {
+    return res.status(422).json({ success: false, message: 'This visitor left no email address. Call them on the phone number instead.' });
+  }
+
+  const { sendEmail, emailConfigured } = await import('../config/nodemailer.js');
+  if (!emailConfigured()) {
+    return res.status(503).json({ success: false, message: 'Email is not set up yet. Add the email service in System Configuration first.' });
+  }
+
+  const supportAddress = await getSupportRecipient();
+  const topic = oneLine(message.subject || (message.source === 'contact' ? 'your message' : 'your feedback')).slice(0, 120);
+  const sentAt = new Date();
+  const quoted = escapeHtml(message.feedback).replace(/\n/g, '<br />');
+
+  try {
+    await sendEmail({
+      from: process.env.SENDER_EMAIL || process.env.SMTP_USER,
+      to: message.email,
+      // Their answer goes to the support mailbox, not the no-reply sender.
+      ...(supportAddress ? { replyTo: supportAddress } : {}),
+      subject: `Re: ${topic}`,
+      html: `<div style="font-family:Inter,Arial,sans-serif;line-height:1.6;color:#0f172a">
+        <p>Hi ${escapeHtml(oneLine(message.fullName))},</p>
+        <p style="white-space:pre-wrap">${escapeHtml(body).replace(/\n/g, '<br />')}</p>
+        <p>— StayHaven support</p>
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0" />
+        <p style="color:#64748b;font-size:13px;margin:0 0 4px">You wrote on ${message.createdAt.toDateString()}:</p>
+        <blockquote style="margin:0;padding-left:12px;border-left:3px solid #e2e8f0;color:#64748b;font-size:13px">${quoted}</blockquote>
+      </div>`,
+      text: `Hi ${oneLine(message.fullName)},\n\n${body}\n\n— StayHaven support\n\n---\nYou wrote:\n${message.feedback}\n`,
+    });
+  } catch (err) {
+    logger.warn('Reply e-mail not sent', { feedbackId: String(message._id), error: err.message });
+    return res.status(502).json({ success: false, message: 'The email could not be sent, so the reply was not saved. Please try again.' });
+  }
+
+  message.replies.push({
+    body,
+    sentBy: req.user?._id,
+    sentByName: oneLine(req.user?.fullname || req.user?.username || 'Superadmin').slice(0, 100),
+    sentAt,
+  });
+  if (req.body?.resolve === true) message.status = 'resolved';
+  else if (message.status === 'pending') message.status = 'reviewed';
+  await message.save();
+
+  logger.info('Message replied', { feedbackId: String(message._id), resolved: message.status === 'resolved' });
+  const data = message.toObject();
+  delete data.ipAddress;
+  return res.status(200).json({ success: true, message: 'Reply sent', data });
+});
