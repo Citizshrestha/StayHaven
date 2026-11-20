@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { User, Mail, Phone, FileText, MessageSquare, Send, MapPin, Clock, CheckCircle2 } from 'lucide-react';
+import { Mail, Phone, Send, MapPin, Clock, CheckCircle2 } from 'lucide-react';
 import axiosClient from '../../../../core/api/client';
 import { usePageMeta } from '../../hotels/lib/pageMeta';
 import { useContent } from '../../../../core/hooks/useContent';
@@ -55,7 +55,9 @@ const ContactUs = () => {
         fullName: formData.name.trim(),
         phoneNo: formData.phone.trim(),
         email: formData.email.trim(),
-        feedback: `Subject: ${formData.subject.trim()}\n\n${formData.message.trim()}`,
+        source: 'contact',
+        subject: formData.subject.trim(),
+        feedback: formData.message.trim(),
       });
       setIsSubmitted(true);
       setFormData(EMPTY);
@@ -66,131 +68,79 @@ const ContactUs = () => {
     }
   };
 
-  const field = (id, label, Icon, props) => (
-    <div className="input-group">
-      <label htmlFor={id}>
-        <Icon className="label-icon" size={16} aria-hidden="true" /> {label}
-      </label>
+  const field = (id, label, props, wide = false) => (
+    <div className={`cu-field ${wide ? 'cu-wide' : ''}`}>
+      <label htmlFor={id}>{label}</label>
       {props.rows ? (
-        <textarea id={id} name={id} value={formData[id]} onChange={handleChange} className={errors[id] ? 'error' : ''} aria-invalid={!!errors[id]} aria-describedby={errors[id] ? `${id}-err` : undefined} {...props} />
+        <textarea id={id} name={id} value={formData[id]} onChange={handleChange} aria-invalid={!!errors[id]} aria-describedby={errors[id] ? `${id}-err` : undefined} {...props} />
       ) : (
-        <input id={id} name={id} value={formData[id]} onChange={handleChange} className={errors[id] ? 'error' : ''} aria-invalid={!!errors[id]} aria-describedby={errors[id] ? `${id}-err` : undefined} {...props} />
+        <input id={id} name={id} value={formData[id]} onChange={handleChange} aria-invalid={!!errors[id]} aria-describedby={errors[id] ? `${id}-err` : undefined} {...props} />
       )}
-      {errors[id] && <span id={`${id}-err`} className="error-message">{errors[id]}</span>}
+      {errors[id] && <span id={`${id}-err`} className="cu-error">{errors[id]}</span>}
     </div>
   );
 
+  const hasDetails = contact.phone || contact.email || contact.address || contact.hours;
+
   return (
-    <div>
-      <div className="contact-us-container">
-        <div className="contact-wrapper">
-          <div className="contact-header">
-            <div className="header-content">
-              <div className="logo-section">
-                <h1>Contact StayHaven</h1>
+    <main className="cu-page">
+      <div className="cu-shell">
+        <header className="cu-head">
+          <h1>Contact us</h1>
+          <p>Questions about a booking, a stay or listing your hotel? Send a message and we will reply by email or phone.</p>
+        </header>
+
+        <div className="cu-grid">
+          <section className="cu-card" aria-labelledby="cu-form-title">
+            {isSubmitted ? (
+              <div className="cu-done" role="status">
+                <CheckCircle2 size={40} aria-hidden="true" />
+                <h2 id="cu-form-title">Message sent</h2>
+                <p>Thanks for writing. We will reply to the email or phone number you gave us.</p>
+                <button type="button" className="cu-secondary" onClick={() => setIsSubmitted(false)}>Send another message</button>
               </div>
-              <p className="tagline">Questions about a booking, a stay or listing your hotel? We are here to help.</p>
-              <div className="header-divider"></div>
-            </div>
-          </div>
-
-          <div className="contact-content">
-            <div className="form-section">
-              <div className="form-container">
-                <div className="form-header">
-                  <h2>Get in touch with us</h2>
-                  <p>Send us a message and we will reply by email or phone.</p>
-                </div>
-
-                {isSubmitted && (
-                  <div className="success-message" role="status">
-                    <CheckCircle2 className="success-icon" size={24} aria-hidden="true" />
-                    <div>
-                      <h3>Message sent</h3>
-                      <p>Thank you for contacting us. We will get back to you soon.</p>
-                    </div>
-                  </div>
-                )}
-
-                <form className="contact-form" onSubmit={handleSubmit} noValidate>
-                  {submitError && <div role="alert" className="error-message" style={{ marginBottom: 16 }}>{submitError}</div>}
-                  {field('name', 'Your name *', User, { type: 'text', autoComplete: 'name', maxLength: 100, placeholder: 'Enter your full name' })}
-                  {field('email', 'Your email *', Mail, { type: 'email', autoComplete: 'email', inputMode: 'email', maxLength: 100, placeholder: 'your.email@example.com' })}
-                  {field('phone', 'Phone number *', Phone, { type: 'tel', autoComplete: 'tel', inputMode: 'tel', maxLength: 20, placeholder: '+977 98XXXXXXXX' })}
-                  {field('subject', 'Subject *', FileText, { type: 'text', maxLength: 150, placeholder: 'What is this regarding?' })}
-                  {field('message', 'Message *', MessageSquare, { rows: 6, maxLength: 2000, placeholder: 'Type your message here...' })}
-
-                  <button type="submit" className={`submit-btn ${isSubmitting ? 'submitting' : ''}`} disabled={isSubmitting}>
-                    {isSubmitting ? (
-                      <>
-                        <div className="spinner"></div>
-                        Sending message...
-                      </>
-                    ) : (
-                      <>
-                        <Send className="btn-icon" size={18} aria-hidden="true" />
-                        Send message
-                      </>
-                    )}
+            ) : (
+              <>
+                <h2 id="cu-form-title" className="cu-card-title">Send a message</h2>
+                <form className="cu-form" onSubmit={handleSubmit} noValidate>
+                  {submitError && <div role="alert" className="cu-alert cu-wide">{submitError}</div>}
+                  {field('name', 'Your name', { type: 'text', autoComplete: 'name', maxLength: 100, placeholder: 'Full name' })}
+                  {field('email', 'Email', { type: 'email', autoComplete: 'email', inputMode: 'email', maxLength: 100, placeholder: 'you@example.com' })}
+                  {field('phone', 'Phone', { type: 'tel', autoComplete: 'tel', inputMode: 'tel', maxLength: 20, placeholder: '+977 98XXXXXXXX' })}
+                  {field('subject', 'Subject', { type: 'text', maxLength: 150, placeholder: 'What is this about?' })}
+                  {field('message', 'Message', { rows: 4, maxLength: 2000, placeholder: 'How can we help?' }, true)}
+                  <button type="submit" className="cu-submit cu-wide" disabled={isSubmitting}>
+                    {isSubmitting ? (<><span className="cu-spinner" aria-hidden="true" /> Sending…</>) : (<><Send size={18} aria-hidden="true" /> Send message</>)}
                   </button>
                 </form>
-              </div>
-            </div>
+              </>
+            )}
+          </section>
 
-            <div className="info-section">
-              <div className="info-container">
-                <div className="info-header">
-                  <h3>Contact information</h3>
-                  <p>You can also reach us through any of these channels</p>
-                </div>
-
-                <div className="contact-methods">
-                  {contact.phone && (
-                    <div className="contact-method">
-                      <div className="method-icon"><Phone size={20} aria-hidden="true" /></div>
-                      <div className="method-content">
-                        <h4>Phone</h4>
-                        <a href={telHref}>{contact.phone}</a>
-                      </div>
-                    </div>
-                  )}
-                  {contact.email && (
-                    <div className="contact-method">
-                      <div className="method-icon"><Mail size={20} aria-hidden="true" /></div>
-                      <div className="method-content">
-                        <h4>Email</h4>
-                        <a href={`mailto:${contact.email}`}>{contact.email}</a>
-                      </div>
-                    </div>
-                  )}
-                  {contact.address && (
-                    <div className="contact-method">
-                      <div className="method-icon"><MapPin size={20} aria-hidden="true" /></div>
-                      <div className="method-content">
-                        <h4>Office</h4>
-                        <p>{contact.address}</p>
-                      </div>
-                    </div>
-                  )}
-                  {contact.hours && (
-                    <div className="contact-method">
-                      <div className="method-icon"><Clock size={20} aria-hidden="true" /></div>
-                      <div className="method-content">
-                        <h4>Support hours</h4>
-                        <p>{contact.hours}</p>
-                      </div>
-                    </div>
-                  )}
-                  {!contactLoading && !contact.phone && !contact.email && !contact.address && (
-                    <p className="text-sm text-gray-600">Send us a message with the form and we&apos;ll reply by e-mail.</p>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
+          <aside className="cu-info" aria-label="Contact details">
+            <h2>Other ways to reach us</h2>
+            {hasDetails ? (
+              <ul>
+                {contact.phone && (
+                  <li><Phone size={20} aria-hidden="true" /><div><span>Phone</span><a href={telHref}>{contact.phone}</a></div></li>
+                )}
+                {contact.email && (
+                  <li><Mail size={20} aria-hidden="true" /><div><span>Email</span><a href={`mailto:${contact.email}`}>{contact.email}</a></div></li>
+                )}
+                {contact.address && (
+                  <li><MapPin size={20} aria-hidden="true" /><div><span>Office</span><p>{contact.address}</p></div></li>
+                )}
+                {contact.hours && (
+                  <li><Clock size={20} aria-hidden="true" /><div><span>Support hours</span><p>{contact.hours}</p></div></li>
+                )}
+              </ul>
+            ) : (
+              !contactLoading && <p className="cu-info-empty">Use the form and we will reply by email.</p>
+            )}
+          </aside>
         </div>
       </div>
-    </div>
+    </main>
   );
 };
 

@@ -1,0 +1,156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import mongoose from 'mongoose';
+import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
+
+// Contact us / Feedback forms: saved in one inbox the superadmin reads, and the
+// Contact us messages are e-mailed to the address on the Contact page.
+const startFakeBrevo = async () => {
+  const seen = [];
+  let refuse = false;
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      seen.push(JSON.parse(raw || '{}'));
+      if (refuse) { res.statusCode = 400; return res.end(JSON.stringify({ message: 'Sender is not valid' })); }
+      return res.end(JSON.stringify({ messageId: '<m@brevo.test>' }));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { server, seen, setRefuse: (v) => { refuse = v; }, url: `http://127.0.0.1:${server.address().port}/v3` };
+};
+const settle = (ms = 250) => new Promise((r) => setTimeout(r, ms));
+
+test('contact messages: inbox for the superadmin and e-mail to support', { timeout: 600000 }, async t => {
+  const fake = await startFakeBrevo();
+  const saved = { key: process.env.BREVO_API_KEY, url: process.env.BREVO_API_URL, support: process.env.SUPPORT_EMAIL, sender: process.env.SENDER_EMAIL };
+  process.env.BREVO_API_URL = fake.url;
+  process.env.BREVO_API_KEY = 'good-key';
+  process.env.SENDER_EMAIL = 'StayHaven <noreply@stayhaven.test>';
+  delete process.env.SUPPORT_EMAIL;
+  try {
+    await withEphemeralWalletDatabase(async db => {
+      const { FooterContent } = await import('../models/FooterContent.model.js');
+      const feedback = await import('../controllers/feedbackController.js');
+      const Feedback = (await import('../models/feedback.schema.js')).default;
+      await Promise.all(Object.values(mongoose.models).map(model => model.init()));
+
+      const call = (handler, req = {}) => new Promise((resolve, reject) => {
+        const res = {
+          statusCode: 200,
+          set() { return this; },
+          status(code) { this.statusCode = code; return this; },
+          json(body) { resolve({ status: this.statusCode, body }); return this; },
+        };
+        Promise.resolve(handler({ params: {}, query: {}, body: {}, get: () => 'test', ip: '127.0.0.1', ...req }, res, err => {
+          if (err) resolve({ status: err.statusCode || err.status || 500, body: { success: false, message: err.message } });
+          else reject(new Error('next() called without error'));
+        })).catch(reject);
+      });
+      const contactBody = (over = {}) => ({
+        source: 'contact', fullName: 'Sita Gurung', email: 'sita@guest.test', phoneNo: '9800000011',
+        subject: 'Booking help', feedback: 'My <b>booking</b> is missing.\nPlease call me.', ...over,
+      });
+      const scenario = (name, run) => t.test(name, async () => { await db.reset(); fake.seen.length = 0; fake.setRefuse(false); await run(); });
+      const setFooterEmail = (email) => FooterContent.create({ contactInfo: { email }, status: 'published', isActive: true });
+
+      await scenario('a contact message is saved with its subject and source', async () => {
+        const res = await call(feedback.submitFeedback, { body: contactBody() });
+        assert.equal(res.status, 201);
+        const doc = await Feedback.findOne().lean();
+        assert.equal(doc.source, 'contact');
+        assert.equal(doc.subject, 'Booking help');
+        assert.equal(doc.status, 'pending');
+        // anything that is not "contact" is plain feedback, and the old form still works
+        await call(feedback.submitFeedback, { body: { fullName: 'Ram', phoneNo: '9800000012', feedback: 'Nice site', source: 'sms' } });
+        assert.equal((await Feedback.findOne({ fullName: 'Ram' }).lean()).source, 'feedback');
+        // limits
+        const long = await call(feedback.submitFeedback, { body: contactBody({ subject: 'x'.repeat(151) }) });
+        assert.equal(long.status, 400);
+      });
+
+      await scenario('the message is e-mailed to the address on the Contact page, with a safe reply-to', async () => {
+        await setFooterEmail('help@stayhaven.com.np');
+        const res = await call(feedback.submitFeedback, { body: contactBody({ subject: 'Hi\r\nBcc: evil@x.test' }) });
+        assert.equal(res.status, 201);
+        await settle();
+        assert.equal(fake.seen.length, 1);
+        const mail = fake.seen[0];
+        assert.deepEqual(mail.to, [{ email: 'help@stayhaven.com.np' }]);
+        assert.deepEqual(mail.replyTo, { email: 'sita@guest.test' }, 'support can answer straight from the mailbox');
+        assert.ok(!/[\r\n]/.test(mail.subject), 'no header injection through the subject');
+        assert.match(mail.htmlContent, /&lt;b&gt;booking&lt;\/b&gt;/, 'visitor text is escaped');
+        assert.ok(!mail.htmlContent.includes('<b>booking</b>'));
+      });
+
+      await scenario('no e-mail goes to a placeholder address, but the inbox still has the message', async () => {
+        await setFooterEmail('support@example.com');
+        const res = await call(feedback.submitFeedback, { body: contactBody() });
+        assert.equal(res.status, 201);
+        await settle();
+        assert.equal(fake.seen.length, 0, 'nothing is sent to example.com');
+        assert.equal(await Feedback.countDocuments(), 1);
+        // SUPPORT_EMAIL is the fallback when the Contact page has none
+        process.env.SUPPORT_EMAIL = 'owner@stayhaven.com.np';
+        await call(feedback.submitFeedback, { body: contactBody() });
+        await settle();
+        assert.deepEqual(fake.seen[0].to, [{ email: 'owner@stayhaven.com.np' }]);
+        delete process.env.SUPPORT_EMAIL;
+      });
+
+      await scenario('feedback is not e-mailed, and a mail failure never fails the form', async () => {
+        await setFooterEmail('help@stayhaven.com.np');
+        await call(feedback.submitFeedback, { body: { fullName: 'Ram', phoneNo: '9800000012', feedback: 'Nice site' } });
+        await settle();
+        assert.equal(fake.seen.length, 0);
+        fake.setRefuse(true);
+        const res = await call(feedback.submitFeedback, { body: contactBody() });
+        assert.equal(res.status, 201, 'the visitor still sees success');
+        await settle();
+        assert.equal(await Feedback.countDocuments({ source: 'contact' }), 1);
+      });
+
+      await scenario('the superadmin inbox lists, filters, searches, updates and deletes', async () => {
+        for (let i = 1; i <= 3; i += 1) await call(feedback.submitFeedback, { body: contactBody({ fullName: `Guest ${i}`, subject: `Topic ${i}` }) });
+        await call(feedback.submitFeedback, { body: { fullName: 'Ram', phoneNo: '9800000012', feedback: 'Love the maps' } });
+
+        const all = await call(feedback.listMessages, { query: { limit: '2' } });
+        assert.equal(all.body.pagination.total, 4);
+        assert.equal(all.body.pagination.pages, 2);
+        assert.equal(all.body.data.length, 2);
+        assert.deepEqual(all.body.summary, { pending: 4, contact: 3, feedback: 1 });
+        assert.ok(!('ipAddress' in all.body.data[0]), 'the visitor IP is never sent');
+
+        const contactOnly = await call(feedback.listMessages, { query: { source: 'contact' } });
+        assert.equal(contactOnly.body.data.length, 3);
+        const found = await call(feedback.listMessages, { query: { search: 'topic 2' } });
+        assert.equal(found.body.data.length, 1);
+        assert.equal(found.body.data[0].fullName, 'Guest 2');
+        const odd = await call(feedback.listMessages, { query: { search: '(((' } });
+        assert.equal(odd.status, 200, 'a search with regex characters is safe');
+
+        const target = found.body.data[0];
+        const bad = await call(feedback.updateFeedbackStatus, { params: { id: String(target._id) }, body: { status: 'nope' } });
+        assert.equal(bad.status, 400);
+        const done = await call(feedback.updateFeedbackStatus, { params: { id: String(target._id) }, body: { status: 'resolved' } });
+        assert.equal(done.body.data.status, 'resolved');
+        const resolved = await call(feedback.listMessages, { query: { status: 'resolved' } });
+        assert.equal(resolved.body.data.length, 1);
+        assert.equal(resolved.body.summary.pending, 3);
+
+        assert.equal((await call(feedback.deleteMessage, { params: { id: 'not-an-id' } })).status, 404);
+        assert.equal((await call(feedback.deleteMessage, { params: { id: String(target._id) } })).status, 200);
+        assert.equal((await call(feedback.deleteMessage, { params: { id: String(target._id) } })).status, 404);
+        assert.equal(await Feedback.countDocuments(), 3);
+      });
+    });
+  } finally {
+    fake.server.close();
+    for (const [k, v] of Object.entries({ BREVO_API_KEY: saved.key, BREVO_API_URL: saved.url, SUPPORT_EMAIL: saved.support, SENDER_EMAIL: saved.sender })) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});

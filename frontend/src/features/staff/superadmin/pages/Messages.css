@@ -1,0 +1,63 @@
+.msg-page { padding: 2rem; max-width: 100%; }
+@media (max-width: 768px) { .msg-page { padding: 1rem; } }
+
+.msg-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.msg-summary { margin: 0; color: #475569; font-size: 14px; }
+.msg-summary strong { color: inherit; font-size: 16px; }
+
+.msg-filters { display: grid; grid-template-columns: minmax(0, 1fr) 170px 170px; gap: 10px; margin-bottom: 16px; }
+@media (max-width: 720px) { .msg-filters { grid-template-columns: minmax(0, 1fr); } }
+.msg-filters input, .msg-filters select {
+  min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid #e2e8f0; border-radius: 10px;
+  background: var(--sa-card-light, #fff); color: inherit; font: inherit; font-size: 14px;
+}
+
+.msg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.msg-card {
+  min-width: 0; padding: 16px; border: 1px solid #e2e8f0; border-radius: 14px;
+  background: var(--sa-card-light, #fff);
+}
+.msg-card-new { border-left: 4px solid var(--sa-primary, #00bfa6); }
+.msg-card-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px; }
+.msg-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.msg-who strong { overflow-wrap: anywhere; }
+.msg-date { color: #64748b; font-size: 12px; }
+.msg-pill { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.msg-pill-contact { background: #e0f2fe; color: #075985; }
+.msg-pill-form { background: #f3e8ff; color: #6b21a8; }
+.msg-status-pending { background: #fef3c7; color: #92400e; }
+.msg-status-reviewed { background: #e2e8f0; color: #334155; }
+.msg-status-resolved { background: #d1fae5; color: #065f46; }
+
+.msg-topic { margin: 10px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+.msg-text { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.msg-text-clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.msg-link { padding: 4px 0; border: 0; background: none; color: var(--sa-primary, #00897b); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+
+.msg-contact { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 14px; }
+.msg-contact a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: inherit; overflow-wrap: anywhere; }
+.msg-contact .material-symbols-outlined { font-size: 18px; color: #64748b; }
+
+.msg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.msg-btn {
+  min-height: 44px; padding: 0 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: var(--sa-card-light, #fff);
+  color: inherit; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.msg-btn:disabled { opacity: 0.6; cursor: wait; }
+.msg-btn-primary { background: var(--sa-primary, #00bfa6); border-color: transparent; color: #fff; }
+.msg-btn-danger { color: #b91c1c; border-color: #fecaca; }
+
+.msg-pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; font-size: 14px; color: #64748b; }
+.msg-state { padding: 32px 16px; text-align: center; color: #64748b; border: 1px dashed #cbd5e1; border-radius: 14px; }
+.msg-state h2 { margin: 0 0 6px; font-size: 18px; color: inherit; }
+.msg-state-error { color: #991b1b; border-color: #fecaca; background: #fef2f2; }
+.msg-skeleton { display: grid; gap: 12px; }
+.msg-skeleton div { height: 120px; border-radius: 14px; background: #f1f5f9; animation: msgPulse 1.2s ease-in-out infinite; }
+@keyframes msgPulse { 50% { opacity: 0.5; } }
+
+.sa-layout.dark .msg-card, .sa-layout.dark .msg-btn, .sa-layout.dark .msg-filters input, .sa-layout.dark .msg-filters select {
+  background: var(--sa-card-dark, #1e293b); border-color: #334155;
+}
+.sa-layout.dark .msg-btn-primary { background: var(--sa-primary, #00bfa6); border-color: transparent; }
+.sa-layout.dark .msg-summary, .sa-layout.dark .msg-date, .sa-layout.dark .msg-pager { color: #94a3b8; }
+.sa-layout.dark .msg-skeleton div { background: #1e293b; }

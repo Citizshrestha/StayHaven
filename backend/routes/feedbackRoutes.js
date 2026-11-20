@@ -20,14 +20,14 @@ router.post('/', apiLimiter, submitFeedback);
 router.get(
   '/',
   protect,
-  authorize('hoteladmin', 'owner', 'manager'),
+  authorize('superadmin'),
   getAllFeedback
 );
 
 router.patch(
   '/:id/status',
   protect,
-  authorize('hoteladmin', 'owner', 'manager'),
+  authorize('superadmin'),
   writeOperationLimiter,
   updateFeedbackStatus
 );
