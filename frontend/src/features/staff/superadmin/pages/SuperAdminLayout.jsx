@@ -51,6 +51,7 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
     { id: 'memberships', label: 'Memberships', icon: 'workspace_premium', path: '/member-management' },
     { id: 'hotel-billing', label: 'Hotel Bills', icon: 'receipt_long', path: '/hotel-billing' },
     { id: 'reviews', label: 'Review Moderation', icon: 'rate_review', path: '/reviews' },
+    { id: 'messages', label: 'Messages', icon: 'email', path: '/messages' },
     { id: 'content', label: 'Content Management', icon: 'wysiwyg', path: '/contentmanagement' },
     { id: 'config', label: 'System Configuration', icon: 'tune', path: '/system-config' },
   ];

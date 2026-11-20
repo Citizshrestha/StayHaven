@@ -245,6 +245,7 @@ const Navbar = () => {
     { label: 'DESTINATIONS', path: '/destinations' },
     { label: 'OFFERS', path: '/offers' },
     { label: 'MEMBERSHIP', path: '/memberships' },
+    { label: 'CONTACT US', path: '/contactus' },
   ];
 
   return (
@@ -269,7 +270,7 @@ const Navbar = () => {
           </a>
 
           {/* Desktop Navigation */}
-          <div className="hidden lg:flex items-center gap-8 ml-20">
+          <div className="hidden xl:flex items-center gap-5 2xl:gap-8 ml-6 2xl:ml-20">
             {navLinks.map((link) => (
               <button
                 key={link.label}
@@ -284,7 +285,7 @@ const Navbar = () => {
           </div>
 
           {/* Desktop Actions */}
-          <div className="hidden lg:flex items-center gap-4 ml-8">
+          <div className="hidden xl:flex items-center gap-3 2xl:gap-4 ml-4 2xl:ml-8">
             {/* Search Bar */}
             <div className="search-bar relative">
               <input
@@ -293,7 +294,7 @@ const Navbar = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
-                className="pl-4 pr-12 py-2.5 w-56 rounded-full border border-gray-200 bg-white text-gray-700 placeholder-gray-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 text-base lg:text-sm font-medium shadow-sm focus:outline-none focus:w-64 focus:shadow-md transition-all duration-300"
+                className="pl-4 pr-12 py-2.5 w-40 2xl:w-56 rounded-full border border-gray-200 bg-white text-gray-700 placeholder-gray-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 text-base lg:text-sm font-medium shadow-sm focus:outline-none focus:w-64 focus:shadow-md transition-all duration-300"
               />
               <button
                 onClick={handleSearch}
@@ -428,7 +429,7 @@ const Navbar = () => {
           {/* Mobile Menu Button */}
           <button
             onClick={() => setIsMobileMenuOpen(true)}
-            className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center p-2 transition-colors text-gray-900"
+            className="xl:hidden min-w-[44px] min-h-[44px] flex items-center justify-center p-2 transition-colors text-gray-900"
             aria-label="Open menu"
           >
             <Menu className="w-6 h-6" />
@@ -438,7 +439,7 @@ const Navbar = () => {
 
       {/* Mobile Drawer Overlay */}
       {isMobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-[100] flex justify-end">
+        <div className="xl:hidden fixed inset-0 z-[100] flex justify-end">
           {/* Backdrop */}
           <div 
             className="fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity"

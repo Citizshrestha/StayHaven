@@ -26,6 +26,19 @@ const feedbackSchema = new mongoose.Schema(
       required: [true, 'Feedback message is required'],
       trim: true,
     },
+    // Where it came from: the Contact us form or the Feedback form.
+    source: {
+      type: String,
+      enum: ['contact', 'feedback'],
+      default: 'feedback',
+    },
+    // Contact us form only.
+    subject: {
+      type: String,
+      trim: true,
+      maxlength: 150,
+    },
+    // pending = new, reviewed = read, resolved = dealt with
     status: {
       type: String,
       enum: ['pending', 'reviewed', 'resolved'],
@@ -43,6 +56,7 @@ const feedbackSchema = new mongoose.Schema(
 // Index for searching and filtering
 feedbackSchema.index({ createdAt: -1 });
 feedbackSchema.index({ status: 1 });
+feedbackSchema.index({ source: 1, status: 1, createdAt: -1 });
 
 const Feedback = mongoose.model('Feedback', feedbackSchema);
 
