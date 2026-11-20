@@ -124,3 +124,6 @@ credentials.md
 # Agent QA worktrees and browser harness (local only)
 .worktrees/
 .qa-harness/
+
+# Local one-off migration helper scripts (not part of the app)
+backend/migrations/_*.mjs
