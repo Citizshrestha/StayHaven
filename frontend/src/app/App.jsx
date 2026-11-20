@@ -24,6 +24,7 @@ import { NotificationProvider } from "../core/context/NotificationContext";
 // CORE - Routes (Guards & Protection)
 // ============================================
 import ProtectedStaffRoute from "../core/routes/ProtectedStaffRoute";
+import { DASHBOARD_ROUTE_PREFIXES, matchesPrefix } from "../shared/config/staffRoutes";
 import { DASHBOARD_ROLES } from "../core/routes/staffRoleRoutes";
 import ProtectedGuestRoute from "../core/routes/ProtectedGuestRoute";
 
@@ -142,46 +143,18 @@ const GuestRoomView = lazy(() => import("../features/guest/qr-access/GuestRoomVi
 const Layout = ({ children }) => {
   const location = useLocation();
 
-  // Routes that should NOT have Navbar and Footer (dashboards, auth pages, home page)
-  const noLayoutRoutes = [
-    '/',
+  // Pages without the public navbar/footer: home (has its own), auth screens and every dashboard.
+  const ownLayoutRoutes = [
     '/login',
     '/register',
     '/forgot-password',
     '/reset-password',
     '/guest/login',
-    '/staff/login',
-    '/staff/forgot-password',
-    '/staff/reset-password',
+    '/staff',
     '/payment-callback',
-    '/waiter-dashboard',
-    '/kitchen-dashboard',
-    '/reception-dashboard',
-    '/housekeeping-dashboard',
-    '/maintenance-dashboard',
-    '/superadmindashboard',
-    '/usermanagement',
-    '/hotelmanagement',
-    '/finance',
-    '/member-management',
-    '/hotel-billing',
-    '/reviews',
-    '/system-config',
-    '/contentmanagement',
-    '/hoteladmin-dashboard',
-    '/roommanagement',
-    '/restaurantmanagement',
-    '/tablemanagement',
-    '/roomqrmanagement',
-    '/guest/table',
-    '/guest/room',
-    '/guest-dashboard',
   ];
-
-  const isHome = location.pathname === '/';
-  const shouldShowLayout = !noLayoutRoutes.some(route =>
-    route === '/' ? isHome : location.pathname.startsWith(route)
-  );
+  const shouldShowLayout = location.pathname !== '/' &&
+    !matchesPrefix(location.pathname, [...ownLayoutRoutes, ...DASHBOARD_ROUTE_PREFIXES]);
 
   return (
     <>

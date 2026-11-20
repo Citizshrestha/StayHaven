@@ -13,7 +13,6 @@ const ALWAYS_EXEMPT_PREFIXES = [
   "/api/v1/payments/config",
   "/api/v1/public/maintenance-status",
   "/api/v1/superadmin",
-  "/api/superadmin",
   "/api/v1/staff",
   "/api/v1/reception",
   "/api/v1/profile",
@@ -25,7 +24,6 @@ const ALWAYS_EXEMPT_PREFIXES = [
   "/api/v1/users",
   "/api/v1/user",
   "/api/v1/content",
-  "/api/content",
 ];
 
 const GUEST_BLOCKED_PREFIXES = [

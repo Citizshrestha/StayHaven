@@ -1,6 +1,7 @@
 import express from 'express';
 import { protect, authorize } from '../middleware/authMiddleware.js';
-import { apiLimiter, writeOperationLimiter } from '../middleware/rateLimiter.js';
+import { contactFormLimiter, writeOperationLimiter } from '../middleware/rateLimiter.js';
+import { csrfProtection } from '../middleware/csrf.js';
 import { sanitizeAll } from '../middleware/sanitization.js';
 import {
   submitFeedback,
@@ -14,7 +15,7 @@ const router = express.Router();
 router.use(sanitizeAll());
 
 // PUBLIC ROUTE - Submit feedback (rate limited)
-router.post('/', apiLimiter, submitFeedback);
+router.post('/', contactFormLimiter, submitFeedback);
 
 // ADMIN ROUTES - Manage feedback
 router.get(
@@ -28,6 +29,7 @@ router.patch(
   '/:id/status',
   protect,
   authorize('superadmin'),
+  csrfProtection,
   writeOperationLimiter,
   updateFeedbackStatus
 );

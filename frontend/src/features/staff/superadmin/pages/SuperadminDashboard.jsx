@@ -396,11 +396,11 @@ const SuperadminDashboard = () => {
                             </div>
                           </div>
                         </td>
-                        <td>{b.hotel}</td>
-                        <td>{b.date}</td>
-                        <td className="font-mono font-semibold">{b.amount}</td>
-                        <td className="font-mono text-emerald-500">{b.commission}</td>
-                        <td>
+                        <td data-label="Hotel">{b.hotel}</td>
+                        <td data-label="Date">{b.date}</td>
+                        <td data-label="Total" className="font-mono font-semibold">{b.amount}</td>
+                        <td data-label="Commission" className="font-mono text-emerald-500">{b.commission}</td>
+                        <td data-label="Status">
                           <span className={`sad-status-badge ${b.statusType}`}>
                             {b.status}
                           </span>
