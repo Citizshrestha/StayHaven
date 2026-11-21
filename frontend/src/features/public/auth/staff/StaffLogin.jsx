@@ -5,6 +5,7 @@ import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import { toast } from "react-toastify";
 import { usePageMeta } from "../../hotels/lib/pageMeta";
 import { useBannerImageCss } from '../../../../core/hooks/usePageBanner';
+import { StaffOrders } from './illustration/StaffOrders';
 
 const StaffLogin = () => {
   // Banner from Content → Hero banners ("Sign-in pages"), else the brand gradient.
@@ -91,23 +92,7 @@ const StaffLogin = () => {
       style={{ height: "100dvh" }}
     >
       {/* Left Panel - Branding (Hidden on mobile) */}
-      <div
-        className="hidden lg:flex lg:w-1/2 relative"
-        style={{
-          background: "linear-gradient(135deg, rgba(15, 23, 42, 0.85) 0%, rgba(20, 184, 166, 0.4) 100%)",
-        }}
-      >
-        {/* Background Image */}
-        <div
-          className="absolute inset-0 -z-10"
-          style={{
-            backgroundImage: authBg,
-            backgroundSize: "cover",
-            backgroundPosition: "center",
-            backgroundRepeat: "no-repeat",
-          }}
-        />
-
+      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden so-ground">
         {/* Content */}
         <div className="relative z-10 flex flex-col h-full w-full" style={{ padding: "40px" }}>
           {/* Logo */}
@@ -136,12 +121,21 @@ const StaffLogin = () => {
           </div>
 
 
+          {/* Live orders illustration: fills the middle and runs off the
+              panel's right edge, so the stage is pinned to that edge and
+              sized by the height left over for it */}
+          <div className="flex-1 min-h-0 flex items-center justify-end" style={{ marginRight: "-40px", padding: "24px 0" }} aria-hidden="true">
+            <div style={{ width: "min(100%, calc((100dvh - 470px) * 760 / 440))" }}>
+              <StaffOrders />
+            </div>
+          </div>
+
           {/* Bottom Content - Features */}
-          <div style={{ marginTop: "20rem", }}>
-            <div style={{ marginBottom: "24px", marginTop: "45px" }}>
+          <div>
+            <div style={{ marginBottom: "24px" }}>
               <h1
                 className="text-white font-bold"
-                style={{ fontFamily: "Nunito", color: "#FFF", fontSize: "32px", marginRight: "30rem" }}
+                style={{ fontFamily: "Nunito", color: "#FFF", fontSize: "32px" }}
               >
                 Staff Portal
               </h1>

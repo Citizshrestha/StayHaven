@@ -14,7 +14,8 @@ import {
   googleRegister,
   changePassword,
   sendSignupOtp,
-  verifySignupOtp
+  verifySignupOtp,
+  deleteMyAccount
 } from '../controllers/authController.js';
 import { protect } from '../middleware/authMiddleware.js';
 import {
@@ -23,6 +24,7 @@ import {
   otpLimiter,
   signupLimiter,
   accountCheckLimiter,
+  sensitiveOpLimiter,
 } from "../middleware/rateLimiter.js";
 import { sanitizeAll } from '../middleware/sanitization.js';
 
@@ -55,6 +57,7 @@ router.get('/me', protect, getCurrentUser);
 router.post('/logout', protect, logoutUser); 
 router.post('/isAuth', protect, isAuthenticated); 
 router.post('/change-password', protect, changePassword);
+router.delete('/account', protect, sensitiveOpLimiter, deleteMyAccount);
 
 export default router;
 

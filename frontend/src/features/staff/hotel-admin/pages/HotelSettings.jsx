@@ -11,6 +11,7 @@ import {
   HOTEL_NAME_MAX,
 } from '../../../../core/api/services/hotelBranding.service';
 import { PageHeader, Button, Input, ConfirmModal, EmptyState, Skeleton } from '../components/ui';
+import DeleteAccountSection from '../../../../shared/components/DeleteAccountSection';
 import '../styles/hotel-admin-tokens.css';
 import './PaymentSettings.css';
 import './HotelSettings.css';
@@ -50,6 +51,7 @@ export default function HotelSettings({ hotel, loaded, onChanged }) {
         <div className="ha-card">
           <EmptyState icon={<Building2 size={26} />} title="No hotel yet" description="Once StayHaven adds your hotel, you can set its name and logo here." />
         </div>
+        <DeleteAccountSection scope="staff" />
       </div>
     );
   }
@@ -176,6 +178,8 @@ export default function HotelSettings({ hotel, loaded, onChanged }) {
         message="The sidebar will show the default icon until you upload a new logo."
         confirmText="Remove logo"
       />
+
+      <DeleteAccountSection scope="staff" />
     </div>
   );
 }

@@ -51,6 +51,19 @@ const clearSession = (scope) => {
   }
 };
 
+// The server says the account itself is gone or suspended (see backend
+// utils/accountStatus.js): sign out everywhere and tell the person why.
+const ACCOUNT_BLOCK_CODES = new Set(['ACCOUNT_DELETED', 'ACCOUNT_SUSPENDED', 'ACCOUNT_DEACTIVATED']);
+export const isAccountBlocked = (error) => ACCOUNT_BLOCK_CODES.has(error?.response?.data?.code);
+export const ACCOUNT_NOTICE_KEY = 'accountNotice';
+export const signOutWithNotice = (code, message) => {
+  clearSession('staff');
+  clearSession('guest');
+  for (const key of ['username', 'fullname', 'profilePicture', 'userRole']) localStorage.removeItem(key);
+  try { sessionStorage.setItem(ACCOUNT_NOTICE_KEY, JSON.stringify({ code, message })); } catch { /* notice page has a default */ }
+  if (window.location.pathname !== '/account-unavailable') window.location.assign('/account-unavailable');
+};
+
 export const createApiClient = ({ authScope, ...options } = {}) => {
   const client = axios.create({
     baseURL: getApiBaseUrl(), withCredentials: true, timeout: 30000,
@@ -71,6 +84,11 @@ export const createApiClient = ({ authScope, ...options } = {}) => {
   });
   client.interceptors.response.use((response) => response, async (error) => {
     const original = error.config;
+    // Sign-in forms show the reason themselves; everywhere else, leave the app.
+    if (isAccountBlocked(error) && !(original && publicAuthPath.test(requestPath(original)))) {
+      signOutWithNotice(error.response.data.code, error.response.data.message);
+      return Promise.reject(error);
+    }
     if (!original || error.response?.status !== 401 || original._retry || publicAuthPath.test(requestPath(original))) {
       return Promise.reject(error);
     }
@@ -87,6 +105,10 @@ export const createApiClient = ({ authScope, ...options } = {}) => {
       original.headers.Authorization = `Bearer ${token}`;
       return client(original);
     } catch (refreshError) {
+      if (isAccountBlocked(refreshError)) {
+        signOutWithNotice(refreshError.response.data.code, refreshError.response.data.message);
+        return Promise.reject(refreshError);
+      }
       // A temporary network/server failure must not destroy a valid login.
       if ([401, 403].includes(refreshError.response?.status) && storage.getItem(key) === previousToken) {
         clearSession(scope);

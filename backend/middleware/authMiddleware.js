@@ -6,6 +6,7 @@ import { getAccessTokenSecret } from '../utils/tokenUtils.js';
 import { STAFF_ROLES } from '../utils/staffRoleRoutes.js';
 import { validateCsrfToken } from './csrf.js';
 import { applyCanonicalRole } from '../utils/roles.js';
+import { accountBlock, sendAccountBlock } from '../utils/accountStatus.js';
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -59,15 +60,17 @@ export const protect = asyncHandler(async (req, res, next) => {
 
     applyCanonicalRole(req.user);
 
-    if (req.user?.passwordChangedAt && decoded.iat < Math.floor(req.user.passwordChangedAt.getTime() / 1000)) {
-      return res.status(401).json({ success: false, message: 'Session expired. Please sign in again.' });
-    }
     if (!req.user) {
       console.error("Auth Middleware - User not found for ID:", decoded.id);
       throw Object.assign(new Error('User not found'), { status: 401 });
     }
-    if (req.user.isActive === false || req.user.isDeleted || req.user.accountStatus === 'deactivated') {
-      return res.status(403).json({ success: false, message: 'This staff account is deactivated' });
+    // Before the session-revocation check: deleting or suspending an account
+    // also revokes its sessions, and the person should hear why, not just
+    // "session expired".
+    const block = accountBlock(req.user);
+    if (block) return sendAccountBlock(res, block);
+    if (req.user.passwordChangedAt && decoded.iat < Math.floor(req.user.passwordChangedAt.getTime() / 1000)) {
+      return res.status(401).json({ success: false, message: 'Session expired. Please sign in again.' });
     }
   } catch (error) {
     if (error.name === 'JsonWebTokenError') {

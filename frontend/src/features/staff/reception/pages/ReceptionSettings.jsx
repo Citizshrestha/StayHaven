@@ -29,6 +29,7 @@ import {
   Camera
 } from 'lucide-react';
 import './ReceptionSettings.css';
+import DeleteAccountSection from '../../../../shared/components/DeleteAccountSection';
 
 const ReceptionSettings = () => {
   const { isDark, toggleTheme } = useTheme();
@@ -894,6 +895,8 @@ const ReceptionSettings = () => {
                 Sign Out All Other Sessions
               </button>
             </div>
+
+            <DeleteAccountSection scope="staff" className="mt-6" />
           </div>
         )}
 

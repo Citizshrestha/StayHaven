@@ -1,4 +1,5 @@
 import { User } from "../models/user.schema.js";
+import { accountBlock, sendAccountBlock } from "../utils/accountStatus.js";
 import { Role } from "../models/role.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
 // import { Company } from "../models/company.schema.js";
@@ -197,13 +198,8 @@ export const staffLogin = asyncHandler(async (req, res) => {
     });
   }
 
-  // Check if user is active
-  if (!user.isActive || user.isDeleted || user.accountStatus === "deactivated") {
-    return res.status(403).json({
-      success: false,
-      message: "Account is deactivated. Contact your manager.",
-    });
-  }
+  const block = accountBlock(user);
+  if (block) return sendAccountBlock(res, block);
 
   // Superadmin is a platform-level role overseeing every company/hotel —
   // it's never scoped to one company or property, so the checks below
@@ -636,9 +632,12 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
     message: "Invalid Refresh Token. Please Login Again",
   });
   const user = await User.findById(decoded.id).select("+previousRefreshTokenHash +refreshRotatedAt");
-  if (!user || user.isActive === false || user.isDeleted || user.accountStatus === 'deactivated') {
-    if (user) await User.updateOne({ _id: user._id }, { $set: { refreshToken: null } });
-    return invalid();
+  if (!user) return invalid();
+  // The refresh token is genuine, so its owner may hear why it stopped working.
+  const block = accountBlock(user);
+  if (block) {
+    await User.updateOne({ _id: user._id }, { $set: { refreshToken: null } });
+    return sendAccountBlock(res, block);
   }
 
   const presentedHash = hashToken(refreshToken);

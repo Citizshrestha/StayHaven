@@ -8,6 +8,7 @@ import { toast } from "react-toastify";
 import { changePassword } from "../../core/api/services/auth.service";
 import { useTheme } from "../../core/hooks/useTheme";
 import axiosClient from "../../core/api/client";
+import DeleteAccountSection from "./DeleteAccountSection";
 import "../../features/staff/waiter/pages/settings/WaiterSettings.css";
 
 /**
@@ -489,6 +490,8 @@ const StaffSettings = ({ onClose, variant = "waiter" }) => {
             </div>
           </div>
         )}
+
+        <DeleteAccountSection scope="staff" />
       </div>
 
       {/* Footer Buttons */}
