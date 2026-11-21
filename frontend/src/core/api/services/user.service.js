@@ -86,3 +86,9 @@ export const deleteUser = async (userId) => {
 
 export const getWishList = getWishlist;
 export const toggleWishList = toggleWishlist;
+
+// Superadmin: make an account a hotel owner (creates their company profile too).
+export const makeOwner = async (userId, details) => {
+  const { data } = await axiosClient.post(`/api/v1/users/admin/${userId}/make-owner`, details);
+  return data;
+};

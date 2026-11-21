@@ -25,6 +25,7 @@ import { NotificationProvider } from "../core/context/NotificationContext";
 // ============================================
 import ProtectedStaffRoute from "../core/routes/ProtectedStaffRoute";
 import { DASHBOARD_ROUTE_PREFIXES, matchesPrefix } from "../shared/config/staffRoutes";
+import ScrollToTop from "../shared/components/ScrollToTop";
 import { DASHBOARD_ROLES } from "../core/routes/staffRoleRoutes";
 import ProtectedGuestRoute from "../core/routes/ProtectedGuestRoute";
 
@@ -158,6 +159,7 @@ const Layout = ({ children }) => {
 
   return (
     <>
+      <ScrollToTop />
       {shouldShowLayout && <Navbar />}
       <div className="bg-white">
         {children}
