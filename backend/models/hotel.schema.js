@@ -77,6 +77,13 @@ const hotelSchema = new mongoose.Schema({
       required: true,
     },
   },
+  // The hotel's own logo (Cloudinary URL), shown in the hotel dashboard sidebar.
+  logo: {
+    type: String,
+    default: '',
+    trim: true,
+    maxlength: 500,
+  },
   images: {
     type: [String],
     required: true,
@@ -170,6 +177,10 @@ const hotelSchema = new mongoose.Schema({
     type: Boolean,
     default: true,
   },
+  // Deleted hotels are kept (bookings and invoices point at them) but hidden
+  // from Hotel Management, the public site and the hotel dashboards.
+  deletedAt: { type: Date, default: null, index: true },
+  deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   featured: {
     type: Boolean,
     default: false,

@@ -2754,3 +2754,18 @@
   .hm-page-size-select { width: 100%; }
   .hm-pagination-buttons { flex-wrap: wrap; justify-content: center; }
 }
+
+/* Hotel logo (form + view drawer) */
+.hm-logo-field { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.hm-logo-preview { width: 84px; height: 84px; flex: none; border-radius: 16px; border: 1px solid #E0E7EA; background: #fff; display: grid; place-items: center; overflow: hidden; padding: 6px; }
+.hm-logo-preview img { width: 100%; height: 100%; object-fit: contain; }
+.hm-logo-preview span { width: 100%; height: 100%; display: grid; place-items: center; border-radius: 12px; background: rgba(0, 191, 166, 0.1); color: #00897B; font-weight: 700; font-size: 1.5rem; }
+.hm-logo-copy { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; flex: 1; }
+.hm-logo-copy strong { color: #263238; font-size: 0.9rem; }
+.hm-logo-copy small { color: #546E7A; }
+.hm-logo-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.4rem; }
+.hm-logo-pick { cursor: pointer; }
+.hm-logo-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.hm-logo-pick:focus-within { outline: 2px solid #00BFA6; outline-offset: 2px; }
+.hm-hero-title { display: flex; align-items: center; gap: 0.6rem; }
+.hm-hero-logo { width: 40px; height: 40px; border-radius: 10px; background: #fff; object-fit: contain; padding: 3px; flex: none; }

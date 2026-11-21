@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { Hotel } from "../models/hotel.schema.js";
 import { getBookingTaxRate } from '../services/bookingTax.js';
 import { Room } from "../models/room.schema.js";
@@ -494,9 +495,12 @@ export const updateHotel = asyncHandler(async (req, res) => {
 // @access  Private (Hotel Owner)
 export const deleteHotel = asyncHandler(async (req, res) => {
   const userRole = req.user?.role?.name || req.user?.companyRole;
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ success: false, message: "Hotel not found or access denied" });
+  }
   const hotelFilter = hotelWriteFilter(req, userRole, { allowHotelAdmin: false });
 
-  const hotel = await Hotel.findOne(hotelFilter);
+  const hotel = await Hotel.findOne({ ...hotelFilter, deletedAt: null });
 
   if (!hotel) {
     return res.status(404).json({
@@ -505,9 +509,31 @@ export const deleteHotel = asyncHandler(async (req, res) => {
     });
   }
 
-  // Soft delete - just deactivate
+  // Guests with a current or upcoming stay would be left stranded.
+  const upcoming = await Booking.countDocuments({
+    hotel: hotel._id,
+    checkOut: { $gte: new Date() },
+    ...activeReservationFilter(),
+  });
+  if (upcoming > 0) {
+    return res.status(409).json({
+      success: false,
+      code: "HOTEL_HAS_BOOKINGS",
+      upcomingBookings: upcoming,
+      message: `${hotel.name} has ${upcoming} current or upcoming booking${upcoming === 1 ? '' : 's'}. Cancel or complete ${upcoming === 1 ? 'it' : 'them'} before deleting the hotel.`,
+    });
+  }
+
+  // Soft delete: bookings, invoices and payouts still point at the hotel, so it
+  // is kept but hidden everywhere. Only the changed fields are validated, so an
+  // older hotel with incomplete details can still be deleted.
+  const before = { name: hotel.name, isActive: hotel.isActive, status: hotel.status };
   hotel.isActive = false;
-  await hotel.save();
+  hotel.featured = false;
+  hotel.deletedAt = new Date();
+  hotel.deletedBy = req.user?._id;
+  await hotel.save({ validateModifiedOnly: true });
+  await logAudit(req.user?._id, 'delete_hotel', 'hotel', hotel._id, before, { deletedAt: hotel.deletedAt }, req);
 
   res.status(200).json({
     success: true,

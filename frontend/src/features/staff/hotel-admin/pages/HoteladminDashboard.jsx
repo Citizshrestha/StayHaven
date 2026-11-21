@@ -25,6 +25,8 @@ import NotificationsManagement from './NotificationsManagement';
 import PaymentSettings from './PaymentSettings';
 import StayHavenBills from './StayHavenBills';
 import MaintenanceManagement from './MaintenanceManagement';
+import HotelSettings from './HotelSettings';
+import { getManagedHotels } from '../../../../core/api/services/hotelBranding.service';
 
 const SECTION_TITLES = {
   dashboard: 'Dashboard',
@@ -42,6 +44,7 @@ const SECTION_TITLES = {
   guests: 'Guests',
   reports: 'Reports & Analytics',
   notifications: 'Notifications',
+  settings: 'Hotel Settings',
 };
 
 // Old addresses that moved: "Loyalty Points" became "Guests".
@@ -53,8 +56,33 @@ const sectionFromHash = (hash) => {
 
 const HoteladminDashboard = () => {
   const navigate = useNavigate();
-  const { staffUser, logout } = useStaffAuth();
+  const { staffUser, logout, updateUser } = useStaffAuth();
   const { unreadCount } = useNotifications();
+
+  // The hotel(s) this person runs: name + logo for the sidebar. Owners who
+  // signed in from the main login have no active hotel stored yet, so the
+  // first one found becomes active (other pages read it through useHotelId).
+  const [workspace, setWorkspace] = useState({ loaded: false, company: null, hotels: [] });
+  const activeId = staffUser?.activeProperty?._id || staffUser?.activeProperty || null;
+  useEffect(() => {
+    let alive = true;
+    getManagedHotels()
+      .then((data) => { if (alive) setWorkspace({ loaded: true, company: data.company, hotels: data.hotels || [] }); })
+      .catch(() => { if (alive) setWorkspace((w) => ({ ...w, loaded: true })); });
+    return () => { alive = false; };
+  }, []);
+  const activeHotel = workspace.hotels.find((h) => String(h._id) === String(activeId)) || workspace.hotels[0] || null;
+  useEffect(() => {
+    if (!activeHotel || String(activeHotel._id) === String(activeId)) return;
+    const property = { _id: activeHotel._id, name: activeHotel.name };
+    updateUser({ activeProperty: property });
+    try { sessionStorage.setItem('activeProperty', JSON.stringify(property)); } catch { /* storage may be blocked */ }
+  }, [activeHotel, activeId, updateUser]);
+  // Hotel Settings saved a new name or logo: show it in the sidebar right away.
+  const onHotelChanged = useCallback((changed) => {
+    setWorkspace((w) => ({ ...w, hotels: w.hotels.map((h) => (String(h._id) === String(changed._id) ? { ...h, ...changed } : h)) }));
+    if (changed.name) updateUser({ activeProperty: { _id: changed._id, name: changed.name } });
+  }, [updateUser]);
 
   const [activeSection, setActiveSection] = useState(() => {
     const hash = typeof window !== 'undefined' ? sectionFromHash(window.location.hash) : '';
@@ -191,15 +219,17 @@ const HoteladminDashboard = () => {
       case 'billing':
         return <BillingManagement />;
       case 'payments':
-        return <PaymentSettings />;
+        return <div className="ha-page"><PaymentSettings /></div>;
       case 'stayhaven-bills':
-        return <StayHavenBills />;
+        return <div className="ha-page"><StayHavenBills /></div>;
       case 'guests':
         return <GuestInsights />;
       case 'reports':
         return <ReportsAnalytics embedded />;
       case 'notifications':
         return <NotificationsManagement embedded />;
+      case 'settings':
+        return <div className="ha-page"><HotelSettings hotel={activeHotel} loaded={workspace.loaded} onChanged={onHotelChanged} /></div>;
       default:
         return <DashboardHome onNavigate={handleNavigation} onStats={onDashboardStats} />;
     }
@@ -232,6 +262,8 @@ const HoteladminDashboard = () => {
             onNavigate={handleNavigation}
             onLogout={handleLogout}
             staffUser={staffUser}
+            hotel={activeHotel}
+            companyName={workspace.company?.name}
             roomCount={roomCount}
             activeOrders={activeOrders}
             unreadCount={unreadCount}
