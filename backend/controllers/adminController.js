@@ -9,7 +9,8 @@ import { logAudit } from "../middleware/auditLogger.js";
 import { sendStaffResetLink } from "./staffController.js";
 import { STAFF_ROLES } from "../utils/staffRoleRoutes.js";
 import { normalizeRole, effectiveRole } from "../utils/roles.js";
-import { sendEmail } from "../config/nodemailer.js";
+import { randomBytes } from "crypto";
+import { sendEmail, emailConfigured } from "../config/nodemailer.js";
 
 // These handlers manage EVERY tenant's users and hotels. The routers mount
 // them behind authorize("admin"), but "admin" is a company-level role, so the
@@ -69,8 +70,10 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
   const sort = USER_SORTS.has(req.query.sort) ? req.query.sort : "-createdAt";
   const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 20, maxLimit: 100 });
 
+  // The Deleted tab lists soft-deleted accounts so they can be restored.
+  const showDeleted = req.query.deleted === "true";
   const filters = [
-    { isDeleted: { $ne: true } }, // Exclude soft-deleted users
+    showDeleted ? { isDeleted: true } : { isDeleted: { $ne: true } },
     { _id: { $ne: req.user._id } }, // Exclude current admin from list
   ];
 
@@ -107,7 +110,8 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
   const users = await User.find(query)
     .select("-password -refreshToken -resetOtp -resetOtpExpireAt -inviteToken -googleId")
     .populate("role", "name")
-    .sort(sort)
+    .populate("deletedBy", "fullname email")
+    .sort(showDeleted ? "-deletedAt" : sort)
     .skip(skip)
     .limit(limit);
 
@@ -116,12 +120,13 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
   // Whole-platform figures for the cards (not just this page of the list).
   const everyone = { isDeleted: { $ne: true }, _id: { $ne: req.user._id } };
   const since30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const [all, active, suspended, newUsers, signedIn30] = await Promise.all([
+  const [all, active, suspended, newUsers, signedIn30, deleted] = await Promise.all([
     User.countDocuments(everyone),
     User.countDocuments({ ...everyone, isActive: { $ne: false } }),
     User.countDocuments({ ...everyone, isActive: false }),
     User.countDocuments({ ...everyone, createdAt: { $gte: since30 } }),
     User.countDocuments({ ...everyone, lastLoginAt: { $gte: since30 } }),
+    User.countDocuments({ isDeleted: true, _id: { $ne: req.user._id } }),
   ]);
 
   res.status(200).json({
@@ -131,7 +136,7 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
     totalPages: Math.ceil(total / limit),
     currentPage: page,
     users,
-    stats: { all, active, suspended, new30d: newUsers, signedIn30d: signedIn30 },
+    stats: { all, active, suspended, new30d: newUsers, signedIn30d: signedIn30, deleted },
   });
 });
 
@@ -690,22 +695,33 @@ export const createAdminHotel = asyncHandler(async (req, res) => {
 //          the owner in Add Hotel (which needs an owner with a company).
 // @route   POST /api/v1/users/admin/:id/make-owner
 // @access  Private (Superadmin)
+const cleanText = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, max) : ""); // eslint-disable-line no-control-regex
+
+// The business details a Hotel Owner's company needs. Returns { error } or the cleaned values.
+const parseOwnerDetails = (body) => {
+  const businessName = cleanText(body?.businessName, 120);
+  const phone = cleanText(body?.phone, 30);
+  const street = cleanText(body?.street, 200);
+  const city = cleanText(body?.city, 100);
+  const state = cleanText(body?.state, 100);
+  const postalCode = cleanText(body?.postalCode, 20) || "00000";
+  const country = cleanText(body?.country, 100) || "Nepal";
+
+  if (businessName.length < 2) return { error: "Enter the business or hotel group name" };
+  if (!/^\+?[\d\s\-()]{7,30}$/.test(phone) || phone.replace(/\D/g, "").length < 7) return { error: "Enter a valid phone number" };
+  if (!street || !city || !state) return { error: "Enter the street address, city and province" };
+  return { businessName, phone, street, city, state, postalCode, country };
+};
+
+const companyNameTaken = (name) => Company.exists({ name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
+
 export const makeOwner = asyncHandler(async (req, res) => {
   if (!ensureSuperadmin(req, res) || !ensureObjectId(res, req.params.id, "user id")) return;
   const invalid = (message) => res.status(400).json({ success: false, message });
-  const text = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, max) : ""); // eslint-disable-line no-control-regex
 
-  const businessName = text(req.body?.businessName, 120);
-  const phone = text(req.body?.phone, 30);
-  const street = text(req.body?.street, 200);
-  const city = text(req.body?.city, 100);
-  const state = text(req.body?.state, 100);
-  const postalCode = text(req.body?.postalCode, 20) || "00000";
-  const country = text(req.body?.country, 100) || "Nepal";
-
-  if (businessName.length < 2) return invalid("Enter the business or hotel group name");
-  if (!/^\+?[\d\s\-()]{7,30}$/.test(phone) || phone.replace(/\D/g, "").length < 7) return invalid("Enter a valid phone number");
-  if (!street || !city || !state) return invalid("Enter the street address, city and province");
+  const details = parseOwnerDetails(req.body);
+  if (details.error) return invalid(details.error);
+  const { businessName, phone, street, city, state, postalCode, country } = details;
 
   const user = await User.findById(req.params.id).populate("role", "name");
   if (!user || user.isDeleted) return res.status(404).json({ success: false, message: "User not found" });
@@ -717,7 +733,7 @@ export const makeOwner = asyncHandler(async (req, res) => {
     return res.status(409).json({ success: false, message: "This person already belongs to a hotel company" });
   }
   if (!user.email || !EMAIL_RE.test(user.email)) return invalid("This account needs a valid email address first");
-  if (await Company.exists({ name: new RegExp(`^${businessName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") })) {
+  if (await companyNameTaken(businessName)) {
     return res.status(409).json({ success: false, message: "A company with this name already exists. Use a different name." });
   }
   const ownerRole = await Role.findOne({ name: "owner" });
@@ -752,5 +768,157 @@ export const makeOwner = asyncHandler(async (req, res) => {
     success: true,
     message: `${user.fullname || user.email} is now a hotel owner`,
     data: { userId: user._id, company: { _id: company._id, name: company.name } },
+  });
+});
+
+// @desc    Bring a deleted account back
+// @route   POST /api/v1/users/admin/:id/restore
+// @access  Private (Superadmin)
+// Deleting is a soft delete, so the account, bookings and history are all still
+// there. Restoring makes the same account usable again with its old role and
+// password; nothing is recreated.
+export const restoreUser = asyncHandler(async (req, res) => {
+  if (!ensureSuperadmin(req, res) || !ensureObjectId(res, req.params.id, "user id")) return;
+  const user = await User.findById(req.params.id).populate("role", "name");
+  if (!user || !user.isDeleted) {
+    return res.status(404).json({ success: false, message: "No deleted account found" });
+  }
+  const before = auditUser(user);
+  user.isDeleted = false;
+  user.deletedAt = null;
+  user.deletedBy = null;
+  user.isActive = true;
+  user.loginAttempts = 0;
+  user.lockUntil = null;
+  await user.save();
+  await logAudit(req.user._id, "restore_user", "user", user._id, before, auditUser(user), req);
+  res.status(200).json({
+    success: true,
+    message: `${user.fullname || user.email} has been restored and can sign in again`,
+    data: { userId: user._id },
+  });
+});
+
+const slugUsername = async (email) => {
+  const base = (email.split("@")[0].toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 20)) || "user";
+  for (let i = 0; i < 8; i++) {
+    const candidate = i === 0 ? base : `${base}${randomBytes(2).toString("hex")}`;
+    if (!(await User.exists({ username: candidate }))) return candidate;
+  }
+  return `${base}${randomBytes(4).toString("hex")}`;
+};
+
+// @desc    Create a guest or Hotel Owner account
+// @route   POST /api/v1/users/admin
+// @access  Private (Superadmin)
+// The person chooses their own password: they get an email with a link to set
+// it. No password is ever shown to the superadmin.
+export const createUser = asyncHandler(async (req, res) => {
+  if (!ensureSuperadmin(req, res)) return;
+  const invalid = (message) => res.status(400).json({ success: false, message });
+
+  const role = req.body?.role;
+  if (role !== "guest" && role !== "owner") return invalid("Choose Guest or Hotel Owner");
+  const fullname = cleanText(req.body?.fullname, 100);
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (fullname.length < 2) return invalid("Enter the person's full name");
+  if (!email || email.length > 254 || !EMAIL_RE.test(email)) return invalid("Enter a valid email address");
+
+  let details = null;
+  if (role === "owner") {
+    details = parseOwnerDetails(req.body);
+    if (details.error) return invalid(details.error);
+    if (await companyNameTaken(details.businessName)) {
+      return res.status(409).json({ success: false, message: "A company with this name already exists. Use a different name." });
+    }
+  }
+  let contact = cleanText(req.body?.contact, 30);
+  if (role === "owner") contact = details.phone;
+  if (contact && (!/^\+?[\d\s\-()]{7,30}$/.test(contact) || contact.replace(/\D/g, "").length < 7)) return invalid("Enter a valid phone number");
+
+  const existing = await User.findOne({ email }).select("isDeleted fullname");
+  if (existing) {
+    if (existing.isDeleted) {
+      return res.status(409).json({
+        success: false,
+        code: "USER_DELETED",
+        userId: existing._id,
+        message: "A deleted account already uses this email. Restore it from the Deleted tab instead of creating a new one.",
+      });
+    }
+    return res.status(409).json({ success: false, message: "An account with this email already exists" });
+  }
+
+  const roleDoc = await Role.findOne({ name: role === "owner" ? "owner" : "guest" }) || (role === "guest" ? await Role.create({ name: "guest" }) : null);
+  if (!roleDoc) return res.status(500).json({ success: false, message: "The Owner role is missing. Run the role setup first." });
+
+  let user;
+  try {
+    user = await User.create({
+      fullname,
+      username: await slugUsername(email),
+      email,
+      contact: contact || undefined,
+      // Nobody knows this: the person sets their own through the email link.
+      password: randomBytes(32).toString("hex"),
+      role: roleDoc._id,
+      ...(role === "owner" ? { companyRole: "owner" } : {}),
+      createdBy: req.user._id,
+    });
+  } catch (err) {
+    if (err?.code === 11000) return res.status(409).json({ success: false, message: "An account with this email already exists" });
+    throw err;
+  }
+
+  let company = null;
+  if (role === "owner") {
+    try {
+      company = await Company.create({
+        name: details.businessName,
+        legalName: details.businessName,
+        type: "hotel",
+        contact: { phone: details.phone, email },
+        address: { street: details.street, city: details.city, state: details.state, country: details.country, postalCode: details.postalCode },
+        owner: user._id,
+      });
+      user.company = company._id;
+      await user.save();
+    } catch (err) {
+      if (company) await Company.deleteOne({ _id: company._id });
+      await User.deleteOne({ _id: user._id }); // never leave a half-made owner
+      if (err?.code === 11000) return res.status(409).json({ success: false, message: "A company with this name already exists. Use a different name." });
+      throw err;
+    }
+  }
+
+  await logAudit(req.user._id, "create_user", "user", user._id, null, { _id: user._id, email, fullname, role, company: company?._id }, req);
+
+  // Tell the person and give them a link to choose a password.
+  const frontendUrl = (process.env.FRONTEND_URL || process.env.CLIENT_URL || "").split(",")[0].trim().replace(/\/+$/, "");
+  let emailSent = false;
+  if (frontendUrl && emailConfigured()) {
+    const link = role === "owner" ? `${frontendUrl}/staff/forgot-password` : `${frontendUrl}/forgot-password?email=${encodeURIComponent(email)}`;
+    const what = role === "owner" ? `a Hotel Owner account for ${company.name}` : "an account";
+    const where = role === "owner" ? "Open this link, enter your email, and we will send you a code to set your password:" : "Open this link and we will email you a 6-digit code to set your password:";
+    try {
+      await sendEmail({
+        from: process.env.SENDER_EMAIL,
+        to: email,
+        subject: "Your StayHaven account is ready",
+        text: `Hi ${fullname},\n\nStayHaven has created ${what} for you.\n\n${where}\n${link}\n\nIf you did not expect this, you can ignore this email.\n\nThe StayHaven team`,
+      });
+      emailSent = true;
+    } catch (error) {
+      console.error("[admin] new-user email failed:", error?.message);
+    }
+  }
+
+  res.status(201).json({
+    success: true,
+    emailSent,
+    message: emailSent
+      ? `Account created. ${email} was emailed a link to set a password.`
+      : `Account created, but the email could not be sent. Use "Send password reset email" on the user to try again.`,
+    data: { userId: user._id, ...(company ? { company: { _id: company._id, name: company.name } } : {}) },
   });
 });
