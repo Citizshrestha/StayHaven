@@ -680,3 +680,73 @@ export const createAdminHotel = asyncHandler(async (req, res) => {
     message: "Hotel created successfully. Pending admin approval.",
   });
 });
+
+// @desc    Make an existing account a hotel owner: creates their company profile
+//          and gives them the Owner role in one step, so they can be picked as
+//          the owner in Add Hotel (which needs an owner with a company).
+// @route   POST /api/v1/users/admin/:id/make-owner
+// @access  Private (Superadmin)
+export const makeOwner = asyncHandler(async (req, res) => {
+  if (!ensureSuperadmin(req, res) || !ensureObjectId(res, req.params.id, "user id")) return;
+  const invalid = (message) => res.status(400).json({ success: false, message });
+  const text = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, max) : ""); // eslint-disable-line no-control-regex
+
+  const businessName = text(req.body?.businessName, 120);
+  const phone = text(req.body?.phone, 30);
+  const street = text(req.body?.street, 200);
+  const city = text(req.body?.city, 100);
+  const state = text(req.body?.state, 100);
+  const postalCode = text(req.body?.postalCode, 20) || "00000";
+  const country = text(req.body?.country, 100) || "Nepal";
+
+  if (businessName.length < 2) return invalid("Enter the business or hotel group name");
+  if (!/^\+?[\d\s\-()]{7,30}$/.test(phone) || phone.replace(/\D/g, "").length < 7) return invalid("Enter a valid phone number");
+  if (!street || !city || !state) return invalid("Enter the street address, city and province");
+
+  const user = await User.findById(req.params.id).populate("role", "name");
+  if (!user || user.isDeleted) return res.status(404).json({ success: false, message: "User not found" });
+  if (String(user._id) === String(req.user._id)) return invalid("You can't make your own account an owner");
+  if (user.role?.name === "superadmin") {
+    return invalid("A superadmin can't also be a hotel owner. Ask the owner to register their own account.");
+  }
+  if (user.company || (await Company.exists({ owner: user._id }))) {
+    return res.status(409).json({ success: false, message: "This person already belongs to a hotel company" });
+  }
+  if (!user.email || !EMAIL_RE.test(user.email)) return invalid("This account needs a valid email address first");
+  if (await Company.exists({ name: new RegExp(`^${businessName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") })) {
+    return res.status(409).json({ success: false, message: "A company with this name already exists. Use a different name." });
+  }
+  const ownerRole = await Role.findOne({ name: "owner" });
+  if (!ownerRole) return res.status(500).json({ success: false, message: "The Owner role is missing. Run the role setup first." });
+
+  const before = auditUser(user);
+  const company = await Company.create({
+    name: businessName,
+    legalName: businessName,
+    type: "hotel",
+    contact: { phone, email: user.email },
+    address: { street, city, state, country, postalCode },
+    owner: user._id,
+  });
+
+  try {
+    user.company = company._id;
+    user.companyRole = "owner";
+    user.role = ownerRole._id;
+    if (!user.contact) user.contact = phone;
+    revokeSessions(user); // they sign in again with the new role
+    await user.save();
+  } catch (err) {
+    await Company.deleteOne({ _id: company._id }); // never leave a company with no owner
+    throw err;
+  }
+
+  await user.populate("role", "name");
+  await logAudit(req.user._id, "make_owner", "user", user._id, before, { ...auditUser(user), company: company._id }, req);
+
+  res.status(200).json({
+    success: true,
+    message: `${user.fullname || user.email} is now a hotel owner`,
+    data: { userId: user._id, company: { _id: company._id, name: company.name } },
+  });
+});

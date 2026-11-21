@@ -867,3 +867,15 @@
 .uam-select:disabled, .uam-toggle:disabled { opacity: 0.55; cursor: not-allowed; }
 .sa-layout.dark .uam-hint { color: #94a3b8; }
 .sa-layout.dark .uam-warn { background: rgba(245, 158, 11, 0.15); color: #fcd34d; }
+
+/* Make hotel owner */
+.uam-owner-box { margin: 0 0 1.25rem; padding: 1rem; border: 1px dashed #99f6e4; border-radius: 12px; background: #f0fdfa; min-width: 0; }
+.uam-owner-title { padding: 0 0.25rem; font-weight: 700; color: #0f766e; }
+.uam-owner-text { margin: 0 0 0.75rem; font-size: 0.875rem; line-height: 1.5; color: #475569; }
+.uam-owner-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; }
+.uam-owner-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.uam-owner-actions .uam-btn { flex: 1 1 140px; min-height: 44px; }
+.uam-owner-box > .uam-btn { width: 100%; min-height: 44px; }
+@media (max-width: 480px) { .uam-owner-row { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.dark .uam-owner-box, .sa-layout.dark .uam-owner-box { background: rgba(20, 184, 166, 0.08); border-color: #0f766e; }
+.dark .uam-owner-text, .sa-layout.dark .uam-owner-text { color: #94a3b8; }
