@@ -62,3 +62,15 @@ export function finishSignIn({ response, navigate, location, staffLogin, fallbac
 
   navigate(safeReturnPath(location.state?.from) || fallback, { replace: true });
 }
+
+// A staff account tried the guest sign-in: the server answers STAFF_ACCOUNT.
+// Returns { message, email } for the notice that sends them to the staff
+// sign-in, or null for any other error.
+export const staffAccountFrom = (error, typedEmail = '') => {
+  const data = error?.response?.data;
+  if (data?.code !== 'STAFF_ACCOUNT') return null;
+  return {
+    message: typeof data.message === 'string' ? data.message : 'This is a staff account. Please sign in from the staff login page.',
+    email: typeof data.email === 'string' ? data.email : String(typedEmail || '').trim(),
+  };
+};
