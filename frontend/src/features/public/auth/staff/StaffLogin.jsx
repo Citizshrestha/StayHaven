@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { staffLogin } from "../../../../core/api/services/staff.service";
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import { toast } from "react-toastify";
@@ -14,8 +14,12 @@ const StaffLogin = () => {
   const { login } = useStaffAuth();
   usePageMeta({ title: "Staff sign in", description: "StayHaven staff portal sign in for hotel teams." });
 
+  // The guest sign-in sends staff here with ?email= so they don't retype it.
+  const [searchParams] = useSearchParams();
+  const emailFromLink = (searchParams.get("email") || "").trim().slice(0, 254);
+
   const [formData, setFormData] = useState({
-    email: "",
+    email: /^[^\s@]+@[^\s@]+$/.test(emailFromLink) ? emailFromLink : "",
     password: "",
     rememberDevice: false,
   });
