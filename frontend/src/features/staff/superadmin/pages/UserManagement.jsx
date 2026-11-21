@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { apiError } from '../utils/apiError';
 import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
-import { getAdminUsers, updateUserStatus, deleteUser } from '../../../../core/api/services/user.service';
+import { getAdminUsers, updateUserStatus, deleteUser, bringBackUser, USER_COPY } from '../../../../core/api/services/user.service';
+import { useConfirm } from '../../../../core/hooks/useConfirm';
 import UserActionModals from '../components/UserActionModals';
+import AddUserModal from '../components/AddUserModal';
 import './UserManagement.css';
 
 const PAGE_SIZE = 10;
@@ -55,6 +57,10 @@ const UserManagement = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [view, setView] = useState('live'); // 'live' | 'deleted'
+  const [showAdd, setShowAdd] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
+  const showingDeleted = view === 'deleted';
 
   // Modal state
   const [modalType, setModalType] = useState(null); // 'view' | 'edit' | null
@@ -77,36 +83,37 @@ const UserManagement = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, roleFilter, statusFilter, pageSize]);
+  }, [debouncedSearch, roleFilter, statusFilter, pageSize, view]);
+
+  const loadUsers = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = {
+        page,
+        limit: pageSize,
+        sort: '-createdAt',
+      };
+
+      if (debouncedSearch) params.search = debouncedSearch;
+      if (roleFilter !== 'all') params.role = roleFilter;
+      if (view === 'deleted') params.deleted = 'true';
+      else if (statusFilter !== 'all') params.status = statusFilter;
+
+      const response = await getAdminUsers(params);
+      setUsers(response.users || []);
+      setTotal(response.total || 0);
+      setPlatformStats(response.stats || null);
+      setTotalPages(response.totalPages || 1);
+    } catch (error) {
+      toast.error(apiError(error, 'Failed to load users'));
+    } finally {
+      setLoading(false);
+    }
+  }, [page, debouncedSearch, roleFilter, statusFilter, pageSize, view]);
 
   useEffect(() => {
-    const fetchUsers = async () => {
-      setLoading(true);
-      try {
-        const params = {
-          page,
-          limit: pageSize,
-          sort: '-createdAt',
-        };
-
-        if (debouncedSearch) params.search = debouncedSearch;
-        if (roleFilter !== 'all') params.role = roleFilter;
-        if (statusFilter !== 'all') params.status = statusFilter;
-
-        const response = await getAdminUsers(params);
-        setUsers(response.users || []);
-        setTotal(response.total || 0);
-        setPlatformStats(response.stats || null);
-        setTotalPages(response.totalPages || 1);
-      } catch (error) {
-        toast.error(apiError(error, 'Failed to load users'));
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchUsers();
-  }, [page, debouncedSearch, roleFilter, statusFilter, pageSize]);
+    loadUsers();
+  }, [loadUsers]);
 
   // Counted on the server across all accounts (not just this page of the list).
   const stats = useMemo(() => {
@@ -171,34 +178,26 @@ const UserManagement = () => {
     setSelectedUser(null);
   };
 
+  // Refresh the list after any change (edit, add, delete, bring back).
   const handleModalSuccess = () => {
-    // Refresh the user list after successful action
-    const fetchUsers = async () => {
-      setLoading(true);
-      try {
-        const params = {
-          page,
-          limit: pageSize,
-          sort: '-createdAt',
-        };
+    loadUsers();
+  };
 
-        if (debouncedSearch) params.search = debouncedSearch;
-        if (roleFilter !== 'all') params.role = roleFilter;
-        if (statusFilter !== 'all') params.status = statusFilter;
-
-        const response = await getAdminUsers(params);
-        setUsers(response.users || []);
-        setTotal(response.total || 0);
-        setPlatformStats(response.stats || null);
-        setTotalPages(response.totalPages || 1);
-      } catch (error) {
-        toast.error(apiError(error, 'Failed to load users'));
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchUsers();
+  const handleBringBack = async (user) => {
+    const who = user.fullname || user.username || user.email;
+    const ok = await confirm({
+      title: USER_COPY.bringBackTitle,
+      message: USER_COPY.bringBackText(who),
+      confirmText: USER_COPY.bringBack,
+    });
+    if (!ok) return;
+    try {
+      await bringBackUser(user._id);
+      toast.success(USER_COPY.bringBackDone);
+      loadUsers();
+    } catch (error) {
+      toast.error(apiError(error, USER_COPY.bringBackFail));
+    }
   };
 
   const handleDelete = async () => {
@@ -230,7 +229,7 @@ const UserManagement = () => {
       u.email || '',
       u.contact || '',
       u.role?.name || u.companyRole || 'guest',
-      u.isActive ? 'Active' : 'Suspended',
+      showingDeleted ? 'Deleted' : (u.isActive ? 'Active' : 'Suspended'),
       u.createdAt ? new Date(u.createdAt).toISOString().split('T')[0] : '',
     ]);
     const csv = [headers.map(escapeCsv).join(','), ...rows.map((r) => r.map(escapeCsv).join(','))].join('\n');
@@ -243,6 +242,11 @@ const UserManagement = () => {
     window.URL.revokeObjectURL(url);
     toast.success('Users exported to CSV');
   };
+
+  const deletedByText = (user) =>
+    user.deletedBy && String(user.deletedBy._id || user.deletedBy) !== String(user._id)
+      ? USER_COPY.deletedBy(user.deletedBy.fullname || user.deletedBy.email || 'an admin')
+      : USER_COPY.deletedByThemselves;
 
   const getInitials = (user) => {
     const name = user.fullname || user.username || 'U';
@@ -276,6 +280,18 @@ const UserManagement = () => {
           ))}
         </div>
 
+        <div className="um-view-tabs" role="tablist" aria-label="Account list">
+          <button type="button" role="tab" aria-selected={!showingDeleted}
+            className={`um-view-tab ${!showingDeleted ? 'active' : ''}`} onClick={() => setView('live')}>
+            {USER_COPY.liveTab}
+          </button>
+          <button type="button" role="tab" aria-selected={showingDeleted}
+            className={`um-view-tab ${showingDeleted ? 'active' : ''}`} onClick={() => setView('deleted')}>
+            {USER_COPY.deletedTab}
+            {platformStats?.deleted > 0 && <span className="um-view-count">{platformStats.deleted.toLocaleString()}</span>}
+          </button>
+        </div>
+
         {/* Premium Toolbar */}
         <div className="um-toolbar">
           <div className="um-toolbar-left">
@@ -302,23 +318,31 @@ const UserManagement = () => {
               ))}
             </select>
 
-            <select
-              className="um-filter-select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              {statusOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            {!showingDeleted && (
+              <select
+                className="um-filter-select"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                {statusOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
-          <button type="button" className="um-invite-btn" onClick={handleExportUsers}>
-            <span className="material-symbols-outlined">download</span>
-            Export CSV
-          </button>
+          <div className="um-toolbar-actions">
+            <button type="button" className="um-ghost-btn" onClick={handleExportUsers}>
+              <span className="material-symbols-outlined">download</span>
+              Export CSV
+            </button>
+            <button type="button" className="um-invite-btn" onClick={() => setShowAdd(true)}>
+              <span className="material-symbols-outlined">person_add</span>
+              {USER_COPY.addTitle}
+            </button>
+          </div>
         </div>
 
         {/* Premium Data Table */}
@@ -332,7 +356,7 @@ const UserManagement = () => {
                   <th>Phone</th>
                   <th>Role</th>
                   <th>Status</th>
-                  <th>Created</th>
+                  <th>{showingDeleted ? 'Deleted' : 'Created'}</th>
                   <th className="um-actions-header">Actions</th>
                 </tr>
               </thead>
@@ -352,8 +376,8 @@ const UserManagement = () => {
                     <td colSpan="7" className="um-empty-cell">
                       <div className="um-empty-state">
                         <span className="material-symbols-outlined um-empty-icon">group_off</span>
-                        <h3>No users found</h3>
-                        <p>Try adjusting your search or filters.</p>
+                        <h3>{showingDeleted ? USER_COPY.deletedEmpty : 'No users found'}</h3>
+                        <p>{showingDeleted ? USER_COPY.deletedEmptyText : 'Try adjusting your search or filters.'}</p>
                       </div>
                     </td>
                   </tr>
@@ -398,6 +422,14 @@ const UserManagement = () => {
                           </span>
                         </td>
                         <td>
+                          {showingDeleted ? (
+                            <span
+                              className="um-deleted-chip"
+                              title={deletedByText(user)}
+                            >
+                              {deletedByText(user)}
+                            </span>
+                          ) : (
                           <button
                             className={`um-status-toggle ${user.isActive ? 'active' : 'inactive'}`}
                             onClick={() => handleToggleStatus(user)}
@@ -405,15 +437,27 @@ const UserManagement = () => {
                           >
                             <span className="um-toggle-slider"></span>
                           </button>
+                          )}
                         </td>
                         <td className="um-date">
-                          {user.createdAt ? new Date(user.createdAt).toLocaleDateString('en-US', {
+                          {(showingDeleted ? user.deletedAt : user.createdAt) ? new Date(showingDeleted ? user.deletedAt : user.createdAt).toLocaleDateString('en-US', {
                             month: 'short',
                             day: 'numeric',
                             year: 'numeric'
                           }) : '—'}
                         </td>
                         <td className="um-actions-cell">
+                          {showingDeleted ? (
+                            <button
+                              type="button"
+                              className="um-undo-btn"
+                              onClick={() => handleBringBack(user)}
+                              aria-label={`${USER_COPY.bringBack} ${user.fullname || user.username}`}
+                            >
+                              <span className="material-symbols-outlined">undo</span>
+                              {USER_COPY.bringBack}
+                            </button>
+                          ) : (
                           <div className="um-actions">
                             <button
                               className="um-action-btn um-view"
@@ -443,6 +487,7 @@ const UserManagement = () => {
                               <span className="material-symbols-outlined">delete</span>
                             </button>
                           </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -502,6 +547,15 @@ const UserManagement = () => {
         onSuccess={handleModalSuccess}
       />
 
+      <AddUserModal
+        isOpen={showAdd}
+        onClose={() => setShowAdd(false)}
+        onCreated={() => { setShowAdd(false); setView('live'); loadUsers(); }}
+        onShowDeleted={() => { setShowAdd(false); setView('deleted'); }}
+      />
+
+      {confirmDialog}
+
       <DeleteConfirmModal
         isOpen={showDeleteModal}
         onClose={() => {
@@ -509,8 +563,8 @@ const UserManagement = () => {
           setDeleteTarget(null);
         }}
         onConfirm={handleDelete}
-        title="Delete User"
-        message="This will permanently remove the user and all associated data including bookings, reviews, and activity history. This action cannot be undone."
+        title={USER_COPY.deleteTitle}
+        message={USER_COPY.deleteMessage}
         itemName={deleteTarget?.fullname || deleteTarget?.username}
         confirmText="Delete User"
         isDeleting={isDeleting}

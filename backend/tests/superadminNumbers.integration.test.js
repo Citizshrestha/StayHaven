@@ -62,6 +62,6 @@ test('superadmin pending actions and user counts are real', { timeout: 600000 },
     const list = await call(getAdminUsers, { user: saUser, query: { limit: '10' } });
     assert.equal(list.body.users.length, 10);
     // everyone except the signed-in superadmin: owner + 25
-    assert.deepEqual(list.body.stats, { all: 26, active: 23, suspended: 3, new30d: 24, signedIn30d: 1 });
+    assert.deepEqual(list.body.stats, { all: 26, active: 23, suspended: 3, new30d: 24, signedIn30d: 1, deleted: 0 });
   });
 });

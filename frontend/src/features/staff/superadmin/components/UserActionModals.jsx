@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import { getUserById, updateUser, resetUserPassword, makeOwner } from '../../../../core/api/services/user.service';
 import { formatRs } from '../utils/format';
 import { apiError } from '../utils/apiError';
+import { OWNER_EMPTY, validateOwnerDetails } from '../utils/ownerDetails';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import './UserActionModals.css';
 
@@ -29,23 +30,9 @@ const roleColors = {
   staff: '#6B7280',
 };
 
-const OWNER_EMPTY = { businessName: '', phone: '', street: '', city: '', state: '', postalCode: '' };
 const PROVINCES = ['Koshi', 'Madhesh', 'Bagmati', 'Gandaki', 'Lumbini', 'Karnali', 'Sudurpashchim'];
 
-// Business details needed when an account outside any company becomes a Hotel
-// Owner: the company profile is created with them on Save.
-const validateOwnerDetails = (form) => {
-  const e = {};
-  if (form.businessName.trim().length < 2) e.businessName = 'Enter the business name';
-  const digits = form.phone.replace(/\D/g, '');
-  if (!/^\+?[\d\s\-()]{7,30}$/.test(form.phone.trim()) || digits.length < 7) e.phone = 'Enter a valid phone number';
-  if (!form.street.trim()) e.street = 'Enter the street address';
-  if (!form.city.trim()) e.city = 'Enter the city';
-  if (!form.state) e.state = 'Choose the province';
-  return e;
-};
-
-const OwnerDetails = ({ form, setForm, errs, setErrs, disabled }) => {
+export const OwnerDetails = ({ form, setForm, errs, setErrs, disabled }) => {
   // Typing in a field clears its error straight away.
   const set = (k) => (e) => {
     setForm((f) => ({ ...f, [k]: e.target.value }));
