@@ -1170,7 +1170,7 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
 
             <FormSection title="Manager Assignment">
               <label className="hm-field">
-                <span>Owner</span>
+                <span>Hotel Owner</span>
                 <select required value={formData.owner} onChange={(event) => updateField('owner', event.target.value)}>
                   <option value="">Select owner</option>
                   {owners.map((owner) => <option key={owner._id} value={owner._id}>{owner.fullname || owner.username} @{owner.username}</option>)}

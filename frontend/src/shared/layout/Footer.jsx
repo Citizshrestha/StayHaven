@@ -53,14 +53,14 @@ const Footer = () => {
   const safeInternalPath = (href) => (typeof href === 'string' && /^\/(?!\/)/.test(href.trim()) ? href.trim() : '/');
   const safeExternalUrl = (url) => (typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : '#');
 
-  const quickLinks = footer?.quickLinks?.length > 0
-    ? footer.quickLinks.map(l => {
-        const path = safeInternalPath(l.href);
-        // Older saved footers have "Contact" pointing at /contact; the page lives at /contactus.
-        return path === '/contact' || /^contact$/i.test((l.label || '').trim())
-          ? { label: 'Contact us', path: '/contactus' }
-          : { label: l.label, path };
-      })
+  // "Contact us" lives in the Support column, so a saved Contact link in the other
+  // columns (older footers point it at /contact) would show it twice: drop it.
+  const isContactLink = (l) => /^\/contact(us)?\/?$/i.test(safeInternalPath(l.href)) || /^contact( us)?$/i.test((l.label || '').trim());
+  const savedQuick = (footer?.quickLinks || []).filter((l) => !isContactLink(l));
+  const savedExplore = (footer?.exploreLinks || []).filter((l) => !isContactLink(l));
+
+  const quickLinks = savedQuick.length > 0
+    ? savedQuick.map(l => ({ label: l.label, path: safeInternalPath(l.href) }))
     : [
         { label: 'Home', path: '/' },
         { label: 'About Us', path: '/about' },
@@ -70,8 +70,8 @@ const Footer = () => {
       ];
 
   // Set in Content → Footer; otherwise the cities that actually have hotels.
-  const exploreLinks = footer?.exploreLinks?.length > 0
-    ? footer.exploreLinks.map(l => ({ label: l.label, path: safeInternalPath(l.href) }))
+  const exploreLinks = savedExplore.length > 0
+    ? savedExplore.map(l => ({ label: l.label, path: safeInternalPath(l.href) }))
     : [
         { label: 'Browse Hotels', path: '/hotels' },
         ...(stats?.cities || []).slice(0, 4).map((c) => ({
