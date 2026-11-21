@@ -69,7 +69,7 @@ export const attachReceptionScope = async (req, res, next) => {
       return res.status(403).json({ success: false, message: "Company context is required" });
     }
     const [companyHotels, companyDoc] = await Promise.all([
-      Hotel.find({ company }).select("_id").lean(),
+      Hotel.find({ company, deletedAt: null }).select("_id").lean(),
       Company.findById(company).select("settings.timezone").lean(),
     ]);
     const companyHotelIds = companyHotels.map((h) => String(h._id));

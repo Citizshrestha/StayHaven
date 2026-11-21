@@ -16,6 +16,7 @@ import {
   UtensilsCrossed,
   Wallet,
   Receipt,
+  Settings,
   Wrench,
   X,
 } from 'lucide-react';
@@ -33,6 +34,8 @@ import styles from './Sidebar.module.css';
  *   onNavigate         (sectionId) => void
  *   onLogout           () => void
  *   staffUser          { fullname, activeProperty: { name } }
+ *   hotel              active hotel { name, logo } (from /hotels/managed)
+ *   companyName        shown while the company has no hotel yet
  *   roomCount / activeOrders / unreadCount — live badge counts
  *   collapsed          icon-rail mode (tablet)
  *   onToggleCollapse   toggle icon-rail
@@ -65,6 +68,8 @@ const Sidebar = ({
   onNavigate,
   onLogout,
   staffUser,
+  hotel = null,
+  companyName = '',
   roomCount = 0,
   activeOrders = 0,
   unreadCount = 0,
@@ -73,7 +78,10 @@ const Sidebar = ({
   onMobileClose,
 }) => {
   const hotelName =
-    staffUser?.activeProperty?.name || staffUser?.fullname || 'Hotel Admin';
+    hotel?.name || staffUser?.activeProperty?.name || companyName || 'Your hotel';
+  const [logoFailed, setLogoFailed] = React.useState(false);
+  React.useEffect(() => { setLogoFailed(false); }, [hotel?.logo]);
+  const showLogo = Boolean(hotel?.logo) && !logoFailed;
   const adminName = staffUser?.fullname || 'Admin';
   const avatarInitial = adminName.charAt(0).toUpperCase();
 
@@ -93,16 +101,19 @@ const Sidebar = ({
     >
       {/* ── Logo Section ── */}
       <div className={styles.logoSection}>
-        <div className={styles.logoIcon} aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg">
-            <path d="M3 21h18v-2H3v2zm0-4h18v-2H3v2zm2-4h14v-2H5v2zm2-4h10V7H7v2zm2-6v2h6V3H9z" />
-          </svg>
+        <div className={`${styles.logoIcon}${showLogo ? ` ${styles.logoIconImage}` : ''}`} aria-hidden="true" title={collapsed ? hotelName : undefined}>
+          {showLogo ? (
+            <img src={hotel.logo} alt="" onError={() => setLogoFailed(true)} />
+          ) : (
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg">
+              <path d="M3 21h18v-2H3v2zm0-4h18v-2H3v2zm2-4h14v-2H5v2zm2-4h10V7H7v2zm2-6v2h6V3H9z" />
+            </svg>
+          )}
         </div>
         <div className={styles.logoText}>
-          <span className={styles.hotelName}>{hotelName}</span>
+          <span className={styles.hotelName} title={hotelName}>{hotelName}</span>
           <span className={styles.propertyLabel}>Property Management</span>
         </div>
-        <span className={styles.liveBadge}>STAYHAVEN</span>
         <button
           type="button"
           className={styles.mobileClose}
@@ -152,6 +163,7 @@ const Sidebar = ({
         <hr className={styles.divider} />
 
         <NavItem {...nav} id="notifications" label="Notifications" Icon={Bell} iconClass="iconNotifications" badge={unreadCount} badgeClass="badgeRed" />
+        <NavItem {...nav} id="settings" label="Hotel Settings" Icon={Settings} iconClass="iconReports" />
       </nav>
 
       {/* ── Footer — Profile + Theme toggle + Logout ── */}

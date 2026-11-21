@@ -102,15 +102,33 @@
   min-width: 0;
 }
 
+/* The hotel's own logo: shown whole on a light tile so dark or transparent logos stay visible. */
+.logoIconImage {
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  padding: 3px;
+}
+.logoIconImage img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 9px;
+}
+
 .hotelName {
   display: block;
   font-size: 15px;
   font-weight: 700;
   color: var(--text-primary);
   letter-spacing: -0.02em;
-  white-space: nowrap;
+  line-height: 1.25;
+  /* Long hotel names wrap to two lines before they are cut off. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .propertyLabel {

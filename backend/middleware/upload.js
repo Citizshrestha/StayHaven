@@ -76,7 +76,8 @@ export const uploadToCloudinary = async (fileBuffer, options = null) => {
             folder,
             timeout: 120000, // 120 seconds
             overwrite: true, // overwrite existing file in the same folder
-            transformation: [
+            ...(options?.publicId ? { public_id: options.publicId, invalidate: true } : {}),
+            transformation: options?.transformation || [
                 { width: 300, height: 300, crop: 'fill', gravity: 'face' },
                 { quality: "auto", fetch_format: "auto" },
             ],
