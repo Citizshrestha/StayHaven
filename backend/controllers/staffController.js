@@ -218,8 +218,10 @@ export const staffLogin = asyncHandler(async (req, res) => {
     });
   }
 
-  // Check if user has assigned properties (hotel)
-  if (!isSuperadmin && (!user.assignedProperties || user.assignedProperties.length === 0)) {
+  // Check if user has assigned properties (hotel). A new Hotel Owner may sign
+  // in before StayHaven adds their hotel: their dashboard shows a welcome screen.
+  const isOwner = userRoleName?.toLowerCase() === "owner";
+  if (!isSuperadmin && !isOwner && (!user.assignedProperties || user.assignedProperties.length === 0)) {
     return res.status(403).json({
       success: false,
       message: "No property assigned. Contact your manager.",
