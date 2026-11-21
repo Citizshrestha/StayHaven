@@ -12,7 +12,8 @@ import { login, googleLogin } from '../../../../core/api/services/auth.service';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import { toast } from 'react-toastify';
 import { Lock, Mail, Eye, EyeOff, ArrowRight, Shield, Clock, Star, Info } from 'lucide-react';
-import { finishSignIn } from './afterSignIn';
+import { finishSignIn, staffAccountFrom } from './afterSignIn';
+import StaffAccountNotice from './StaffAccountNotice';
 
 const GOOGLE_ENABLED = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 const Logo = ({ className }) => <img src="/logo.png" alt="" aria-hidden="true" width="64" height="64" className={className} />;
@@ -32,9 +33,11 @@ const GuestDashboardLogin = () => {
 
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [staffNotice, setStaffNotice] = useState(null);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
+    if (staffNotice) setStaffNotice(null);
     setFormData(prev => ({
       ...prev,
       [name]: value
@@ -50,6 +53,7 @@ const GuestDashboardLogin = () => {
     }
 
     setLoading(true);
+    setStaffNotice(null);
     try {
       const response = await login(formData.email, formData.password);
       if (response.success) {
@@ -57,6 +61,8 @@ const GuestDashboardLogin = () => {
         finishSignIn({ response, navigate, location, staffLogin });
       }
     } catch (error) {
+      const staff = staffAccountFrom(error, formData.email);
+      if (staff) { setStaffNotice(staff); return; }
       const errorMessage = error.response?.data?.message || 'Login failed. Please check your credentials.';
       toast.error(errorMessage);
     } finally {
@@ -67,6 +73,7 @@ const GuestDashboardLogin = () => {
   const handleGoogle = async (credentialResponse) => {
     if (!credentialResponse?.credential) { toast.error('Google sign-in did not complete. Please try again.'); return; }
     setLoading(true);
+    setStaffNotice(null);
     try {
       const result = await googleLogin(credentialResponse.credential);
       if (result?.success) {
@@ -77,6 +84,8 @@ const GuestDashboardLogin = () => {
         toRegister();
       }
     } catch (error) {
+      const staff = staffAccountFrom(error);
+      if (staff) { setStaffNotice(staff); return; }
       const message = error.response?.data?.message || 'Google sign-in failed. Please try again.';
       if (/not registered/i.test(message)) { toast.info('This Google account has no StayHaven account yet. Create one to continue.'); toRegister(); }
       else toast.error(message);
@@ -158,6 +167,8 @@ const GuestDashboardLogin = () => {
               <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />{notice}
             </p>
           )}
+
+          {staffNotice && <StaffAccountNotice message={staffNotice.message} email={staffNotice.email} />}
 
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Email Field */}

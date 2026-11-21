@@ -21,7 +21,7 @@ import { currentLegalVersions } from "./content/pages.controller.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { Company } from "../models/company.schema.js";
 import { logAudit } from "../middleware/auditLogger.js";
-import { accountBlock, sendAccountBlock } from "../utils/accountStatus.js";
+import { accountBlock, staffAccountBlock, sendAccountBlock } from "../utils/accountStatus.js";
 import { effectiveRole } from "../utils/roles.js";
 
 // Signing up means agreeing to the Terms of Service and Privacy Policy. The
@@ -88,7 +88,7 @@ export const loginUser = asyncHandler(async (req, res) => {
   await user.resetLoginAttempts();
 
   // M-2: reject deactivated/suspended accounts even with a correct password.
-  const block = accountBlock(user);
+  const block = accountBlock(user) || staffAccountBlock(user);
   if (block) return sendAccountBlock(res, block);
 
   const accessToken = generateAccessToken(user._id);
@@ -180,8 +180,12 @@ export const googleLogin = asyncHandler(async (req, res) => {
       });
     }
 
-    const block = accountBlock(user);
-    if (block) return sendAccountBlock(res, block);
+    const block = accountBlock(user) || staffAccountBlock(user);
+    if (block) {
+      // Google has verified this email, so the staff login can be pre-filled with it.
+      if (block.code === 'STAFF_ACCOUNT') return res.status(403).json({ success: false, code: block.code, message: block.message, email: user.email });
+      return sendAccountBlock(res, block);
+    }
     if (user.lockUntil && user.lockUntil > Date.now()) {
       const remainingMinutes = Math.ceil((user.lockUntil - Date.now()) / (60 * 1000));
       return res.status(423).json({

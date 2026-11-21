@@ -1,3 +1,6 @@
+import { STAFF_ROLES } from './staffRoleRoutes.js';
+import { effectiveRole } from './roles.js';
+
 // Why a signed-in account can no longer be used, as { code, message } for the
 // API response — or null when the account is fine. One place, so the login,
 // refresh and protect paths all tell the person the same thing.
@@ -31,3 +34,15 @@ export const accountBlock = (user) => {
 
 export const sendAccountBlock = (res, block) =>
   res.status(403).json({ success: false, code: block.code, message: block.message });
+
+// Staff sign in on the staff login page, with their own session. The guest
+// login refuses them with a message that says where to go instead, using the
+// same role check the staff login applies.
+export const staffAccountBlock = (user) => {
+  const role = effectiveRole(user);
+  if (!role || !STAFF_ROLES.includes(role)) return null;
+  return {
+    code: 'STAFF_ACCOUNT',
+    message: 'This is a staff account. Please sign in from the staff login page.',
+  };
+};
