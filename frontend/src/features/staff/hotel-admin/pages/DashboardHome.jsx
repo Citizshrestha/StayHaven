@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   Activity,
   ClipboardList,
+  Building2,
 } from 'lucide-react';
 import { Database } from 'lucide-react';
 import {
@@ -41,9 +42,11 @@ export default function DashboardHome({ onNavigate, onStats }) {
   const [revenue, setRevenue] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [noHotelYet, setNoHotelYet] = useState(false);
 
   const load = useCallback(() => {
     setError(null);
+    setNoHotelYet(false);
     return Promise.all([getReportsOverview(), getBillingSummary(), getRevenueSplit()])
       .then(([r, b, rev]) => {
         setOverview(r.data);
@@ -53,9 +56,14 @@ export default function DashboardHome({ onNavigate, onStats }) {
         const totalRooms = roomsArr.reduce((sum, x) => sum + (x.total || 0), 0);
         onStats?.({ totalRooms });
       })
-      .catch((e) =>
-        setError(e.response?.data?.message || e.message || 'Failed to load dashboard')
-      );
+      .catch((e) => {
+        // A new Hotel Owner whose hotel hasn't been added yet: not an error.
+        if (e.response?.data?.code === 'NO_HOTELS_YET') {
+          setNoHotelYet(true);
+          return;
+        }
+        setError(e.response?.data?.message || e.message || 'Failed to load dashboard');
+      });
   }, [onStats]);
 
   // Reload when the active property changes (the reception endpoints read it).
@@ -85,6 +93,30 @@ export default function DashboardHome({ onNavigate, onStats }) {
           <Skeleton width="40%" height={18} style={{ marginBottom: 16 }} />
           <Skeleton width="100%" height={120} />
         </div>
+      </div>
+    );
+  }
+
+  if (noHotelYet) {
+    return (
+      <div className="ha-page">
+        <EmptyState
+          icon={<Building2 size={26} />}
+          title="Welcome to StayHaven"
+          description="Your hotel hasn't been added yet. Once StayHaven sets up your hotel, your bookings, rooms and earnings will show here. You don't need to do anything else."
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setLoading(true);
+                load().finally(() => setLoading(false));
+              }}
+            >
+              Check again
+            </Button>
+          }
+        />
       </div>
     );
   }

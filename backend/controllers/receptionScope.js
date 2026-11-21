@@ -81,7 +81,16 @@ export const attachReceptionScope = async (req, res, next) => {
       allowed = companyHotelIds.filter((id) => assigned.has(id));
     }
     if (allowed.length === 0) {
-      return res.status(403).json({ success: false, message: "No properties assigned to your account. Contact management." });
+      // A brand-new Hotel Owner has a company but no hotel yet. Say so plainly
+      // and tag the reply so the dashboard can show a welcome screen, not an error.
+      const companyWide = COMPANY_WIDE_ROLES.has(roleOf(user));
+      return res.status(403).json({
+        success: false,
+        code: companyWide ? "NO_HOTELS_YET" : "NO_PROPERTIES",
+        message: companyWide
+          ? "Your company has no hotel on StayHaven yet. Your dashboard opens once StayHaven adds your hotel."
+          : "No properties assigned to your account. Contact management.",
+      });
     }
     req.receptionScope = buildScope({
       user,
