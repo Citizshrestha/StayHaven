@@ -315,7 +315,7 @@
 }
 
 .um-table th {
-  padding: 1rem 1.5rem;
+  padding: 1rem 1rem;
   text-align: left;
   font-size: 0.75rem;
   font-weight: 700;
@@ -359,7 +359,7 @@
 }
 
 .um-table td {
-  padding: 1rem 1.5rem;
+  padding: 1rem 1rem;
   color: var(--sa-text-light);
   vertical-align: middle;
 }
@@ -808,4 +808,119 @@
 @media (max-width: 1023px) {
   .um-status-toggle { position: relative; min-height: 44px; min-width: 48px; }
   .um-status-toggle::after { content: ''; position: absolute; inset: -10px 0; }
+}
+
+/* Active / Deleted switch */
+.um-view-tabs {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  margin-bottom: 1rem;
+  background: rgba(100, 116, 139, 0.12);
+  border-radius: 0.75rem;
+}
+
+.um-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1.1rem;
+  border: none;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.um-view-tab:hover { opacity: 1; }
+.um-view-tab:focus-visible { outline: 2px solid #00BFA6; outline-offset: 2px; }
+
+.um-view-tab.active {
+  background: #ffffff;
+  color: #0f172a;
+  opacity: 1;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.sa-layout.dark .um-view-tab.active { background: #1e293b; color: #f8fafc; }
+
+.um-view-count {
+  min-width: 1.4rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: #EF4444;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Toolbar: Export (quiet) next to Add User (primary) */
+.um-toolbar-actions { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+
+.um-ghost-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.7rem 1.25rem;
+  background: transparent;
+  color: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border: 1px solid rgba(100, 116, 139, 0.4);
+  border-radius: 0.75rem;
+  cursor: pointer;
+}
+.um-ghost-btn:hover { background: rgba(100, 116, 139, 0.1); }
+.um-ghost-btn:focus-visible { outline: 2px solid #00BFA6; outline-offset: 2px; }
+.um-ghost-btn .material-symbols-outlined { font-size: 1.25rem; }
+
+/* Deleted view */
+.um-deleted-chip {
+  display: inline-block;
+  max-width: 9.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #DC2626;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.um-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.8rem;
+  background: rgba(0, 191, 166, 0.12);
+  color: #00897B;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  border: 1px solid rgba(0, 191, 166, 0.35);
+  border-radius: 0.6rem;
+  cursor: pointer;
+}
+.um-undo-btn:hover { background: rgba(0, 191, 166, 0.22); }
+.um-undo-btn:focus-visible { outline: 2px solid #00BFA6; outline-offset: 2px; }
+.um-undo-btn .material-symbols-outlined { font-size: 1.1rem; }
+
+/* Keep the row actions in view even when the table is wider than the screen */
+.um-table th.um-actions-header,
+.um-table td.um-actions-cell {
+  position: sticky;
+  right: 0;
+  background-color: var(--sa-card-light);
+  box-shadow: -6px 0 8px -6px rgba(0, 0, 0, 0.12);
+}
+
+.sa-layout.dark .um-table th.um-actions-header,
+.sa-layout.dark .um-table td.um-actions-cell {
+  background-color: var(--sa-card-dark);
 }
