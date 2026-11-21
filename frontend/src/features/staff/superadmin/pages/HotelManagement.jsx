@@ -15,6 +15,7 @@ import {
   updateHotel,
 } from '../../../../core/api/services/hotel.service';
 import { getAdminUsers } from '../../../../core/api/services/user.service';
+import { uploadHotelLogo, removeHotelLogo, checkLogoFile, errorText, BRANDING_COPY } from '../../../../core/api/services/hotelBranding.service';
 import './HotelManagement.css';
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -36,6 +37,7 @@ const initialForm = {
   location: { address: '', city: '', country: '' },
   mapEmbedUrl: '',
   images: [],
+  logo: '',
   owner: '',
   propertyManager: '',
   amenities: [],
@@ -636,7 +638,7 @@ const HotelManagement = () => {
         }}
         onConfirm={handleDelete}
         title="Delete Hotel"
-        message="This will permanently remove the hotel and cancel all associated bookings. This action cannot be undone."
+        message={BRANDING_COPY.deleteHotel}
         itemName={deleteTarget?.name}
         confirmText="Delete Hotel"
         isDeleting={isDeleting}
@@ -805,11 +807,47 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
   const [owners, setOwners] = useState([]);
   const [formData, setFormData] = useState(initialForm);
   const [rejectReason, setRejectReason] = useState('');
+  // Logo picked in the form; it is uploaded after the hotel itself is saved.
+  const [logoFile, setLogoFile] = useState(null);
+  const [logoPreview, setLogoPreview] = useState('');
+  const [logoRemoved, setLogoRemoved] = useState(false);
 
   useEffect(() => {
     if (!modalType) return;
     setRejectReason('');
-  }, [modalType]);
+    setLogoFile(null);
+    setLogoPreview('');
+    setLogoRemoved(false);
+  }, [modalType, selectedHotel]);
+
+  // Free the preview's object URL when it changes or the form closes.
+  useEffect(() => () => { if (logoPreview) URL.revokeObjectURL(logoPreview); }, [logoPreview]);
+
+  const pickLogo = (file) => {
+    if (!file) return;
+    const fileError = checkLogoFile(file);
+    if (fileError) { toast.error(fileError); return; }
+    setLogoFile(file);
+    setLogoPreview(URL.createObjectURL(file));
+    setLogoRemoved(false);
+  };
+
+  const clearLogo = () => {
+    setLogoFile(null);
+    setLogoPreview('');
+    setLogoRemoved(true);
+  };
+
+  // Runs after the hotel is saved. A failed logo step does not undo the save.
+  const saveLogoChange = async (hotelId) => {
+    if (!hotelId) return;
+    try {
+      if (logoFile) await uploadHotelLogo(hotelId, logoFile);
+      else if (logoRemoved && formData.logo) await removeHotelLogo(hotelId);
+    } catch (error) {
+      toast.warn(`Hotel saved, but the logo was not: ${errorText(error, 'please try again')}`);
+    }
+  };
 
   useEffect(() => {
     if (modalType === 'add' || modalType === 'edit') {
@@ -844,6 +882,7 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
         },
         mapEmbedUrl: hotel.mapEmbedUrl || '',
         images: hotel.images || [],
+        logo: hotel.logo || '',
         owner: hotel.owner?._id || hotel.owner || '',
         propertyManager: hotel.propertyManager?._id || hotel.propertyManager || '',
         amenities: hotel.amenities || [],
@@ -905,10 +944,12 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
       const payload = buildHotelPayload(formData, modalType === 'add');
 
       if (modalType === 'add') {
-        await createAdminHotel(payload);
+        const created = await createAdminHotel(payload);
+        await saveLogoChange(created?.data?._id || created?.hotel?._id);
         toast.success('Hotel created successfully');
       } else {
         await updateHotel(selectedHotel._id, payload);
+        await saveLogoChange(selectedHotel._id);
         toast.success('Hotel updated successfully');
       }
       onClose();
@@ -957,7 +998,10 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
                   <div className="hm-hero-status-badge" style={{ backgroundColor: statusStyle.bg, color: statusStyle.color, borderColor: statusStyle.border }}>
                     {displayStatus}
                   </div>
-                  <h2>{hotel.name}</h2>
+                  <h2 className="hm-hero-title">
+                    {hotel.logo && <img className="hm-hero-logo" src={hotel.logo} alt="" />}
+                    {hotel.name}
+                  </h2>
                   <div className="hm-hero-location">
                     <span className="material-symbols-outlined">location_on</span>
                     <span>{hotel.location?.city || '-'}, {hotel.location?.country || '-'}</span>
@@ -1154,6 +1198,29 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
               </div>
               <label className="hm-field"><span>Google Maps Embed URL</span><input value={formData.mapEmbedUrl} onChange={(event) => updateField('mapEmbedUrl', event.target.value)} /></label>
               <div className="hm-map-preview">{formData.mapEmbedUrl ? <iframe src={formData.mapEmbedUrl} title="Map preview" loading="lazy" /> : <span>Map preview</span>}</div>
+            </FormSection>
+
+            <FormSection title="Logo">
+              <div className="hm-logo-field">
+                <div className="hm-logo-preview">
+                  {(logoPreview || (!logoRemoved && formData.logo))
+                    ? <img src={logoPreview || formData.logo} alt="Hotel logo preview" />
+                    : <span>{getInitials(formData.name || 'Hotel')}</span>}
+                </div>
+                <div className="hm-logo-copy">
+                  <strong>Shown in the hotel's dashboard sidebar</strong>
+                  <small>{BRANDING_COPY.logoHint}</small>
+                  <div className="hm-logo-buttons">
+                    <label className="hm-ghost-btn hm-logo-pick">
+                      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { pickLogo(event.target.files?.[0]); event.target.value = ''; }} />
+                      {(logoPreview || (!logoRemoved && formData.logo)) ? 'Change logo' : 'Upload logo'}
+                    </label>
+                    {(logoPreview || (!logoRemoved && formData.logo)) && (
+                      <button type="button" className="hm-ghost-btn" onClick={clearLogo}>Remove</button>
+                    )}
+                  </div>
+                </div>
+              </div>
             </FormSection>
 
             <FormSection title="Media">

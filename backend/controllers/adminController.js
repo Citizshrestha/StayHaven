@@ -465,7 +465,8 @@ export const getAdminHotels = asyncHandler(async (req, res) => {
   const sort = HOTEL_SORTS.has(req.query.sort) ? req.query.sort : "-createdAt";
   const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 12, maxLimit: 100 });
 
-  const filters = [];
+  // Deleted hotels never show in Hotel Management.
+  const filters = [{ deletedAt: null }];
 
   const regex = searchRegex(search);
   if (regex) {
@@ -534,10 +535,10 @@ export const getAdminHotels = asyncHandler(async (req, res) => {
 export const getAdminHotelStats = asyncHandler(async (req, res) => {
   if (!ensureSuperadmin(req, res)) return;
   const [total, approved, active, pending] = await Promise.all([
-    Hotel.countDocuments({}),
-    Hotel.countDocuments({ status: "approved" }),
-    Hotel.countDocuments({ status: "approved", isActive: true }),
-    Hotel.countDocuments({ status: "pending" }),
+    Hotel.countDocuments({ deletedAt: null }),
+    Hotel.countDocuments({ status: "approved", deletedAt: null }),
+    Hotel.countDocuments({ status: "approved", isActive: true, deletedAt: null }),
+    Hotel.countDocuments({ status: "pending", deletedAt: null }),
   ]);
 
   res.status(200).json({
@@ -671,6 +672,9 @@ export const createAdminHotel = asyncHandler(async (req, res) => {
     contact,
     status: "pending",
   });
+  // The owner runs this hotel: list it on their account so the staff sign-in
+  // (which needs an assigned property) and the hotel dashboard pick it up.
+  await User.updateOne({ _id: ownerUser._id }, { $addToSet: { assignedProperties: hotel._id } });
   await logAudit(req.user._id, "create_hotel", "hotel", hotel._id, null, { name: hotel.name, owner: ownerUser._id, company: company._id }, req);
 
   res.status(201).json({

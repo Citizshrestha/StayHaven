@@ -22,6 +22,7 @@ import { csrfProtection } from '../middleware/csrf.js';
 import { getPaymentSettings, saveBankAccount, saveQr, deleteQr } from '../controllers/hotelPaymentSettingsController.js';
 import { QR_MAX_BYTES } from '../utils/hotelPayments.js';
 import { hotelListBills, hotelGetBill, hotelSubmitPayment } from '../controllers/hotelBillingController.js';
+import { getManagedHotels, updateHotelBranding, uploadHotelLogo, removeHotelLogo, LOGO_MAX_BYTES } from '../controllers/hotelBrandingController.js';
 
 const router = express.Router();
 
@@ -34,6 +35,8 @@ router.get('/admin/all', protect, authorize('hoteladmin'), getAdminHotels);
 router.get('/admin/stats', protect, authorize('hoteladmin'), getAdminHotelStats);
 router.post('/admin', protect, authorize('hoteladmin'), writeOperationLimiter, createAdminHotel);
 router.get('/admin/:id', protect, authorize('hoteladmin'), getAdminHotelById);
+// Hotels the signed-in owner / hotel admin / manager runs (name + logo for the sidebar).
+router.get('/managed', protect, authorize('owner', 'hoteladmin', 'manager'), getManagedHotels);
 router.get('/:id', getHotelById);
 router.get('/:id/availability', getHotelAvailability);
 router.get('/:id/reviews', getHotelReviews);
@@ -67,6 +70,25 @@ router.get('/:id/payment-settings', ...paymentStaff, getPaymentSettings);
 router.put('/:id/payment-settings/bank-account', ...paymentStaff, csrfProtection, writeOperationLimiter, saveBankAccount);
 router.put('/:id/payment-settings/qr/:provider', ...paymentStaff, csrfProtection, writeOperationLimiter, singleQrImage, saveQr);
 router.delete('/:id/payment-settings/qr/:provider', ...paymentStaff, csrfProtection, writeOperationLimiter, deleteQr);
+
+// Hotel name and logo (Hotel Settings, and the superadmin's Hotel Management).
+const logoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: LOGO_MAX_BYTES, files: 1 },
+  fileFilter: (req, file, cb) => (['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.mimetype)
+    ? cb(null, true)
+    : cb(Object.assign(new Error('The logo must be a PNG, JPEG or WEBP image'), { status: 400 }), false)),
+});
+const singleLogo = (req, res, next) => logoUpload.single('logo')(req, res, (err) => {
+  if (!err) return next();
+  const message = err.code === 'LIMIT_FILE_SIZE'
+    ? `The logo must be ${Math.round(LOGO_MAX_BYTES / (1024 * 1024))} MB or smaller`
+    : err.message || 'Invalid image upload';
+  return res.status(400).json({ success: false, message });
+});
+router.patch('/:id/branding', ...paymentStaff, csrfProtection, writeOperationLimiter, updateHotelBranding);
+router.put('/:id/logo', ...paymentStaff, csrfProtection, writeOperationLimiter, singleLogo, uploadHotelLogo);
+router.delete('/:id/logo', ...paymentStaff, csrfProtection, writeOperationLimiter, removeHotelLogo);
 
 // StayHaven's monthly bills to this hotel.
 router.get('/:id/stayhaven-bills', ...paymentStaff, hotelListBills);
