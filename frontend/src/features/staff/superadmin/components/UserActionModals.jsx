@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useConfirm } from '../../../../core/hooks/useConfirm';
 import { toast } from 'react-toastify';
-import { getUserById, updateUser, resetUserPassword } from '../../../../core/api/services/user.service';
+import { getUserById, updateUser, resetUserPassword, makeOwner } from '../../../../core/api/services/user.service';
 import { formatRs } from '../utils/format';
 import { apiError } from '../utils/apiError';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
@@ -10,10 +10,11 @@ import './UserActionModals.css';
 
 // Accounts in a hotel company get a hotel role; everyone else is a guest or a superadmin.
 const COMPANY_ROLE_OPTIONS = [
-  ['owner', 'Owner'], ['hoteladmin', 'Hotel Admin'], ['manager', 'Manager'], ['receptionist', 'Receptionist'],
+  ['owner', 'Hotel Owner'], ['hoteladmin', 'Hotel Admin'], ['manager', 'Manager'], ['receptionist', 'Receptionist'],
   ['waiter', 'Waiter'], ['chief', 'Kitchen'], ['housekeeping', 'Housekeeping'], ['maintenance', 'Maintenance'],
 ];
-const PLATFORM_ROLE_OPTIONS = [['guest', 'Guest'], ['superadmin', 'Superadmin']];
+// Picking Hotel Owner here also sets up their company (details asked below the role).
+const PLATFORM_ROLE_OPTIONS = [['guest', 'Guest'], ['owner', 'Hotel Owner'], ['superadmin', 'Superadmin']];
 
 import { normalizeRole } from '../../../../core/utils/roles';
 // Role color mapping
@@ -28,6 +29,59 @@ const roleColors = {
   staff: '#6B7280',
 };
 
+const OWNER_EMPTY = { businessName: '', phone: '', street: '', city: '', state: '', postalCode: '' };
+const PROVINCES = ['Koshi', 'Madhesh', 'Bagmati', 'Gandaki', 'Lumbini', 'Karnali', 'Sudurpashchim'];
+
+// Business details needed when an account outside any company becomes a Hotel
+// Owner: the company profile is created with them on Save.
+const validateOwnerDetails = (form) => {
+  const e = {};
+  if (form.businessName.trim().length < 2) e.businessName = 'Enter the business name';
+  const digits = form.phone.replace(/\D/g, '');
+  if (!/^\+?[\d\s\-()]{7,30}$/.test(form.phone.trim()) || digits.length < 7) e.phone = 'Enter a valid phone number';
+  if (!form.street.trim()) e.street = 'Enter the street address';
+  if (!form.city.trim()) e.city = 'Enter the city';
+  if (!form.state) e.state = 'Choose the province';
+  return e;
+};
+
+const OwnerDetails = ({ form, setForm, errs, setErrs, disabled }) => {
+  // Typing in a field clears its error straight away.
+  const set = (k) => (e) => {
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+    if (errs[k]) setErrs((x) => { const n = { ...x }; delete n[k]; return n; });
+  };
+  const field = (k, label, props = {}) => (
+    <div className="uam-form-group">
+      <label htmlFor={`own-${k}`}>{label}</label>
+      <input id={`own-${k}`} className={`uam-input ${errs[k] ? 'error' : ''}`} value={form[k]} onChange={set(k)}
+        aria-invalid={!!errs[k]} disabled={disabled} {...props} />
+      {errs[k] && <span className="uam-error">{errs[k]}</span>}
+    </div>
+  );
+  return (
+    <fieldset className="uam-owner-box" disabled={disabled}>
+      <legend className="uam-owner-title">Hotel Owner details</legend>
+      <p className="uam-owner-text">Saving creates their company profile. They can then manage their hotels, rooms, staff and bookings, and you can pick them as owner in Add Hotel.</p>
+      {field('businessName', 'Business name *', { maxLength: 120, placeholder: 'e.g. Lakeside Hotels Pvt. Ltd.' })}
+      {field('phone', 'Business phone *', { type: 'tel', inputMode: 'tel', maxLength: 30, placeholder: '+977 98XXXXXXXX' })}
+      {field('street', 'Street address *', { maxLength: 200, placeholder: 'e.g. Lakeside Road, Ward 6' })}
+      <div className="uam-owner-row">
+        {field('city', 'City *', { maxLength: 100, placeholder: 'e.g. Pokhara' })}
+        <div className="uam-form-group">
+          <label htmlFor="own-state">Province *</label>
+          <select id="own-state" className={`uam-select ${errs.state ? 'error' : ''}`} value={form.state} onChange={set('state')} aria-invalid={!!errs.state}>
+            <option value="">Choose…</option>
+            {PROVINCES.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+          {errs.state && <span className="uam-error">{errs.state}</span>}
+        </div>
+      </div>
+      {field('postalCode', 'Postal code', { maxLength: 20, inputMode: 'numeric', placeholder: 'Optional' })}
+    </fieldset>
+  );
+};
+
 const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
   const [confirm, confirmDialog] = useConfirm();
   const [loading, setLoading] = useState(false);
@@ -35,6 +89,8 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
   const [formData, setFormData] = useState({});
   const [errors, setErrors] = useState({});
   const [initialRole, setInitialRole] = useState('');
+  const [ownerForm, setOwnerForm] = useState(OWNER_EMPTY);
+  const [ownerErrs, setOwnerErrs] = useState({});
   const { staffUser } = useStaffAuth();
   // The parent passes a new onClose each render; keep the latest without refetching.
   const onCloseRef = useRef(onClose);
@@ -53,6 +109,8 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
         const u = response.data.user;
         const current = normalizeRole(u.role?.name || u.companyRole) || 'guest';
         setInitialRole(current);
+        setOwnerForm({ ...OWNER_EMPTY, phone: u.contact || '' });
+        setOwnerErrs({});
         setFormData({
           fullname: u.fullname || '',
           email: u.email || '',
@@ -110,9 +168,30 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
     e.preventDefault();
 
     if (!validateForm()) return;
+    // Guest → Hotel Owner: needs the business details for their company.
+    const becomingOwner = !userData?.user?.company && formData.role === 'owner' && initialRole !== 'owner';
+    if (becomingOwner) {
+      const e2 = validateOwnerDetails(ownerForm);
+      setOwnerErrs(e2);
+      if (Object.keys(e2).length) return;
+    }
 
     setLoading(true);
     try {
+      if (becomingOwner) {
+        // Save name/email/phone/status first (no role), then create the company + Owner role.
+        await updateUser(selectedUser._id, {
+          fullname: formData.fullname.trim(),
+          email: formData.email.trim(),
+          contact: (formData.contact || '').trim(),
+          isActive: formData.isActive,
+        });
+        const res = await makeOwner(selectedUser._id, Object.fromEntries(Object.entries(ownerForm).map(([k, v]) => [k, v.trim()])));
+        toast.success(`${res?.message || 'Now a Hotel Owner'}. They need to sign in again.`);
+        onSuccess();
+        onClose();
+        return;
+      }
       const payload = {
         fullname: formData.fullname.trim(),
         email: formData.email.trim(),
@@ -330,7 +409,9 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
   // EDIT MODAL
   if (modalType === 'edit') {
     const inCompany = Boolean(user.company);
-    const roleOptions = inCompany ? COMPANY_ROLE_OPTIONS : PLATFORM_ROLE_OPTIONS;
+    // A superadmin can't also own a hotel (the server refuses), so don't offer it.
+    const roleOptions = inCompany ? COMPANY_ROLE_OPTIONS
+      : PLATFORM_ROLE_OPTIONS.filter(([v]) => !(v === 'owner' && initialRole === 'superadmin'));
     const isSelf = staffUser?._id && String(staffUser._id) === String(user._id);
     return createPortal(
       <div className="uam-backdrop" onClick={handleBackdropClick}>
@@ -426,7 +507,7 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
                 <span id="role-hint" className="uam-hint">
                   {inCompany
                     ? `Staff of ${user.company?.name || 'a hotel company'}: hotel roles only.`
-                    : 'Not part of a hotel company: guest or superadmin. Hotel staff are added from Hotel Management.'}
+                    : 'Not part of a hotel company yet: choose Hotel Owner to set up their company, or keep them a guest.'}
                 </span>
                 {formData.role === 'superadmin' && initialRole !== 'superadmin' && (
                   <span className="uam-warn" role="alert">A superadmin can manage the whole platform, including every hotel, payment and user. Only give this to people you trust.</span>
@@ -435,6 +516,10 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
                   <span className="uam-warn" role="alert">This person will lose access to the superadmin dashboard.</span>
                 )}
               </div>
+
+              {!inCompany && formData.role === 'owner' && initialRole !== 'owner' && (
+                <OwnerDetails form={ownerForm} setForm={setOwnerForm} errs={ownerErrs} setErrs={setOwnerErrs} disabled={loading} />
+              )}
 
               <div className="uam-form-group">
                 <label className="uam-toggle-label">

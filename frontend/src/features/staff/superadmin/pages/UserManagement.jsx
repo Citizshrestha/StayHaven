@@ -13,7 +13,7 @@ const PAGE_SIZE = 10;
 const roleOptions = [
   { label: 'All Roles', value: 'all' },
   { label: 'Guest', value: 'guest' },
-  { label: 'Owner', value: 'owner' },
+  { label: 'Hotel Owner', value: 'owner' },
   { label: 'Hotel Admin', value: 'hoteladmin' },
   { label: 'Manager', value: 'manager' },
   { label: 'Receptionist', value: 'receptionist' },
