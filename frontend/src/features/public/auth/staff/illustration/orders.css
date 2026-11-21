@@ -1,0 +1,220 @@
+/* The login panel's ground: deep teal ink with one soft light behind the
+   window. Shared with the app so the preview films what the panel shows. */
+.so-ground {
+  background:
+    radial-gradient(70% 60% at 88% 18%, rgb(45 212 191 / 0.16), transparent 70%),
+    linear-gradient(160deg, #071619 0%, #0a2529 55%, #0c2e32 100%);
+}
+
+/* A teal-slate dark look: one neutral family a step above the ground, the
+   brand teal as the one lit color */
+.so .ss-stage {
+  --ss-canvas: #0c1f23;
+  --ss-surface: #11272b;
+  --ss-chrome: #152e33;
+  --ss-raised: #1a363b;
+  --ss-fill: #24434a;
+  --ss-line: rgb(255 255 255 / 0.08);
+  --ss-line-faint: rgb(255 255 255 / 0.055);
+  --ss-text: #9cb4b2;
+  --ss-text-strong: #ecf6f5;
+  --ss-text-faint: #6b8784;
+  --ss-icon: #9cb4b2;
+  --ss-icon-faint: #4d6b69;
+  --ss-accent: #2dd4bf;
+  --ss-success-soft: rgb(45 212 191 / 0.16);
+  --ss-success-text: #5eead4;
+  overflow: hidden;
+  background: transparent;
+  /* The window fades out at its foot instead of being cut at a hard line
+     just above the panel's copy */
+  -webkit-mask-image: linear-gradient(to bottom, #000 64%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 64%, transparent 100%);
+}
+
+/* Inset top and left, off the right edge (into the form column's seam) */
+.so-win {
+  position: absolute;
+  top: 40px;
+  left: 40px;
+  width: 744px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 0 0 1px rgb(255 255 255 / 0.07), 0 30px 60px -12px rgb(0 0 0 / 0.55);
+}
+
+.so-side {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 14px 10px;
+}
+
+/* Each item hugs its icon and label, so the active fill pads evenly */
+.so-nav {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--ss-radius-sm);
+}
+
+.so-nav[data-active] {
+  background: var(--ss-ink-1);
+}
+
+.so-body {
+  min-height: 460px;
+  padding: 22px 66px 0 26px;
+  background: var(--ss-surface);
+}
+
+.so-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.so-title {
+  color: var(--ss-text-strong);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.so-station {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ss-text);
+  font-size: 12px;
+}
+
+.so-station svg {
+  color: var(--ss-icon);
+}
+
+.so-list {
+  border-top: 1px solid var(--ss-line-faint);
+}
+
+.so-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px 32px;
+  align-items: center;
+  gap: 16px;
+  height: 62px;
+  border-bottom: 1px solid var(--ss-line-faint);
+  white-space: nowrap;
+}
+
+.so-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+
+.so-lines .ss-bar {
+  max-width: 100%;
+}
+
+.so-item {
+  overflow: hidden;
+  color: var(--ss-text-strong);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.so-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 16px;
+  color: var(--ss-text);
+  font-size: 12px;
+}
+
+.so-meta__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.so-meta svg {
+  color: var(--ss-icon-faint);
+}
+
+.so-when {
+  color: var(--ss-text-faint);
+}
+
+.so-badge {
+  justify-self: start;
+}
+
+.so-badge .ss-spinner {
+  flex-shrink: 0;
+}
+
+/* The earlier order's status is quiet, so the new one leads */
+.so-badge--old {
+  color: var(--ss-text);
+}
+
+.so-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.so-time {
+  justify-self: end;
+  color: var(--ss-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.so-row--filler > .ss-bar:last-child {
+  justify-self: end;
+}
+
+.so-mark {
+  display: grid;
+  place-items: center;
+  width: 8px;
+  height: 8px;
+}
+
+.so-mark > * {
+  grid-area: 1 / 1;
+  transition: opacity 0.2s ease;
+}
+
+.so-mark[data-ready] .ss-spinner,
+.so-mark:not([data-ready]) .so-dot {
+  opacity: 0;
+}
+
+.so-label {
+  display: grid;
+  justify-items: start;
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.so-word {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.so-word[data-on] {
+  opacity: 1;
+  transition: opacity 0.2s ease 0.12s;
+}
+
+.so-label[data-shrink] {
+  transition-delay: 0.1s;
+}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Menu, X, Heart, ShoppingCart, Building2, Search } from 'lucide-react';
-import axiosClient from "../../core/api/client";
+import axiosClient, { isAccountBlocked } from "../../core/api/client";
 import { getWishlist, getCart } from "../../core/api/services/user.service";
 import { Button } from "../ui/button";
 import NoBookingsModal from "../components/NoBookingsModal";
@@ -202,6 +202,16 @@ const Navbar = () => {
       // Get user role from state or localStorage
       const userRole = normalizeRole(user?.role || localStorage.getItem("userRole")) || 'guest';
 
+      // Confirm the account still exists before leaving the site. A deleted or
+      // suspended account gets the reason from the server and client.js opens
+      // the notice page; without this, staff roles landed on the staff login.
+      try {
+        await axiosClient.get('/api/v1/auth/me');
+      } catch (error) {
+        if (isAccountBlocked(error)) return;
+        // Any other failure (offline, expired sign-in) keeps the old behaviour.
+      }
+
       // Route based on user role
       if (userRole === 'superadmin') {
         // Superadmin dashboard
@@ -233,6 +243,7 @@ const Navbar = () => {
         navigate('/guest-dashboard');
       }
     } catch (error) {
+      if (isAccountBlocked(error)) return; // client.js is already showing the notice
       console.error('Error navigating to dashboard:', error);
       // Default fallback to guest dashboard
       navigate('/guest-dashboard');

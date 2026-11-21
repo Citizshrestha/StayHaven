@@ -18,6 +18,11 @@ import { OAuth2Client } from "google-auth-library";
 import mongoose from "mongoose";
 import { authCookieBase } from "../utils/cookies.js";
 import { currentLegalVersions } from "./content/pages.controller.js";
+import { Hotel } from "../models/hotel.schema.js";
+import { Company } from "../models/company.schema.js";
+import { logAudit } from "../middleware/auditLogger.js";
+import { accountBlock, sendAccountBlock } from "../utils/accountStatus.js";
+import { effectiveRole } from "../utils/roles.js";
 
 // Signing up means agreeing to the Terms of Service and Privacy Policy. The
 // versions live at that moment are stored on the account.
@@ -83,12 +88,8 @@ export const loginUser = asyncHandler(async (req, res) => {
   await user.resetLoginAttempts();
 
   // M-2: reject deactivated/suspended accounts even with a correct password.
-  if (unavailable(user)) {
-    return res.status(403).json({
-      success: false,
-      message: "This account has been deactivated. Please contact support.",
-    });
-  }
+  const block = accountBlock(user);
+  if (block) return sendAccountBlock(res, block);
 
   const accessToken = generateAccessToken(user._id);
   const refreshToken = generateRefreshToken(user._id);
@@ -179,7 +180,8 @@ export const googleLogin = asyncHandler(async (req, res) => {
       });
     }
 
-    if (unavailable(user)) return res.status(403).json({ success: false, message: 'Account unavailable.' });
+    const block = accountBlock(user);
+    if (block) return sendAccountBlock(res, block);
     if (user.lockUntil && user.lockUntil > Date.now()) {
       const remainingMinutes = Math.ceil((user.lockUntil - Date.now()) / (60 * 1000));
       return res.status(423).json({
@@ -903,6 +905,9 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
 
     const user = await User.findById(decoded.id);
 
+    // The refresh token is genuine, so its owner may hear why it stopped working.
+    const block = accountBlock(user);
+    if (block) return sendAccountBlock(res, block);
     if (unavailable(user) || user.refreshToken !== token) {
       return res.status(404).json({
         success: false,
@@ -1122,3 +1127,59 @@ The StayHaven Team 🌱
 
 // Legacy register function for compatibility
 export const register = registerUser;
+
+// @route DELETE /api/v1/auth/account
+// Any signed-in person (guest, hotel staff, owner, superadmin) deletes their
+// own account. Same soft delete as the superadmin's: history (bookings,
+// orders, audit) is kept, the account can no longer sign in, and every
+// session is revoked.
+export const deleteMyAccount = asyncHandler(async (req, res) => {
+  const confirm = typeof req.body?.confirm === "string" ? req.body.confirm.trim() : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  if (confirm !== "DELETE") {
+    return res.status(400).json({ success: false, message: 'Type DELETE to confirm.' });
+  }
+
+  const user = await User.findById(req.user._id).populate("role", "name");
+  if (!user || user.isDeleted) return res.status(404).json({ success: false, message: "Account not found." });
+
+  // Google accounts have no password the person knows; typing DELETE is the confirmation.
+  if (!user.isGoogleUser && !(await user.matchPassword(password))) {
+    return res.status(401).json({ success: false, message: "Your password is incorrect." });
+  }
+
+  const role = effectiveRole(user);
+  if (role === "superadmin") {
+    const superRole = await Role.findOne({ name: "superadmin" });
+    const others = await User.countDocuments({ _id: { $ne: user._id }, role: superRole?._id, isActive: { $ne: false }, isDeleted: { $ne: true } });
+    if (others < 1) {
+      return res.status(409).json({ success: false, message: "You are the only StayHaven Admin. Make someone else a superadmin before deleting your account." });
+    }
+  }
+
+  // An owner's hotels would be left with no one in charge.
+  const ownedCompanies = await Company.find({ owner: user._id }).select("_id").lean();
+  const liveHotels = await Hotel.countDocuments({
+    deletedAt: null,
+    $or: [{ owner: user._id }, { company: { $in: ownedCompanies.map((c) => c._id) } }],
+  });
+  if (liveHotels > 0) {
+    return res.status(409).json({
+      success: false,
+      message: `You own ${liveHotels} hotel${liveHotels === 1 ? "" : "s"} on StayHaven. Contact StayHaven support to close or transfer ${liveHotels === 1 ? "it" : "them"} before deleting your account.`,
+    });
+  }
+
+  const before = { _id: user._id, email: user.email, fullname: user.fullname, role, isActive: user.isActive, isDeleted: user.isDeleted };
+  user.isDeleted = true;
+  user.deletedAt = new Date();
+  user.deletedBy = user._id;
+  user.isActive = false;
+  user.passwordChangedAt = new Date();
+  user.refreshToken = null;
+  await user.save();
+  await logAudit(user._id, "delete_own_account", "user", user._id, before, { ...before, isActive: false, isDeleted: true }, req);
+
+  res.cookie("refreshToken", "", { ...authCookieBase(), expires: new Date(0) });
+  return res.status(200).json({ success: true, message: "Your account has been deleted." });
+});

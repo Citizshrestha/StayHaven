@@ -44,6 +44,7 @@ const RequestsView = lazy(() => import("../features/guest/dashboard/pages/Reques
 const ChatView = lazy(() => import("../features/guest/dashboard/pages/ChatView"));
 const SettingsView = lazy(() => import("../features/guest/dashboard/pages/SettingsView"));
 import NotFound from "../shared/pages/NotFound";
+import AccountUnavailable from "../shared/pages/AccountUnavailable";
 import MaintenanceGate from "../shared/components/MaintenanceGate";
 
 // ============================================
@@ -249,6 +250,7 @@ const App = () => {
 
                       {/* Auth - Staff */}
                       <Route path="/staff/login" element={<StaffLogin />} />
+                      <Route path="/account-unavailable" element={<AccountUnavailable />} />
                       <Route path="/staff/forgot-password" element={<StaffForgotPassword />} />
                       <Route path="/staff/reset-password/:token" element={<StaffResetPassword />} />
 

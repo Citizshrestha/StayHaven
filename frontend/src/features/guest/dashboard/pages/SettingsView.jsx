@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../../../../core/hooks/useTheme';
 import { cn } from '../../../../core/utils/cn';
+import DeleteAccountSection from '../../../../shared/components/DeleteAccountSection';
 import {
   updateUserProfile, uploadProfilePicture, removeProfilePicture, changePassword,
   getEmailPreferences, setEmailPreferences,
@@ -38,6 +39,7 @@ const SECTIONS = [
   { id: 'password', label: 'Password', icon: Lock },
   { id: 'appearance', label: 'Appearance', icon: Moon },
   { id: 'emails', label: 'Emails', icon: Mail },
+  { id: 'account', label: 'Delete account', icon: Trash2 },
 ];
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -712,6 +714,9 @@ const SettingsView = () => {
             <PasswordCard isGoogleUser={Boolean(profile?.isGoogleUser)} />
             <AppearanceCard />
             <EmailsCard />
+            <div id="account" className={SECTION_SCROLL}>
+              <DeleteAccountSection scope="guest" isGoogleUser={Boolean(profile?.isGoogleUser)} />
+            </div>
           </div>
         </div>
       )}
