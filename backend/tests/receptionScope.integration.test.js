@@ -67,6 +67,16 @@ test('reception endpoints are scoped to the caller\'s hotels and enforce booking
     }
     const text = (r) => JSON.stringify(r.payload);
 
+    // A new Hotel Owner whose company has no hotel yet gets a tagged reply
+    // (dashboard shows a welcome screen), while staff keep the old message.
+    const emptyCompany = new mongoose.Types.ObjectId();
+    const newOwner = await call(reception.getReservations, staff('owner', emptyCompany, []));
+    assert.equal(newOwner.status, 403);
+    assert.equal(newOwner.payload.code, 'NO_HOTELS_YET');
+    const unassigned = await call(reception.getReservations, staff('receptionist', fx.company, []));
+    assert.equal(unassigned.status, 403);
+    assert.equal(unassigned.payload.code, 'NO_PROPERTIES');
+
     // Lists only contain the scoped hotel.
     const list = await call(reception.getReservations, recep1, { query: { limit: '100' } });
     assert.equal(list.status, 200);

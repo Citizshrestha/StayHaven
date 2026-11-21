@@ -54,6 +54,7 @@ export const enforcePropertyScope = () => {
       console.warn(`[PropertyScope] User ${user._id} (${userRole}) has no assigned properties`);
       return res.status(403).json({
         success: false,
+        code: "NO_PROPERTIES",
         message: "No properties assigned to your account. Contact management.",
       });
     }
