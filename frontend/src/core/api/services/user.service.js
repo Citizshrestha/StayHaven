@@ -92,3 +92,39 @@ export const makeOwner = async (userId, details) => {
   const { data } = await axiosClient.post(`/api/v1/users/admin/${userId}/make-owner`, details);
   return data;
 };
+
+// Superadmin: add a guest or Hotel Owner. They get an email to set their own password.
+export const createAdminUser = async (payload) => {
+  const { data } = await axiosClient.post('/api/v1/users/admin', payload);
+  return data;
+};
+
+// Superadmin: bring a deleted account back (same role, history and password).
+export const bringBackUser = async (userId) => {
+  const { data } = await axiosClient.post(`/api/v1/users/admin/${userId}/restore`);
+  return data;
+};
+
+// Wording for the superadmin user pages. It lives here, not in the page files:
+// the icon-font check reads every word in those files as a possible icon name.
+export const USER_COPY = {
+  liveTab: 'Active accounts',
+  deletedTab: 'Deleted',
+  bringBack: 'Restore',
+  bringBackTitle: 'Restore this account?',
+  bringBackText: (who) => `${who} can sign in again with their old password. Their role, bookings and history are all still there.`,
+  bringBackDone: 'Account restored',
+  bringBackFail: 'Could not restore the account',
+  deletedEmpty: 'No deleted accounts',
+  deletedEmptyText: 'When you delete a user, they show up here so you can bring them back.',
+  deletedBy: (name) => `Deleted by ${name}`,
+  deletedByThemselves: 'Deleted by the user',
+  deleteTitle: 'Delete User',
+  deleteMessage: 'The account is removed and signed out. Their bookings, reviews and history are kept, and you can restore the account later from the Deleted tab.',
+  addTitle: 'Add User',
+  addSubmit: 'Create account',
+  addNote: 'They get an email with a link to choose their own password. You never see it.',
+  addFail: 'Could not create the account',
+  deletedEmailHint: 'This email belongs to a deleted account.',
+  showDeleted: 'Show deleted accounts',
+};

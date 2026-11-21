@@ -879,3 +879,18 @@
 @media (max-width: 480px) { .uam-owner-row { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 .dark .uam-owner-box, .sa-layout.dark .uam-owner-box { background: rgba(20, 184, 166, 0.08); border-color: #0f766e; }
 .dark .uam-owner-text, .sa-layout.dark .uam-owner-text { color: #94a3b8; }
+
+/* Small text-style button (e.g. "Show deleted accounts" under an email error) */
+.uam-link-btn {
+  align-self: flex-start;
+  margin-top: 0.4rem;
+  padding: 0;
+  background: none;
+  border: none;
+  color: #00897B;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.uam-link-btn:focus-visible { outline: 2px solid #00BFA6; outline-offset: 2px; }
