@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
 import styles from './ErrorBoundary.module.css';
+import { isStaleBuildError, reloadForNewBuild } from '../../core/utils/staleBuild';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -22,6 +23,10 @@ class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
+    // A page file from an older deploy: reload once for the new build rather
+    // than showing the error screen.
+    if (isStaleBuildError(error) && reloadForNewBuild()) return;
+
     // Log error to error reporting service (Sentry)
     console.error('ErrorBoundary caught an error:', error, errorInfo);
 

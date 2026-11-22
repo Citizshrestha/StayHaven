@@ -21,6 +21,7 @@ import { protect } from '../middleware/authMiddleware.js';
 import {
   authLimiter,
   passwordResetLimiter,
+  passwordResetVerifyLimiter,
   otpLimiter,
   signupLimiter,
   accountCheckLimiter,
@@ -49,8 +50,8 @@ router.post("/sendSignupOtp", otpLimiter, sendSignupOtp);
 router.post("/verifySignupOtp", signupLimiter, verifySignupOtp);
 
 // Public password reset routes (no auth required)
-router.post('/verifyResetPasswordOtp', passwordResetLimiter, verifyResetPasswordOtp);
-router.post('/resetPassword', passwordResetLimiter, resetPassword);
+router.post('/verifyResetPasswordOtp', passwordResetVerifyLimiter, verifyResetPasswordOtp);
+router.post('/resetPassword', passwordResetVerifyLimiter, resetPassword);
 
 // Protected routes
 router.get('/me', protect, getCurrentUser);
