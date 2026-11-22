@@ -603,21 +603,26 @@ export const updateHotelStatus = asyncHandler(async (req, res) => {
   // password hash and token hashes, and the hotel is returned in the response.
   const hotel = await Hotel.findById(req.params.id).populate('owner', 'fullname email contact');
 
-  if (!hotel) {
+  // A deleted hotel is gone from every list; approving it would only bring it back by accident.
+  if (!hotel || hotel.deletedAt) {
     return res.status(404).json({
       success: false,
       message: "Hotel not found",
     });
   }
 
-  const before = { status: hotel.status, statusReason: hotel.statusReason };
+  const before = { status: hotel.status, statusReason: hotel.statusReason, isActive: hotel.isActive };
+  const statusChanged = before.status !== status;
   hotel.status = status;
   hotel.statusReason = status === 'rejected' ? cleanReason || undefined : undefined;
   if (status === 'approved' && before.status !== 'approved') hotel.approvedAt = new Date();
+  // Guests only see hotels that are approved AND active. Approving a hotel that was switched off
+  // (it showed as approved but never appeared in search) turns it back on.
+  if (status === 'approved') hotel.isActive = true;
   hotel.statusChangedAt = new Date();
   await hotel.save();
   await logAudit(req.user?._id, status === 'approved' ? 'approve_hotel' : 'reject_hotel', 'hotel', hotel._id,
-    before, { status: hotel.status, statusReason: hotel.statusReason }, req);
+    before, { status: hotel.status, statusReason: hotel.statusReason, isActive: hotel.isActive }, req);
 
   // Send email notification to hotel owner (every interpolated value is escaped)
   try {
@@ -628,7 +633,8 @@ export const updateHotelStatus = asyncHandler(async (req, res) => {
     const city = escapeHtml(hotel.location?.city || 'N/A');
     const country = escapeHtml(hotel.location?.country || 'N/A');
 
-    if (ownerEmail) {
+    // Re-approving a hotel that was only switched off must not send the owner a second "approved" email.
+    if (ownerEmail && statusChanged) {
       const statusText = status === 'approved' ? 'Approved' : 'Rejected';
       const subject = `StayHaven - Your Hotel "${hotel.name}" Has Been ${statusText}`;
 

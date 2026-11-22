@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Menu, X, Heart, ShoppingCart, Building2, Search } from 'lucide-react';
-import axiosClient, { isAccountBlocked } from "../../core/api/client";
+import axiosClient from "../../core/api/client";
 import { getWishlist, getCart } from "../../core/api/services/user.service";
 import { Button } from "../ui/button";
 import NoBookingsModal from "../components/NoBookingsModal";
@@ -9,9 +9,22 @@ import './Navbar.css';
 
 import { normalizeRole } from '../../core/utils/roles';
 import { staffHomeRoute } from '../../core/routes/staffRoleRoutes';
+import { useStaffAuth } from '../../core/context/StaffAuthContext';
 const Navbar = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [user, setUser] = useState(null);
+  const [guestUser, setUser] = useState(null);
+  // Staff sign in on the staff login and keep their session in this tab. Without this the
+  // public pages showed "Sign in" to a signed-in hotel admin, which looked like a logout.
+  const { staffUser, logout: staffLogout } = useStaffAuth();
+  const staffAccount = staffUser ? {
+    id: staffUser._id || staffUser.id,
+    username: staffUser.username,
+    fullname: staffUser.fullname,
+    profilePicture: staffUser.profilePicture,
+    role: staffUser.role,
+    isStaff: true,
+  } : null;
+  const user = guestUser || staffAccount;
   // Show the person's name; the username is only a fallback.
   const displayName = (user?.fullname || user?.username || 'Guest').trim() || 'Guest';
   const firstName = displayName.split(/\s+/)[0];
@@ -171,6 +184,11 @@ const Navbar = () => {
   }, []);
 
   const handleLogout = async () => {
+    if (user?.isStaff) {
+      await staffLogout();
+      navigate('/staff/login', { replace: true });
+      return;
+    }
     try {
       await axiosClient.post("/api/v1/auth/logout");
       localStorage.clear();
@@ -201,16 +219,6 @@ const Navbar = () => {
     try {
       // Get user role from state or localStorage
       const userRole = normalizeRole(user?.role || localStorage.getItem("userRole")) || 'guest';
-
-      // Confirm the account still exists before leaving the site. A deleted or
-      // suspended account gets the reason from the server and client.js opens
-      // the notice page; without this, staff roles landed on the staff login.
-      try {
-        await axiosClient.get('/api/v1/auth/me');
-      } catch (error) {
-        if (isAccountBlocked(error)) return;
-        // Any other failure (offline, expired sign-in) keeps the old behaviour.
-      }
 
       // Route based on user role
       if (userRole === 'superadmin') {
@@ -243,7 +251,6 @@ const Navbar = () => {
         navigate('/guest-dashboard');
       }
     } catch (error) {
-      if (isAccountBlocked(error)) return; // client.js is already showing the notice
       console.error('Error navigating to dashboard:', error);
       // Default fallback to guest dashboard
       navigate('/guest-dashboard');
@@ -318,6 +325,7 @@ const Navbar = () => {
 
             {user ? (
               <>
+                {!user.isStaff && (<>
                 <button
                   onClick={() => navigate('/saved-hotels')}
                   className="relative transition-colors duration-300 hover:text-red-500 text-gray-700"
@@ -341,6 +349,7 @@ const Navbar = () => {
                     </span>
                   )}
                 </button>
+                </>)}
                 <div className="relative" ref={dropdownRef}>
                   <button
                     onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}
@@ -558,6 +567,7 @@ const Navbar = () => {
                       </div>
                     </div>
 
+                    {!user.isStaff && (
                     <div className="flex bg-white border border-gray-100 shadow-sm rounded-xl p-1">
                        <button
                          onClick={() => {
@@ -581,6 +591,7 @@ const Navbar = () => {
                           <span className="text-[11px] font-bold tracking-wide">Cart</span>
                        </button>
                     </div>
+                    )}
 
                     <Button
                       onClick={() => {

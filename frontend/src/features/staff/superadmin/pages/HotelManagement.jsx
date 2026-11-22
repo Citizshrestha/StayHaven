@@ -6,6 +6,7 @@ import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
 import {
   approveAdminHotel,
+  HOTEL_COPY,
   createAdminHotel,
   deleteHotel,
   getAdminHotelById,
@@ -66,6 +67,7 @@ const statusStyles = {
   pending: { bg: '#FEF9C3', color: '#CA8A04', border: '#FDE68A' },
   approved: { bg: '#DCFCE7', color: '#16A34A', border: '#BBF7D0' },
   active: { bg: '#CCFBF1', color: '#00BFA6', border: '#99F6E4' },
+  hidden: { bg: '#FFEDD5', color: '#C2410C', border: '#FED7AA' },
   suspended: { bg: '#FEE2E2', color: '#DC2626', border: '#FECACA' },
   rejected: { bg: '#F3F4F6', color: '#6B7280', border: '#E5E7EB' },
 };
@@ -85,6 +87,8 @@ const getInitials = (value) => {
 
 const getDisplayStatus = (hotel) => {
   if (hotel?.status === 'approved' && hotel?.isActive) return 'active';
+  // Approved but switched off: guests can't find it, so don't call it plain "approved".
+  if (hotel?.status === 'approved') return 'hidden';
   return hotel?.status || 'pending';
 };
 
@@ -259,6 +263,17 @@ const HotelManagement = () => {
     }
   };
 
+  // Approving an already-approved hotel that is switched off turns it back on.
+  const handleShowToGuests = async (hotel) => {
+    try {
+      await approveAdminHotel(hotel._id);
+      toast.success(HOTEL_COPY.shownAgain(hotel.name));
+      await invalidateHotels();
+    } catch (error) {
+      toast.error(error?.message || HOTEL_COPY.showFailed);
+    }
+  };
+
   const handleApproveClick = (event, hotel) => {
     const button = event.currentTarget;
     const rect = button.getBoundingClientRect();
@@ -416,6 +431,7 @@ const HotelManagement = () => {
             onEdit={(hotel) => openModal('edit', hotel)}
             onDelete={openDeleteModal}
             onApprove={handleApprove}
+            onShowToGuests={handleShowToGuests}
             onReject={(hotel) => openModal('reject', hotel)}
             approveTarget={approveTarget}
             setApproveTarget={setApproveTarget}
@@ -546,6 +562,11 @@ const HotelManagement = () => {
                                 </button>
                               </>
                             )}
+                            {hotel.status === 'approved' && !hotel.isActive && (
+                              <button className="hm-action-btn hm-approve" onClick={() => handleShowToGuests(hotel)} title={HOTEL_COPY.showToGuests} aria-label={`${HOTEL_COPY.showToGuests}: ${hotel.name}`}>
+                                <span className="material-symbols-outlined">visibility</span>
+                              </button>
+                            )}
                             <button className="hm-action-btn hm-view" onClick={() => openModal('view', hotel)} title="View">
                               <span className="material-symbols-outlined">visibility</span>
                             </button>
@@ -653,7 +674,7 @@ const HotelThumb = ({ hotel }) => (
   </div>
 );
 
-const HotelCardsGrid = ({ hotels, loading, onView, onEdit, onDelete, onApprove, onReject, approveTarget, setApproveTarget, onApproveClick, popoverPosition }) => {
+const HotelCardsGrid = ({ hotels, loading, onView, onEdit, onDelete, onApprove, onShowToGuests, onReject, approveTarget, setApproveTarget, onApproveClick, popoverPosition }) => {
   if (loading) {
     return (
       <div className="hm-cards-grid">
@@ -781,6 +802,12 @@ const HotelCardsGrid = ({ hotels, loading, onView, onEdit, onDelete, onApprove, 
                       Reject
                     </button>
                   </div>
+                )}
+                {hotel.status === 'approved' && !hotel.isActive && (
+                  <button className="hm-card-btn hm-approve-btn" onClick={() => onShowToGuests(hotel)} title={HOTEL_COPY.hiddenHint}>
+                    <span className="material-symbols-outlined">visibility</span>
+                    {HOTEL_COPY.showToGuests}
+                  </button>
                 )}
                 <div className="hm-card-main-actions">
                   <button className="hm-card-btn hm-view-details-btn" onClick={() => onView(hotel)}>
