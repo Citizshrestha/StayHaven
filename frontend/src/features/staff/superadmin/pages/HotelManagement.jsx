@@ -4,7 +4,9 @@ import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
+import { useConfirm } from '../../../../core/hooks/useConfirm';
 import {
+  setHotelVisibility,
   approveAdminHotel,
   HOTEL_COPY,
   createAdminHotel,
@@ -150,6 +152,7 @@ const CountUpValue = ({ value }) => {
 };
 
 const HotelManagement = () => {
+  const [confirm, confirmDialog] = useConfirm();
   const [searchParams] = useSearchParams();
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
   const [debouncedSearch, setDebouncedSearch] = useState(() => (searchParams.get('search') || '').trim());
@@ -263,14 +266,24 @@ const HotelManagement = () => {
     }
   };
 
-  // Approving an already-approved hotel that is switched off turns it back on.
-  const handleShowToGuests = async (hotel) => {
+  // Approved hotels can be hidden from guests and shown again. Hiding asks first; showing doesn't.
+  const handleToggleVisibility = async (hotel) => {
+    const showing = !hotel.isActive;
+    if (!showing) {
+      const ok = await confirm({
+        title: HOTEL_COPY.hideTitle(hotel.name),
+        message: HOTEL_COPY.hideText,
+        confirmText: HOTEL_COPY.hideConfirm,
+        variant: 'danger',
+      });
+      if (!ok) return;
+    }
     try {
-      await approveAdminHotel(hotel._id);
-      toast.success(HOTEL_COPY.shownAgain(hotel.name));
+      await setHotelVisibility(hotel._id, showing);
+      toast.success(showing ? HOTEL_COPY.shownAgain(hotel.name) : HOTEL_COPY.hiddenNow(hotel.name));
       await invalidateHotels();
     } catch (error) {
-      toast.error(error?.message || HOTEL_COPY.showFailed);
+      toast.error(error?.message || (showing ? HOTEL_COPY.showFailed : HOTEL_COPY.hideFailed));
     }
   };
 
@@ -431,7 +444,7 @@ const HotelManagement = () => {
             onEdit={(hotel) => openModal('edit', hotel)}
             onDelete={openDeleteModal}
             onApprove={handleApprove}
-            onShowToGuests={handleShowToGuests}
+            onToggleVisibility={handleToggleVisibility}
             onReject={(hotel) => openModal('reject', hotel)}
             approveTarget={approveTarget}
             setApproveTarget={setApproveTarget}
@@ -562,9 +575,14 @@ const HotelManagement = () => {
                                 </button>
                               </>
                             )}
-                            {hotel.status === 'approved' && !hotel.isActive && (
-                              <button className="hm-action-btn hm-approve" onClick={() => handleShowToGuests(hotel)} title={HOTEL_COPY.showToGuests} aria-label={`${HOTEL_COPY.showToGuests}: ${hotel.name}`}>
-                                <span className="material-symbols-outlined">visibility</span>
+                            {hotel.status === 'approved' && (
+                              <button
+                                className={`hm-action-btn ${hotel.isActive ? 'hm-reject' : 'hm-approve'}`}
+                                onClick={() => handleToggleVisibility(hotel)}
+                                title={hotel.isActive ? HOTEL_COPY.hideToGuests : HOTEL_COPY.showToGuests}
+                                aria-label={`${hotel.isActive ? HOTEL_COPY.hideToGuests : HOTEL_COPY.showToGuests}: ${hotel.name}`}
+                              >
+                                <span className="material-symbols-outlined">{hotel.isActive ? 'public_off' : 'public'}</span>
                               </button>
                             )}
                             <button className="hm-action-btn hm-view" onClick={() => openModal('view', hotel)} title="View">
@@ -651,6 +669,8 @@ const HotelManagement = () => {
         onEdit={(hotel) => openModal('edit', hotel)}
       />
 
+      {confirmDialog}
+
       <DeleteConfirmModal
         isOpen={showDeleteModal}
         onClose={() => {
@@ -674,7 +694,7 @@ const HotelThumb = ({ hotel }) => (
   </div>
 );
 
-const HotelCardsGrid = ({ hotels, loading, onView, onEdit, onDelete, onApprove, onShowToGuests, onReject, approveTarget, setApproveTarget, onApproveClick, popoverPosition }) => {
+const HotelCardsGrid = ({ hotels, loading, onView, onEdit, onDelete, onApprove, onToggleVisibility, onReject, approveTarget, setApproveTarget, onApproveClick, popoverPosition }) => {
   if (loading) {
     return (
       <div className="hm-cards-grid">
@@ -803,10 +823,14 @@ const HotelCardsGrid = ({ hotels, loading, onView, onEdit, onDelete, onApprove, 
                     </button>
                   </div>
                 )}
-                {hotel.status === 'approved' && !hotel.isActive && (
-                  <button className="hm-card-btn hm-approve-btn" onClick={() => onShowToGuests(hotel)} title={HOTEL_COPY.hiddenHint}>
-                    <span className="material-symbols-outlined">visibility</span>
-                    {HOTEL_COPY.showToGuests}
+                {hotel.status === 'approved' && (
+                  <button
+                    className={`hm-card-btn ${hotel.isActive ? 'hm-reject-btn' : 'hm-approve-btn'}`}
+                    onClick={() => onToggleVisibility(hotel)}
+                    title={hotel.isActive ? undefined : HOTEL_COPY.hiddenHint}
+                  >
+                    <span className="material-symbols-outlined">{hotel.isActive ? 'public_off' : 'public'}</span>
+                    {hotel.isActive ? HOTEL_COPY.hideToGuests : HOTEL_COPY.showToGuests}
                   </button>
                 )}
                 <div className="hm-card-main-actions">
