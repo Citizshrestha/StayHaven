@@ -1,0 +1,60 @@
+/* Hotel admin → Hotel Listing. Builds on PaymentSettings.css (ps-*). */
+.hl-page { padding-bottom: 8px; }
+.hl-form { display: flex; flex-direction: column; gap: 16px; }
+.hl-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+
+.hl-status { flex-wrap: wrap; }
+.hl-status > span { flex: 1 1 260px; }
+.hl-status__link {
+  display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: inherit;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+
+.hl-grid { display: grid; gap: 14px; }
+.hl-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.hl-stars { display: flex; gap: 2px; }
+.hl-star {
+  width: 36px; height: 36px; border: 0; border-radius: var(--ha-radius-sm); background: none; cursor: pointer;
+  font-size: 24px; line-height: 1; color: var(--ha-border-strong);
+}
+.hl-star--on { color: var(--ha-accent-amber, #f59e0b); }
+.hl-star:hover { background: var(--ha-surface-sunken); }
+.hl-star:focus-visible { outline: none; box-shadow: var(--ha-focus-ring); }
+
+.hl-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.hl-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 14px;
+  border-radius: var(--ha-radius-pill); border: 1px solid var(--ha-border); background: var(--ha-surface);
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ha-text-muted); cursor: pointer;
+}
+.hl-chip:hover { border-color: var(--ha-primary); }
+.hl-chip--on { background: var(--ha-primary-soft); border-color: var(--ha-primary); color: var(--ha-primary-strong); }
+.hl-chip:focus-visible, .hl-chip--custom button:focus-visible { outline: none; box-shadow: var(--ha-focus-ring); }
+.hl-chip--custom { cursor: default; padding-right: 6px; }
+.hl-chip--custom button {
+  width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: transparent; color: inherit; cursor: pointer;
+}
+.hl-chip--custom button:hover { background: var(--ha-surface); }
+
+.hl-add-amenity { display: flex; gap: 8px; align-items: flex-end; max-width: 520px; }
+.hl-add-amenity .ha-field { flex: 1; }
+
+.hl-savebar {
+  position: sticky; bottom: 12px; z-index: var(--ha-z-sticky, 20);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 16px; border-radius: var(--ha-radius-lg); border: 1px solid var(--ha-border);
+  background: var(--ha-surface); box-shadow: var(--ha-shadow-sm);
+}
+.hl-savebar--dirty { border-color: var(--ha-primary); box-shadow: var(--ha-shadow-lg); }
+.hl-savebar__text { font-size: 14px; font-weight: 600; color: var(--ha-text-subtle); }
+.hl-savebar--dirty .hl-savebar__text { color: var(--ha-text); }
+.hl-savebar__actions { display: flex; gap: 8px; }
+
+@media (max-width: 640px) {
+  .hl-grid--2 { grid-template-columns: minmax(0, 1fr); }
+  .hl-savebar { bottom: 8px; }
+  .hl-savebar__actions { width: 100%; }
+  .hl-savebar__actions .ha-btn { flex: 1; }
+}

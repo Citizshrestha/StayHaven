@@ -19,6 +19,7 @@ import {
   Settings,
   Wrench,
   X,
+  Images,
 } from 'lucide-react';
 import ThemeToggle from '../../../../shared/ui/ThemeToggle';
 import styles from './Sidebar.module.css';
@@ -139,6 +140,7 @@ const Sidebar = ({
         <span className={`${styles.sectionLabel} ${styles.sectionLabelFirst}`}>Main</span>
         <NavItem {...nav} id="dashboard" label="Dashboard" Icon={LayoutGrid} iconClass="iconDashboard" />
         <NavItem {...nav} id="rooms" label="Rooms" Icon={BedDouble} iconClass="iconRooms" badge={roomCount} badgeClass="badgeGreen" />
+        <NavItem {...nav} id="listing" label="Hotel Listing" Icon={Images} iconClass="iconRooms" />
 
         <span className={styles.sectionLabel}>Operations</span>
         <NavItem {...nav} id="restaurant" label="Restaurant" Icon={UtensilsCrossed} iconClass="iconRestaurant" />

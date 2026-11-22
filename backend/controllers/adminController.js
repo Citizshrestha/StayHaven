@@ -12,6 +12,7 @@ import { normalizeRole, effectiveRole } from "../utils/roles.js";
 import { randomBytes } from "crypto";
 import { sendEmail, emailConfigured } from "../config/nodemailer.js";
 
+import { isStorablePhotoUrl, STOCK_HOTEL_PHOTO } from "../utils/hotelPhotos.js";
 // These handlers manage EVERY tenant's users and hotels. The routers mount
 // them behind authorize("admin"), but "admin" is a company-level role, so the
 // platform-wide check lives here: only a superadmin may proceed.
@@ -661,7 +662,9 @@ export const createAdminHotel = asyncHandler(async (req, res) => {
     });
   }
 
-  const fallbackImage = "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80";
+  // Photos are uploaded after the hotel exists (POST /hotels/:id/photos); until
+  // then it shows a placeholder, which the first upload replaces.
+  const photos = Array.isArray(images) ? images.filter(isStorablePhotoUrl) : [];
   const hotel = await Hotel.create({
     name,
     description,
@@ -672,7 +675,7 @@ export const createAdminHotel = asyncHandler(async (req, res) => {
     category,
     starRating,
     priceRange,
-    images: images?.length ? images : [fallbackImage],
+    images: photos.length ? photos : [STOCK_HOTEL_PHOTO],
     amenities,
     contact,
     status: "pending",
