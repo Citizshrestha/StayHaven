@@ -9,6 +9,7 @@ import {
   getHotelStatistics,
   updateHotelStatus,
   toggleFeatured,
+  setHotelVisibility,
   getHotelAvailability,
   getHotelReviews,
   getBankTransferDetails,
@@ -107,6 +108,7 @@ router.patch('/:id/reject', protect, authorize('superadmin'), writeOperationLimi
   req.body.status = 'rejected';
   return updateHotelStatus(req, res, next);
 });
+router.patch('/:id/visibility', protect, authorize('superadmin'), writeOperationLimiter, setHotelVisibility);
 router.patch('/:id/featured', protect, authorize('superadmin'), writeOperationLimiter, toggleFeatured);
 
 export default router;

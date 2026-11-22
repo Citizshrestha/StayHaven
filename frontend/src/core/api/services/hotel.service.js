@@ -198,6 +198,19 @@ export const approveAdminHotel = async (hotelId) => {
   }
 };
 
+// Hide an approved hotel from guests (isActive false) or show it again (true).
+export const setHotelVisibility = async (hotelId, isActive) => {
+  try {
+    const response = await axiosClient.patch(`${BASE}/${hotelId}/visibility`, { isActive }, {
+      headers: getAuthHeaders()
+    });
+    return response.data;
+  } catch (error) {
+    console.error('Error changing hotel visibility:', error);
+    throw error.response?.data || error;
+  }
+};
+
 export const rejectAdminHotel = async (hotelId, reason) => {
   try {
     const response = await axiosClient.patch(`${BASE}/${hotelId}/reject`, { reason }, {
@@ -229,4 +242,10 @@ export const HOTEL_COPY = {
   showToGuests: 'Show to guests',
   shownAgain: (name) => `${name} is visible to guests again`,
   showFailed: 'Could not show the hotel to guests',
+  hideToGuests: 'Hide from guests',
+  hideTitle: (name) => `Hide ${name} from guests?`,
+  hideText: 'Guests will no longer find it in search or be able to book it. Existing bookings and the hotel dashboard are not affected. You can show it again at any time.',
+  hideConfirm: 'Hide hotel',
+  hiddenNow: (name) => `${name} is hidden from guests`,
+  hideFailed: 'Could not hide the hotel',
 };
