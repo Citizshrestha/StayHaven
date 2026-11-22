@@ -221,3 +221,12 @@ export const updateHotelStatus = async (hotelId, status, reason) => {
     throw error.response?.data || error;
   }
 };
+
+// Wording for hotels that are approved but switched off, so guests can't find them.
+export const HOTEL_COPY = {
+  hiddenStatus: 'Hidden',
+  hiddenHint: 'Approved but switched off, so guests cannot find it',
+  showToGuests: 'Show to guests',
+  shownAgain: (name) => `${name} is visible to guests again`,
+  showFailed: 'Could not show the hotel to guests',
+};
