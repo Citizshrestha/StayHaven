@@ -26,11 +26,13 @@ import PaymentSettings from './PaymentSettings';
 import StayHavenBills from './StayHavenBills';
 import MaintenanceManagement from './MaintenanceManagement';
 import HotelSettings from './HotelSettings';
+import HotelListing from './HotelListing';
 import { getManagedHotels } from '../../../../core/api/services/hotelBranding.service';
 
 const SECTION_TITLES = {
   dashboard: 'Dashboard',
   rooms: 'Rooms',
+  listing: 'Hotel Listing',
   restaurant: 'Restaurant',
   tables: 'Table QR Codes',
   roomqr: 'Room QR Codes',
@@ -228,6 +230,8 @@ const HoteladminDashboard = () => {
         return <ReportsAnalytics embedded />;
       case 'notifications':
         return <NotificationsManagement embedded />;
+      case 'listing':
+        return <div className="ha-page"><HotelListing key={activeHotel?._id || 'none'} hotel={activeHotel} loaded={workspace.loaded} /></div>;
       case 'settings':
         return <div className="ha-page"><HotelSettings hotel={activeHotel} loaded={workspace.loaded} onChanged={onHotelChanged} /></div>;
       default:

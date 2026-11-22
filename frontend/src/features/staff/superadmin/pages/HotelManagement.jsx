@@ -19,6 +19,8 @@ import {
 } from '../../../../core/api/services/hotel.service';
 import { getAdminUsers } from '../../../../core/api/services/user.service';
 import { uploadHotelLogo, removeHotelLogo, checkLogoFile, errorText, BRANDING_COPY } from '../../../../core/api/services/hotelBranding.service';
+import { getHotelListing, uploadHotelPhotos, checkPhotoFiles, LISTING_COPY, PHOTOS_MAX, PHOTOS_PER_UPLOAD } from '../../../../core/api/services/hotelListing.service';
+import HotelPhotoManager from '../../../../shared/components/hotel-photos/HotelPhotoManager';
 import './HotelManagement.css';
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -105,7 +107,6 @@ const buildHotelPayload = (formData, includeOwner = true) => {
       city: formData.location.city.trim(),
       country: formData.location.country.trim(),
     },
-    images: formData.images,
     amenities: formData.amenities,
     priceRange: {
       min: Number(formData.priceRange.min),
@@ -862,6 +863,10 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
   const [logoFile, setLogoFile] = useState(null);
   const [logoPreview, setLogoPreview] = useState('');
   const [logoRemoved, setLogoRemoved] = useState(false);
+  // Photos. Editing: the hotel's photos as the server has them (each change
+  // saves at once). Adding: files waiting to upload once the hotel exists.
+  const [photos, setPhotos] = useState({ images: [], usingStockPhoto: false });
+  const [photoQueue, setPhotoQueue] = useState([]); // [{ file, url }]
 
   useEffect(() => {
     if (!modalType) return;
@@ -869,7 +874,45 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
     setLogoFile(null);
     setLogoPreview('');
     setLogoRemoved(false);
+    setPhotos({ images: [], usingStockPhoto: false });
+    setPhotoQueue((queue) => { queue.forEach((p) => URL.revokeObjectURL(p.url)); return []; });
   }, [modalType, selectedHotel]);
+
+  const queuePhotos = (fileList) => {
+    const { files, note } = checkPhotoFiles(fileList, PHOTOS_MAX - photoQueue.length);
+    if (note) toast.warn(note);
+    if (files.length) setPhotoQueue((queue) => [...queue, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))]);
+  };
+  const unqueuePhoto = (index) => setPhotoQueue((queue) => {
+    URL.revokeObjectURL(queue[index]?.url);
+    return queue.filter((_, i) => i !== index);
+  });
+
+  // Runs after a new hotel is created. A failed upload does not undo the hotel.
+  const uploadQueuedPhotos = async (hotelId) => {
+    if (!hotelId || !photoQueue.length) return;
+    const files = photoQueue.map((p) => p.file);
+    let failed = 0;
+    for (let i = 0; i < files.length; i += PHOTOS_PER_UPLOAD) {
+      const batch = files.slice(i, i + PHOTOS_PER_UPLOAD);
+      try {
+        const res = await uploadHotelPhotos(hotelId, batch);
+        failed += res.failed || 0;
+      } catch {
+        failed += batch.length;
+      }
+    }
+    if (failed) toast.warn(LISTING_COPY.photosSavedLater(failed));
+  };
+
+  const loadPhotos = useCallback(async (hotelId) => {
+    try {
+      const listing = await getHotelListing(hotelId);
+      setPhotos({ images: listing.images, usingStockPhoto: listing.usingStockPhoto });
+    } catch (error) {
+      toast.error(errorText(error, 'Could not load the hotel photos'));
+    }
+  }, []);
 
   // Free the preview's object URL when it changes or the form closes.
   useEffect(() => () => { if (logoPreview) URL.revokeObjectURL(logoPreview); }, [logoPreview]);
@@ -963,7 +1006,10 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
     if ((modalType === 'view' || modalType === 'edit') && selectedHotel?._id) {
       fetchHotelDetails(selectedHotel._id);
     }
-  }, [modalType, selectedHotel, fetchHotelDetails]);
+    if (modalType === 'edit' && selectedHotel?._id) {
+      loadPhotos(selectedHotel._id);
+    }
+  }, [modalType, selectedHotel, fetchHotelDetails, loadPhotos]);
 
   const updateField = (path, value) => {
     setFormData((current) => {
@@ -978,16 +1024,6 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
     });
   };
 
-  const handleImageFiles = async (files) => {
-    const readers = Array.from(files).map((file) => new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.readAsDataURL(file);
-    }));
-    const images = await Promise.all(readers);
-    setFormData((current) => ({ ...current, images: [...current.images, ...images] }));
-  };
-
   const submitHotel = async (event) => {
     event.preventDefault();
     setLoading(true);
@@ -996,12 +1032,14 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
 
       if (modalType === 'add') {
         const created = await createAdminHotel(payload);
-        await saveLogoChange(created?.data?._id || created?.hotel?._id);
+        const newId = created?.data?._id || created?.hotel?._id;
+        await saveLogoChange(newId);
+        await uploadQueuedPhotos(newId);
         toast.success('Hotel created successfully');
       } else {
-        await updateHotel(selectedHotel._id, payload);
+        const res = await updateHotel(selectedHotel._id, payload);
         await saveLogoChange(selectedHotel._id);
-        toast.success('Hotel updated successfully');
+        toast.success(res?.message || 'Hotel updated successfully');
       }
       onClose();
       await onSuccess();
@@ -1274,16 +1312,39 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
               </div>
             </FormSection>
 
-            <FormSection title="Media">
-              <label className="hm-upload-zone">
-                <input type="file" multiple accept="image/*" onChange={(event) => handleImageFiles(event.target.files)} />
-                <span className="material-symbols-outlined">cloud_upload</span>
-                <strong>Drop images here or browse</strong>
-                <small>Supports multiple hotel images</small>
-              </label>
-              <div className="hm-preview-strip">
-                {formData.images.map((image, index) => <img src={image} alt={`Hotel preview ${index + 1}`} key={`${image}-${index}`} />)}
-              </div>
+            <FormSection title="Photos">
+              {modalType === 'edit' ? (
+                <>
+                  <p className="hm-photo-note">{LISTING_COPY.photosLive}</p>
+                  <HotelPhotoManager
+                    hotelId={selectedHotel?._id}
+                    images={photos.images}
+                    usingStockPhoto={photos.usingStockPhoto}
+                    onChange={(data) => { setPhotos({ images: data.images, usingStockPhoto: data.usingStockPhoto }); onSuccess(); }}
+                    onReload={() => loadPhotos(selectedHotel?._id)}
+                  />
+                </>
+              ) : (
+                <>
+                  <p className="hm-photo-note">{LISTING_COPY.photosLater}</p>
+                  <label className="hm-upload-zone">
+                    <input type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={(event) => { queuePhotos(event.target.files); event.target.value = ''; }} />
+                    <span className="material-symbols-outlined">cloud_upload</span>
+                    <strong>Drop images here or browse</strong>
+                    <small>JPEG, PNG or WEBP, up to 5 MB each</small>
+                  </label>
+                  {photoQueue.length > 0 && (
+                    <div className="hm-preview-strip">
+                      {photoQueue.map((p, index) => (
+                        <div className="hm-preview-item" key={p.url}>
+                          <img src={p.url} alt={`New hotel photo ${index + 1}`} />
+                          <button type="button" onClick={() => unqueuePhoto(index)} aria-label={`Remove photo ${index + 1}`}>×</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
             </FormSection>
 
             <FormSection title="Manager Assignment">
