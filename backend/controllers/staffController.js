@@ -191,15 +191,19 @@ export const staffLogin = asyncHandler(async (req, res) => {
       (role) => role.toLowerCase() === userRoleName.toLowerCase()
     );
 
-  if (!isAllowedRole) {
-    return res.status(403).json({
-      success: false,
-      message: "Access denied. Staff account required.",
-    });
-  }
-
+  // A deleted or suspended account hears that first, whatever its role.
   const block = accountBlock(user);
   if (block) return sendAccountBlock(res, block);
+
+  if (!isAllowedRole) {
+    // The password was right, so saying it's a guest account reveals nothing new.
+    return res.status(403).json({
+      success: false,
+      code: "GUEST_ACCOUNT",
+      message: "This is a guest account. Please sign in from the guest login page.",
+      email: user.email,
+    });
+  }
 
   // Superadmin is a platform-level role overseeing every company/hotel —
   // it's never scoped to one company or property, so the checks below
@@ -1296,7 +1300,9 @@ export async function sendStaffResetLink(user) {
   // Save hashed token and expiry to user document
   user.resetOtp = hashedToken;
   user.resetOtpExpireAt = resetExpires;
-  await user.save();
+  // Only the token fields changed; an older profile missing a newer required
+  // field must not stop the email.
+  await user.save({ validateModifiedOnly: true });
 
   // build reset link and send email
   const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
@@ -1416,8 +1422,9 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 
   const userRole = String(user?.role?.name || user?.companyRole || "").toLowerCase();
 
-  // Always return a generic 200 response to prevent staff email/role enumeration
-  if (!user || !userRole || !STAFF_ROLES.includes(userRole)) {
+  // Always return a generic 200 response to prevent staff email/role enumeration.
+  // Deleted, suspended or deactivated staff can't sign in, so no link is sent.
+  if (!user || !userRole || !STAFF_ROLES.includes(userRole) || accountBlock(user)) {
     return res.status(200).json({
       success: true,
       message: "If this email exists, a reset link has been sent",
@@ -1435,22 +1442,40 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 });
 
 // Reset Password - Complete the password reset with token
-export const resetPassword = asyncHandler(async (req, res) => {
-  //Extract token and newPassword from request body
-  const { token, newPassword } = req.body;
+// Finds the staff account a reset link belongs to (unexpired, not deleted).
+const findByResetToken = (token) => User.findOne({
+  resetOtp: hashToken(token),
+  resetOtpExpireAt: { $gt: new Date() },
+  isDeleted: { $ne: true },
+});
+const isTokenShape = (token) => typeof token === "string" && /^[a-f0-9]{64}$/i.test(token);
 
-  // Validate required fields
-  if (!token || !newPassword) {
+// @desc    Is this reset link still usable? Lets the page show "expired" before
+//          the person types a new password.
+// @route   POST /api/v1/staff/reset-password/check   body: { token }
+// @access  Public (the token is the proof)
+export const checkResetToken = asyncHandler(async (req, res) => {
+  const { token } = req.body || {};
+  const user = isTokenShape(token) ? await findByResetToken(token) : null;
+  if (!user) {
+    return res.status(200).json({ success: true, valid: false, message: "This reset link has expired or was already used." });
+  }
+  const block = accountBlock(user);
+  if (block) return res.status(200).json({ success: true, valid: false, code: block.code, message: block.message });
+  return res.status(200).json({ success: true, valid: true, email: user.email, expiresAt: user.resetOtpExpireAt });
+});
+
+export const resetPassword = asyncHandler(async (req, res) => {
+  const { token, newPassword } = req.body || {};
+
+  if (!isTokenShape(token) || typeof newPassword !== "string" || !newPassword) {
     return res.status(400).json({
       success: false,
-      message: "Token and new password are required",
+      message: "This reset link is not valid. Request a new link.",
     });
   }
 
-  // Validate password strength
   const passwordErrors = validatePasswordStrength(newPassword);
-
-  // Return all errors if password is weak
   if (passwordErrors.length > 0) {
     return res.status(400).json({
       success: false,
@@ -1459,45 +1484,42 @@ export const resetPassword = asyncHandler(async (req, res) => {
     });
   }
 
-  //  Hash the token to compare with database
-  const hashedToken = hashToken(token);
-
-  // Find user with matching token that hasn't expired
-  const user = await User.findOne({
-    resetOtp: hashedToken,
-    resetOtpExpireAt: { $gt: new Date() }, // Token must not be expired
-  });
-
-  // Check if user found (invalid or expired token)
+  const user = await findByResetToken(token);
   if (!user) {
     return res.status(400).json({
       success: false,
-      message:
-        "Invalid or expired reset token. Please request a new reset link.",
+      code: "RESET_LINK_EXPIRED",
+      message: "This reset link has expired or was already used. Request a new link.",
+    });
+  }
+
+  // A suspended or deactivated account could not sign in with the new password either.
+  const block = accountBlock(user);
+  if (block) return sendAccountBlock(res, block);
+
+  if (await user.matchPassword(newPassword)) {
+    return res.status(400).json({
+      success: false,
+      message: "Choose a password you have not used for this account before.",
     });
   }
 
   // Set new password - pre-save hook will hash it
   user.password = newPassword;
-
-  // Clear the reset token fields - single use only
+  // Single use: clear the link. Sign out every old session. Clear any lockout.
   user.resetOtp = null;
   user.resetOtpExpireAt = null;
-
-  // Invalidate all refresh tokens for security
   user.refreshToken = null;
+  user.loginAttempts = 0;
+  user.lockUntil = undefined;
+  await user.save({ validateModifiedOnly: true });
 
-  // Save changes to database
-  await user.save();
-
-  // Audit log password reset completion
   req.audit?.passwordResetCompleted(user._id);
 
-  // Return success response
   return res.status(200).json({
     success: true,
-    message:
-      "Password reset successfully. You can now login with your new password.",
+    email: user.email,
+    message: "Password reset successfully. You can now login with your new password.",
   });
 });
 

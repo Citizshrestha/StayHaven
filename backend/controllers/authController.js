@@ -35,6 +35,13 @@ const legalAcceptanceNow = async () => {
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 const validId = value => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
 const normalizeEmail = value => typeof value === 'string' ? value.toLowerCase().trim() : '';
+// The reset pages send the email (they never learn the account id, so the
+// first step can't reveal whether an account exists). Older clients send userId.
+const findResetUser = async (body) => {
+  const email = normalizeEmail(body?.email);
+  if (email) return User.findOne({ email });
+  return validId(body?.userId) ? User.findById(body.userId) : null;
+};
 const unavailable = user => !user || user.isActive === false || user.isDeleted || user.accountStatus === 'deactivated';
 
 // @route GET /api/auth/check
@@ -614,7 +621,9 @@ export const sendResetPasswordOtp = asyncHandler(async (req, res) => {
   };
 
   const user = await User.findOne({ email });
-  if (!user) {
+  // Deleted, suspended or deactivated accounts can't sign in, so a new password
+  // wouldn't help; they get the same answer as an unknown address.
+  if (!user || accountBlock(user)) {
     return res.status(200).json(genericResponse);
   }
 
@@ -670,7 +679,6 @@ The StayHaven Team 🚀
         emailDelivered: false,
         message:
           "Email delivery failed. Read your OTP from the backend server console (development only).",
-        userId: user._id,
       });
     }
 
@@ -681,26 +689,28 @@ The StayHaven Team 🚀
     });
   }
 
-  // userId is only revealed once we've confirmed the account exists and the
-  // OTP was sent — the frontend needs it for the next two steps.
-  return res.status(200).json({ ...genericResponse, userId: user._id });
+  // Same answer as for an unknown address: the next steps use the email, so
+  // the response never reveals whether an account exists.
+  return res.status(200).json(genericResponse);
 });
 
 // @route POST /api/auth/verifyResetPasswordOtp
 export const verifyResetPasswordOtp = asyncHandler(async (req, res) => {
-  const { userId, otp } = req.body;
-  if (!validId(userId) || typeof otp !== "string" || !/^\d{6}$/.test(otp)) {
+  const { otp } = req.body;
+  const hasWho = Boolean(normalizeEmail(req.body?.email)) || validId(req.body?.userId);
+  if (!hasWho || typeof otp !== "string" || !/^\d{6}$/.test(otp.trim())) {
     return res.status(400).json({
       success: false,
-      message: "UserId and OTP are required.",
+      message: "Enter the 6-digit code from the email.",
     });
   }
 
-  const user = await User.findById(userId);
+  const user = await findResetUser(req.body);
+  // An unknown address gets the same answer as an expired code.
   if (!user) {
-    return res.status(404).json({
+    return res.status(400).json({
       success: false,
-      message: "User not found.",
+      message: "This code has expired or was never sent. Request a new code.",
     });
   }
 
@@ -714,7 +724,7 @@ export const verifyResetPasswordOtp = asyncHandler(async (req, res) => {
   if (!otpRecord) {
     return res.status(400).json({
       success: false,
-      message: "OTP expired or not found. Please request a new OTP.",
+      message: "This code has expired or was never sent. Request a new code.",
     });
   }
 
@@ -723,15 +733,19 @@ export const verifyResetPasswordOtp = asyncHandler(async (req, res) => {
     await OTP.deleteOne({ _id: otpRecord._id });
     return res.status(400).json({
       success: false,
-      message: "Too many failed attempts. Please request a new OTP.",
+      message: "Too many wrong codes. Request a new code.",
     });
   }
 
-  if (otpRecord.otp !== otp) {
+  if (otpRecord.otp !== otp.trim()) {
     await otpRecord.incrementAttempts();
+    // incrementAttempts updates this record too; 5 wrong codes use it up.
+    const left = Math.max(0, 5 - (otpRecord.attempts || 0));
     return res.status(400).json({
       success: false,
-      message: "Invalid OTP. Please try again.",
+      message: left > 0
+        ? `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.`
+        : "That code is not right. Request a new code.",
     });
   }
 
@@ -740,18 +754,19 @@ export const verifyResetPasswordOtp = asyncHandler(async (req, res) => {
     { _id: otpRecord._id, isVerified: false, attempts: { $lt: 5 }, expiresAt: { $gt: new Date() } },
     { $set: { isVerified: true, verifiedAt: new Date(), resetTokenHash: hashToken(resetToken) } }
   );
-  if (!claimed) return res.status(400).json({ success: false, message: 'OTP already used. Request a new code.' });
-  return res.status(200).json({ success: true, resetToken, message: 'OTP verified successfully. You can now reset your password.' });
+  if (!claimed) return res.status(400).json({ success: false, message: 'This code was already used. Request a new code.' });
+  return res.status(200).json({ success: true, resetToken, message: 'Code confirmed. Choose a new password.' });
 });
 
 // @route POST /api/auth/resetPassword
 export const resetPassword = asyncHandler(async (req, res) => {
-  const { userId, newPassword, resetToken } = req.body;
+  const { newPassword, resetToken } = req.body;
+  const hasWho = Boolean(normalizeEmail(req.body?.email)) || validId(req.body?.userId);
 
-  if (!validId(userId) || typeof newPassword !== "string" || typeof resetToken !== "string" || !/^[a-f0-9]{64}$/.test(resetToken)) {
+  if (!hasWho || typeof newPassword !== "string" || typeof resetToken !== "string" || !/^[a-f0-9]{64}$/.test(resetToken)) {
     return res.status(400).json({
       success: false,
-      message: "UserId and newPassword are required.",
+      message: "Your reset session is missing. Start again from Forgot password.",
     });
   }
 
@@ -760,15 +775,16 @@ export const resetPassword = asyncHandler(async (req, res) => {
     return res.status(400).json({
       success: false,
       message: resetPasswordErrors.join("; "),
+      errors: resetPasswordErrors,
     });
   }
 
-  const user = await User.findById(userId);
+  const user = await findResetUser(req.body);
 
   if (!user) {
-    return res.status(404).json({
+    return res.status(400).json({
       success: false,
-      message: "User not found.",
+      message: "Please verify your OTP before resetting your password.",
     });
   }
 
@@ -801,10 +817,14 @@ export const resetPassword = asyncHandler(async (req, res) => {
   const consumed = await OTP.findOneAndDelete({ _id: verifiedOtp._id, resetTokenHash: hashToken(resetToken), expiresAt: { $gt: new Date() } });
   if (!consumed) return res.status(400).json({ success: false, message: 'Reset token expired or already used.' });
   user.password = newPassword;
+  // A forgotten password often follows a lockout; the new password lets them straight in.
+  user.loginAttempts = 0;
+  user.lockUntil = undefined;
   await user.save();
 
   return res.status(200).json({
     success: true,
+    email: user.email,
     message: "Password reset successfully.",
   });
 });
