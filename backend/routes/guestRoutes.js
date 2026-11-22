@@ -10,6 +10,8 @@ import {
   callWaiter,
   requestBill,
   getTableTab,
+  getCounterByToken,
+  cancelGuestCounterOrder,
 } from "../controllers/guestController.js";
 import { createRoomRequest, getRoomRequests } from "../controllers/roomRequestController.js";
 
@@ -44,6 +46,10 @@ router.post("/order", guestOrderLimiter, createGuestOrder);
 
 // Track order status
 router.get("/order/:orderId", getGuestOrderStatus);
+
+// Counter (takeaway) QR, and cancelling your own counter order before staff confirm it
+router.get("/counter/:token", getCounterByToken);
+router.post("/order/:orderId/cancel", writeOperationLimiter, cancelGuestCounterOrder);
 
 // Call waiter (table QR feature)
 router.post("/call-waiter", writeOperationLimiter, callWaiter);

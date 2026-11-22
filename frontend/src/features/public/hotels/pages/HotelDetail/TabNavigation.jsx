@@ -1,10 +1,13 @@
-const tabs = [
+import { SHOW_ROOM_CHOICE } from './utils';
+
+const allTabs = [
   { id: 'overview', label: 'Overview' },
   { id: 'rooms', label: 'Rooms' },
   { id: 'amenities', label: 'Amenities' },
   { id: 'reviews', label: 'Reviews' },
   { id: 'location', label: 'Location' },
 ];
+const tabs = allTabs.filter((tab) => SHOW_ROOM_CHOICE || tab.id !== 'rooms');
 
 const TabNavigation = ({ activeTab, onTabChange }) => {
   const handleTabClick = (tabId) => {

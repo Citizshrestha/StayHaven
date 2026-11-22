@@ -20,12 +20,24 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { priceMenuLines, sendPricingError } from "../services/orderPricing.js";
 import { Booking } from "../models/booking.schema.js";
 import { emitToHotelStaff, emitToGuestSession } from "../config/socket.js";
-import { announceGuestOrder } from "../services/guestOrderAlerts.js";
+import { announceGuestOrder, announceTakeawayRequest, announceGuestCancellation } from "../services/guestOrderAlerts.js";
 
 // Anonymous QR guests order smaller batches than staff.
 const QR_ORDER_LIMITS = { maxLines: 30, maxQuantity: 20 };
 
 const TABLE_TOKEN = /^TBL-[A-Za-z0-9]{6,64}$/;
+const COUNTER_TOKEN = /^CTR-[a-f0-9]{24}$/;
+const PHONE_PATTERN = /^\+?[0-9][0-9\s-]{5,19}$/;
+
+// Counter (takeaway) orders wait for staff before the kitchen sees them.
+// These caps stop one phone, or a photo of the QR shared around, from
+// flooding the counter with orders nobody will collect.
+export const COUNTER_LIMITS = {
+  awaitingPerHotel: 40,
+  awaitingPerDevice: 3,
+  // Not confirmed by then: treated as abandoned and cancelled.
+  expireAfterMs: 3 * 60 * 60 * 1000,
+};
 const optionalText = (value, max) => value == null || (typeof value === "string" && value.length <= max);
 
 // A second tap (or a guest spamming the button) within this window returns
@@ -331,19 +343,30 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
     });
   }
 
-  if (typeof customerName !== 'string' || !customerName.trim()) {
-    return res.status(400).json({
-      success: false,
-      message: "Customer name is required",
-    });
-  }
-  if ((customerPhone != null && typeof customerPhone !== 'string') || (notes != null && typeof notes !== 'string')) {
+  if ((customerName != null && typeof customerName !== 'string')
+    || (customerPhone != null && typeof customerPhone !== 'string')
+    || (notes != null && typeof notes !== 'string')) {
     return res.status(400).json({ success: false, message: "Invalid customer details" });
   }
+  // A table already identifies the party, so a name is optional there (fewer
+  // steps for people who find typing on a phone hard). Takeaway needs one to
+  // call the order out; room service keeps asking for it.
+  const cleanName = (customerName || '').replace(/\s+/g, ' ').trim();
+  if (orderType === 'takeaway' && cleanName.length < 2) {
+    return res.status(400).json({ success: false, message: "Please enter your name so we can call you when it's ready" });
+  }
+  if (orderType === 'roomService' && !cleanName) {
+    return res.status(400).json({ success: false, message: "Customer name is required" });
+  }
+  const cleanPhone = (customerPhone || '').trim();
+  if (cleanPhone && !PHONE_PATTERN.test(cleanPhone)) {
+    return res.status(400).json({ success: false, message: "Enter a phone number with digits only, or leave it empty" });
+  }
+  const partyName = cleanName || 'Guest';
 
   // Bound free-text input lengths — sanitizeAll() strips dangerous content
   // but does not cap length, so an anonymous endpoint needs its own guard.
-  if (customerName.length > 100) {
+  if (cleanName.length > 100) {
     return res.status(400).json({ success: false, message: "Customer name is too long" });
   }
   if (customerPhone && customerPhone.length > 20) {
@@ -438,12 +461,41 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
 
     roomNumber = room.roomNumber;
     roomId = room._id;
+  } else if (orderType === 'takeaway') {
+    const { counterToken, pickupMode } = req.body;
+    if (typeof counterToken !== 'string' || !COUNTER_TOKEN.test(counterToken)) {
+      return res.status(400).json({ success: false, message: "This counter QR is not valid. Please order at the counter." });
+    }
+    if (pickupMode != null && !['takeaway', 'eatHere'].includes(pickupMode)) {
+      return res.status(400).json({ success: false, message: "Choose take away or eat here" });
+    }
+    const counter = await Hotel.findOne({ _id: hotelId, 'counterQr.token': counterToken }).select('counterQr').lean();
+    if (!counter) {
+      return res.status(400).json({ success: false, message: "This counter QR is no longer in use. Please order at the counter." });
+    }
+    if (!counter.counterQr?.isActive) {
+      return res.status(409).json({ success: false, code: "COUNTER_PAUSED", message: "Ordering by phone is paused right now. Please order at the counter." });
+    }
+    const since = new Date(Date.now() - COUNTER_LIMITS.expireAfterMs);
+    const [waitingAtHotel, waitingForDevice] = await Promise.all([
+      Order.countDocuments({ hotel: hotelId, awaitingCounter: true, status: 'pending', createdAt: { $gte: since } }),
+      guestSessionId
+        ? Order.countDocuments({ hotel: hotelId, guestSessionId, awaitingCounter: true, status: 'pending', createdAt: { $gte: since } })
+        : 0,
+    ]);
+    if (waitingForDevice >= COUNTER_LIMITS.awaitingPerDevice) {
+      return res.status(429).json({ success: false, message: "You already have orders waiting at the counter. Show your pickup number to the staff first." });
+    }
+    if (waitingAtHotel >= COUNTER_LIMITS.awaitingPerHotel) {
+      return res.status(429).json({ success: false, message: "The counter is very busy right now. Please order at the counter." });
+    }
   } else {
     return res.status(400).json({
       success: false,
-      message: "Order type must be 'dineIn' or 'roomService'",
+      message: "Order type must be 'dineIn', 'roomService' or 'takeaway'",
     });
   }
+  const isCounterOrder = orderType === 'takeaway';
 
   // Validate and price every line from this hotel's menu (shared rules for
   // all order paths). Done before opening a tab so bad input never opens one.
@@ -478,8 +530,8 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
         table: tableDoc,
         source: 'qr',
         guestSessionId: resolvedGuestSessionId,
-        customerName: customerName.trim(),
-        customerPhone: customerPhone?.trim() || undefined,
+        customerName: cleanName || undefined,
+        customerPhone: cleanPhone || undefined,
       }));
     } catch (err) {
       return res.status(err.statusCode || 500).json({
@@ -510,15 +562,18 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
     orderType,
     items: validatedItems,
     totalPrice,
-    customerName: customerName.trim(),
-    customerPhone: customerPhone?.trim() || undefined,
+    customerName: partyName,
+    customerPhone: cleanPhone || undefined,
     notes,
     priority,
     status: 'pending',
+    // Counter orders wait for staff (no bill is opened until they confirm).
+    awaitingCounter: isCounterOrder,
+    pickupMode: isCounterOrder ? (req.body.pickupMode === 'eatHere' ? 'eatHere' : 'takeaway') : undefined,
     // Guest order specific fields
     isGuestOrder: true,
     orderBy: null,
-    orderByName: 'Guest Order (QR)',
+    orderByName: isCounterOrder ? 'Guest Order (Counter QR)' : 'Guest Order (QR)',
     // Use client-provided sessionId so the socket room already exists;
     // fall back to a cryptographically strong server-generated value (the
     // client's own fallback historically used Math.random(), which is not
@@ -568,7 +623,11 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
     // Kitchen, waiters and reception: one real-time event per staff socket
     // (dine-in needs table service, room service needs delivery) plus a
     // persisted high-priority notification for waiters + receptionists.
-    announceGuestOrder({ hotelId, order, extra: { tableNumber, roomNumber } }).catch(() => {});
+    if (isCounterOrder) {
+      announceTakeawayRequest({ hotelId, order }).catch(() => {});
+    } else {
+      announceGuestOrder({ hotelId, order, extra: { tableNumber, roomNumber } }).catch(() => {});
+    }
 
     // Notify the anonymous QR guest's session room so their tracking
     // view activates immediately without polling
@@ -595,6 +654,8 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
       items: order.items,
       totalPrice: order.totalPrice,
       status: order.status,
+      awaitingCounter: order.awaitingCounter,
+      pickupMode: order.pickupMode,
       guestSessionId: order.guestSessionId,
       createdAt: order.createdAt,
     },
@@ -611,13 +672,17 @@ export const getGuestOrderStatus = asyncHandler(async (req, res) => {
   const { orderId } = req.params;
   const { hotelId, guestSessionId } = req.query;
 
+  if (!mongoose.isValidObjectId(orderId) || (hotelId && !mongoose.isValidObjectId(hotelId))
+    || typeof guestSessionId !== 'string' || guestSessionId.length > 100) {
+    return res.status(404).json({ success: false, message: "Order not found" });
+  }
   const query = { _id: orderId };
   if (hotelId) {
     query.hotel = hotelId;
   }
 
   const order = await Order.findOne(query)
-    .select('orderNumber status items totalPrice orderType tableNumber roomNumber createdAt updatedAt hotel guestSessionId isGuestOrder');
+    .select('orderNumber status items totalPrice orderType tableNumber roomNumber createdAt updatedAt readyAt hotel guestSessionId isGuestOrder awaitingCounter pickupMode cancellationReason');
 
   // This public endpoint only serves anonymous QR orders, and only to the
   // session that placed them. Staff/portal orders are never readable here —
@@ -781,4 +846,67 @@ export const getTableTab = asyncHandler(async (req, res) => {
         : null,
     },
   });
+});
+
+// @desc    Open the counter (takeaway) QR
+// @route   GET /api/v1/guest/counter/:token
+// @access  Public
+export const getCounterByToken = asyncHandler(async (req, res) => {
+  const { token } = req.params;
+  if (typeof token !== 'string' || !COUNTER_TOKEN.test(token)) {
+    return res.status(404).json({ success: false, message: "This QR code is not valid" });
+  }
+  const hotel = await Hotel.findOne({ 'counterQr.token': token, deletedAt: null })
+    .select('name location contact logo counterQr status isActive')
+    .lean();
+  if (!hotel) {
+    return res.status(404).json({ success: false, message: "This QR code is no longer in use. Please order at the counter." });
+  }
+  if (hotel.status !== 'approved' || !hotel.isActive) {
+    return res.status(404).json({ success: false, message: "Restaurant is currently unavailable" });
+  }
+  res.json({
+    success: true,
+    data: {
+      hotel: {
+        _id: hotel._id,
+        name: hotel.name,
+        logo: hotel.logo || null,
+        location: { address: hotel.location?.address, city: hotel.location?.city },
+        phone: hotel.contact?.phone || null,
+      },
+      orderType: 'takeaway',
+      // Paused: the page still opens but says to order at the counter.
+      open: Boolean(hotel.counterQr?.isActive),
+    },
+  });
+});
+
+// @desc    Cancel your own counter order while it is still waiting for staff
+// @route   POST /api/v1/guest/order/:orderId/cancel   { guestSessionId }
+// @access  Public (only the phone that placed it)
+export const cancelGuestCounterOrder = asyncHandler(async (req, res) => {
+  const { orderId } = req.params;
+  const { guestSessionId } = req.body || {};
+  if (!mongoose.isValidObjectId(orderId) || typeof guestSessionId !== 'string' || !guestSessionId || guestSessionId.length > 100) {
+    return res.status(404).json({ success: false, message: "Order not found" });
+  }
+  const order = await Order.findOneAndUpdate(
+    { _id: orderId, guestSessionId, isGuestOrder: true, awaitingCounter: true, status: 'pending' },
+    { $set: { status: 'cancelled', awaitingCounter: false, cancelledAt: new Date(), cancellationReason: 'Cancelled by the customer' } },
+    { new: true },
+  );
+  if (!order) {
+    const existing = await Order.findOne({ _id: orderId, guestSessionId, isGuestOrder: true }).select('status').lean();
+    if (!existing) return res.status(404).json({ success: false, message: "Order not found" });
+    return res.status(409).json({
+      success: false,
+      message: existing.status === 'cancelled'
+        ? "This order is already cancelled"
+        : "The kitchen has your order now. Please ask at the counter to change it.",
+    });
+  }
+  announceGuestCancellation({ order, reason: 'Cancelled by the customer before it was confirmed' }).catch(() => {});
+  emitToGuestSession(order.guestSessionId, 'order-status-update', { orderId: order._id, orderNumber: order.orderNumber, status: 'cancelled' });
+  res.json({ success: true, message: "Order cancelled", order: { _id: order._id, status: order.status } });
 });

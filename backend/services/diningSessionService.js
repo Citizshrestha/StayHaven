@@ -175,12 +175,12 @@ export const openTableSession = async ({
   return { session, created };
 };
 
-export const createTakeawaySession = async ({ hotel, user, customerName, customerPhone }) =>
+export const createTakeawaySession = async ({ hotel, user, customerName, customerPhone, source = "staff" }) =>
   DiningSession.create({
     hotel: hotel._id,
     company: hotel.company,
     type: "takeaway",
-    source: "staff",
+    source,
     customerName,
     customerPhone: customerPhone || undefined,
     openedBy: user?._id,
@@ -394,6 +394,8 @@ export const ensureSessionsForOrphanOrders = async (hotelId) => {
     hotel: hotelId,
     status: { $ne: "cancelled" },
     paymentStatus: { $ne: "paid" },
+    // Counter takeaway orders get their bill when staff confirm them.
+    awaitingCounter: { $ne: true },
     $and: [
       { $or: [{ session: null }, { session: { $exists: false } }] },
       // An older per-order bank transfer awaiting verification is settled on

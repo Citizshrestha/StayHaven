@@ -36,6 +36,9 @@ import {
   sendBillToCustomer,
   retryBillSending,
   cancelOrder,
+  listTakeawayRequests,
+  confirmTakeawayOrder,
+  rejectTakeawayOrder,
 } from "../controllers/orderController.js";
 import {
   createWaiterCall,
@@ -172,6 +175,12 @@ router.post(
 
 // Get all orders - any staff can view
 router.get("/orders", protect, getOrders);
+
+// Counter takeaway orders waiting to be confirmed (before "/orders/:orderId")
+const COUNTER_STAFF = ["receptionist", "waiter", "manager", "owner", "hoteladmin"];
+router.get("/orders/takeaway-requests", protect, authorize(...COUNTER_STAFF), listTakeawayRequests);
+router.post("/orders/:orderId/takeaway/confirm", protect, authorize(...COUNTER_STAFF), writeOperationLimiter, confirmTakeawayOrder);
+router.post("/orders/:orderId/takeaway/reject", protect, authorize(...COUNTER_STAFF), writeOperationLimiter, rejectTakeawayOrder);
 
 // Get single order
 router.get("/orders/:orderId", protect, getOrderById);

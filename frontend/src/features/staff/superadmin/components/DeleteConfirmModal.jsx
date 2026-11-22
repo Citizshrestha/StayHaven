@@ -32,6 +32,8 @@ const DeleteConfirmModal = ({
   warningText = 'This action is permanent and cannot be undone. Please make sure you want to proceed.',
   tone = 'danger', // 'success' for a positive step such as approving something
   headerIcon = 'warning',
+  confirmDisabled = false, // e.g. until the user types a confirmation
+  children = null, // extra content under the message (inputs, details)
 }) => {
   const t = TONES[tone] || TONES.danger;
   const cancelRef = useRef(null);
@@ -111,14 +113,17 @@ const DeleteConfirmModal = ({
             {message}
           </p>
 
-          <div className="flex items-start gap-2 px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl">
-            <span className="text-amber-600 material-symbols-outlined text-xl flex-shrink-0 mt-0.5">
-              info
-            </span>
-            <p className="text-sm text-amber-900">
-              {warningText}
-            </p>
-          </div>
+          {warningText && (
+            <div className="flex items-start gap-2 px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl">
+              <span className="text-amber-600 material-symbols-outlined text-xl flex-shrink-0 mt-0.5">
+                info
+              </span>
+              <p className="text-sm text-amber-900">
+                {warningText}
+              </p>
+            </div>
+          )}
+          {children}
         </div>
 
         {/* Actions */}
@@ -135,7 +140,7 @@ const DeleteConfirmModal = ({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={isDeleting}
+            disabled={isDeleting || confirmDisabled}
             className={`flex-1 px-6 py-3 text-white font-semibold bg-gradient-to-r ${t.confirm} rounded-xl active:scale-95 transition-all duration-200 shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-offset-2 flex items-center justify-center gap-2`}
           >
             {isDeleting ? (

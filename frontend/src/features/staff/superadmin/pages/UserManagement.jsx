@@ -4,7 +4,7 @@ import { toast } from 'react-toastify';
 import { apiError } from '../utils/apiError';
 import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
-import { getAdminUsers, updateUserStatus, deleteUser, bringBackUser, USER_COPY } from '../../../../core/api/services/user.service';
+import { getAdminUsers, updateUserStatus, deleteUser, bringBackUser, permanentlyDeleteUser, USER_COPY } from '../../../../core/api/services/user.service';
 import { useConfirm } from '../../../../core/hooks/useConfirm';
 import UserActionModals from '../components/UserActionModals';
 import AddUserModal from '../components/AddUserModal';
@@ -68,6 +68,9 @@ const UserManagement = () => {
 
   // Delete modal state
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [purgeTarget, setPurgeTarget] = useState(null);
+  const [purgeEmail, setPurgeEmail] = useState('');
+  const [isPurging, setIsPurging] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -216,12 +219,43 @@ const UserManagement = () => {
     }
   };
 
+  const handlePurge = async () => {
+    if (!purgeTarget) return;
+    setIsPurging(true);
+    try {
+      await permanentlyDeleteUser(purgeTarget._id, purgeEmail.trim());
+      toast.success(USER_COPY.purgeDone);
+      setPurgeTarget(null);
+      setPurgeEmail('');
+      loadUsers();
+    } catch (error) {
+      toast.error(apiError(error, USER_COPY.purgeFail));
+    } finally {
+      setIsPurging(false);
+    }
+  };
+
+  // Which hotel(s) an account belongs to, for the Hotel column and the CSV.
+  const hotelSummary = (user, roleName) => {
+    const hotels = user.hotels || [];
+    if (hotels.length) {
+      return {
+        text: hotels.map((h) => (h.deleted ? `${h.name} (${USER_COPY.hotelRemoved})` : h.name)).join(', '),
+        names: hotels,
+      };
+    }
+    if (roleName === 'guest') return { text: USER_COPY.guestNoHotel, hint: USER_COPY.guestNoHotelHint, muted: true };
+    if (roleName === 'superadmin') return { text: USER_COPY.superadminHotels, muted: true };
+    if (roleName === 'owner') return { text: USER_COPY.ownerNoHotel, hint: USER_COPY.ownerNoHotelHint, muted: true };
+    return { text: USER_COPY.staffNoHotel, hint: USER_COPY.staffNoHotelHint, muted: true, warn: true };
+  };
+
   const handleExportUsers = () => {
     if (!users.length) {
       toast.info('No users to export');
       return;
     }
-    const headers = ['Full Name', 'Username', 'Email', 'Phone', 'Role', 'Status', 'Created At'];
+    const headers = ['Full Name', 'Username', 'Email', 'Phone', 'Role', 'Hotel', 'Status', 'Created At'];
     const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
     const rows = users.map((u) => [
       u.fullname || u.username || '',
@@ -229,6 +263,7 @@ const UserManagement = () => {
       u.email || '',
       u.contact || '',
       u.role?.name || u.companyRole || 'guest',
+      hotelSummary(u, u.role?.name || u.companyRole || 'guest').text,
       showingDeleted ? 'Deleted' : (u.isActive ? 'Active' : 'Suspended'),
       u.createdAt ? new Date(u.createdAt).toISOString().split('T')[0] : '',
     ]);
@@ -355,6 +390,7 @@ const UserManagement = () => {
                   <th>Email</th>
                   <th>Phone</th>
                   <th>Role</th>
+                  <th>{USER_COPY.hotelColumn}</th>
                   <th>Status</th>
                   <th>{showingDeleted ? 'Deleted' : 'Created'}</th>
                   <th className="um-actions-header">Actions</th>
@@ -421,6 +457,21 @@ const UserManagement = () => {
                             {roleName}
                           </span>
                         </td>
+                        <td className="um-hotel-cell">
+                          {(() => {
+                            const h = hotelSummary(user, roleName);
+                            return h.names ? (
+                              <div className="um-hotel-list" title={h.text}>
+                                {h.names.slice(0, 2).map((x) => (
+                                  <span key={x._id} className={`um-hotel-chip${x.deleted ? ' um-hotel-chip--gone' : ''}`}>{x.name}</span>
+                                ))}
+                                {h.names.length > 2 && <span className="um-hotel-more">+{h.names.length - 2}</span>}
+                              </div>
+                            ) : (
+                              <span className={`um-hotel-none${h.warn ? ' um-hotel-none--warn' : ''}`} title={h.hint}>{h.text}</span>
+                            );
+                          })()}
+                        </td>
                         <td>
                           {showingDeleted ? (
                             <span
@@ -448,15 +499,26 @@ const UserManagement = () => {
                         </td>
                         <td className="um-actions-cell">
                           {showingDeleted ? (
-                            <button
-                              type="button"
-                              className="um-undo-btn"
-                              onClick={() => handleBringBack(user)}
-                              aria-label={`${USER_COPY.bringBack} ${user.fullname || user.username}`}
-                            >
-                              <span className="material-symbols-outlined">undo</span>
-                              {USER_COPY.bringBack}
-                            </button>
+                            <div className="um-deleted-actions">
+                              <button
+                                type="button"
+                                className="um-undo-btn"
+                                onClick={() => handleBringBack(user)}
+                                aria-label={`${USER_COPY.bringBack} ${user.fullname || user.username}`}
+                              >
+                                <span className="material-symbols-outlined">undo</span>
+                                {USER_COPY.bringBack}
+                              </button>
+                              <button
+                                type="button"
+                                className="um-purge-btn"
+                                onClick={() => { setPurgeEmail(''); setPurgeTarget(user); }}
+                                aria-label={`${USER_COPY.purge}: ${user.fullname || user.username}`}
+                              >
+                                <span className="material-symbols-outlined">delete</span>
+                                {USER_COPY.purge}
+                              </button>
+                            </div>
                           ) : (
                           <div className="um-actions">
                             <button
@@ -568,7 +630,36 @@ const UserManagement = () => {
         itemName={deleteTarget?.fullname || deleteTarget?.username}
         confirmText="Delete User"
         isDeleting={isDeleting}
+        warningText={null}
       />
+
+      <DeleteConfirmModal
+        isOpen={Boolean(purgeTarget)}
+        onClose={() => { if (!isPurging) { setPurgeTarget(null); setPurgeEmail(''); } }}
+        onConfirm={handlePurge}
+        title={USER_COPY.purgeTitle}
+        message={USER_COPY.purgeMessage(purgeTarget?.fullname || purgeTarget?.username || purgeTarget?.email || '')}
+        itemName={purgeTarget?.email}
+        warningText={USER_COPY.purgeWarning}
+        confirmText={USER_COPY.purge}
+        confirmIcon="delete"
+        busyText={USER_COPY.purgeBusy}
+        isDeleting={isPurging}
+        confirmDisabled={purgeEmail.trim().toLowerCase() !== String(purgeTarget?.email || '').toLowerCase()}
+      >
+        <div className="um-purge-confirm">
+          <label htmlFor="um-purge-email">{USER_COPY.purgeTypeLabel(purgeTarget?.email || '')}</label>
+          <input
+            id="um-purge-email"
+            type="email"
+            autoComplete="off"
+            spellCheck={false}
+            value={purgeEmail}
+            onChange={(e) => setPurgeEmail(e.target.value)}
+            disabled={isPurging}
+          />
+        </div>
+      </DeleteConfirmModal>
     </SuperAdminLayout>
   );
 };

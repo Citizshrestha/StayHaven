@@ -45,7 +45,8 @@ import {
   Modal,
 } from '../components/ui';
 import useDebouncedValue from '../hooks/useDebouncedValue';
-import { downloadQrImage, printQrSheet } from '../utils/qr';
+import { downloadQrImage, printQrSheet, ORDER_HINTS } from '../utils/qr';
+import CounterQrCard from '../components/CounterQrCard';
 import '../styles/hotel-admin-tokens.css';
 
 const LOC_OPTS = [
@@ -419,6 +420,8 @@ const TableManagement = ({ embedded = false }) => {
         )}
       </div>
 
+      <CounterQrCard hotelId={hotelId} hotelName={hotelName} />
+
       {loadError ? (
         <ErrorState description={loadError} onRetry={() => fetchTables()} />
       ) : loading ? (
@@ -489,7 +492,7 @@ const TableManagement = ({ embedded = false }) => {
                           <IconButton aria-label={`Download QR for table ${table.tableNumber}`} title="Download PNG" onClick={() => downloadQrImage(img, `table-${table.tableNumber}-qr.png`)}>
                             <Download size={16} aria-hidden="true" />
                           </IconButton>
-                          <IconButton aria-label={`Print QR for table ${table.tableNumber}`} title="Print" onClick={() => printQrSheet({ items: [{ label: `Table ${table.tableNumber}`, image: img }], hotelName, hint: 'Scan to view the menu and order', title: `Table ${table.tableNumber}` })}>
+                          <IconButton aria-label={`Print QR for table ${table.tableNumber}`} title="Print" onClick={() => printQrSheet({ items: [{ label: `Table ${table.tableNumber}`, image: img }], hotelName, hint: ORDER_HINTS, title: `Table ${table.tableNumber}` })}>
                             <Printer size={16} aria-hidden="true" />
                           </IconButton>
                           <IconButton aria-label={`Regenerate QR for table ${table.tableNumber}`} title="Regenerate (old QR stops working)" onClick={() => setRegenTarget(table)} disabled={actionLoading[`qr_${table._id}`]}>
@@ -599,7 +602,7 @@ const TableManagement = ({ embedded = false }) => {
               <Button variant="secondary" onClick={() => downloadQrImage(qrSrc(qrTable), `table-${qrTable.tableNumber}-qr.png`)}>
                 <Download size={16} aria-hidden="true" /> Download
               </Button>
-              <Button variant="primary" onClick={() => printQrSheet({ items: [{ label: `Table ${qrTable.tableNumber}`, image: qrSrc(qrTable) }], hotelName, hint: 'Scan to view the menu and order', title: `Table ${qrTable.tableNumber}` })}>
+              <Button variant="primary" onClick={() => printQrSheet({ items: [{ label: `Table ${qrTable.tableNumber}`, image: qrSrc(qrTable) }], hotelName, hint: ORDER_HINTS, title: `Table ${qrTable.tableNumber}` })}>
                 <Printer size={16} aria-hidden="true" /> Print
               </Button>
             </>

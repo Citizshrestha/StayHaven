@@ -124,6 +124,26 @@ const orderSchema = new mongoose.Schema({
     default: 'normal',
   },
 
+  // Takeaway ordered by a guest from the counter QR. It waits for a
+  // receptionist, waiter or manager to confirm it (usually when the customer
+  // pays or shows the pickup number) before the kitchen sees it.
+  awaitingCounter: {
+    type: Boolean,
+    default: false,
+  },
+  // Counter orders: packed to take away, or plated to eat here.
+  pickupMode: {
+    type: String,
+    enum: ['takeaway', 'eatHere'],
+  },
+  counterConfirmedAt: {
+    type: Date,
+  },
+  counterConfirmedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+  },
+
   // additional info
   preparationTime: {
     type: Number, // In minutes
@@ -213,6 +233,8 @@ orderSchema.index({ hotel: 1, orderNumber: 1 }, { unique: true });
 // Dashboard queries (active orders)
 orderSchema.index({ hotel: 1, status: 1, createdAt: -1 });
 orderSchema.index({ hotel: 1, status: 1, priority: 1 });
+// Counter takeaway requests waiting for staff
+orderSchema.index({ hotel: 1, awaitingCounter: 1, createdAt: -1 });
 orderSchema.index({ hotel: 1, orderType: 1, status: 1 });
 
 // Dining tab queries

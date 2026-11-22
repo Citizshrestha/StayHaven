@@ -138,6 +138,7 @@ const HoteladminDashboard = lazy(() => import("../features/staff/hotel-admin/pag
 // ============================================
 const GuestTableView = lazy(() => import("../features/guest/qr-access/GuestTableView"));
 const GuestRoomView = lazy(() => import("../features/guest/qr-access/GuestRoomView"));
+const GuestCounterView = lazy(() => import("../features/guest/qr-access/GuestCounterView"));
 
 // ============================================
 // Layout Wrapper Component
@@ -168,6 +169,13 @@ const Layout = ({ children }) => {
       {shouldShowLayout && <Footer />}
     </>
   );
+};
+
+// The "Install StayHaven" banner is for regular visitors. People who scanned a
+// table, room or counter QR just want to order: it would only cover the menu.
+const InstallPromptGate = () => {
+  const { pathname } = useLocation();
+  return pathname.startsWith('/guest/') ? null : <InstallAppPrompt />;
 };
 
 // ============================================
@@ -434,6 +442,7 @@ const App = () => {
                       {/* ================================ */}
                       <Route path="/guest/table/:token" element={<GuestTableView />} />
                       <Route path="/guest/room/:token" element={<GuestRoomView />} />
+                      <Route path="/guest/counter/:token" element={<GuestCounterView />} />
 
                       {/* ================================ */}
                       {/* GUEST DASHBOARD - Auth Required  */}
@@ -475,7 +484,7 @@ const App = () => {
         </StaffAuthProvider>
 
         {/* PWA install prompt ("Install StayHaven" as a standalone app) */}
-        <InstallAppPrompt />
+        <InstallPromptGate />
 
         {/* PWA "new version available" banner for long-running sessions */}
         <PwaUpdatePrompt />

@@ -55,7 +55,13 @@ const HotelImageGallery = ({ images = [], hotelName = 'Hotel', isFavorite = fals
   };
 
   const labeledImages = useMemo(() => {
-    const isSafeUrl = (u) => typeof u === 'string' && (/^https?:\/\//i.test(u.trim()) || /^\/(?!\/)/.test(u.trim()));
+    // Web addresses, site paths, and photos saved inline by older versions of
+    // the hotel editor (data:image/...;base64). Nothing else is shown.
+    const isSafeUrl = (u) => typeof u === 'string' && (
+      /^https?:\/\//i.test(u.trim())
+      || /^\/(?!\/)/.test(u.trim())
+      || /^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(u.trim())
+    );
     const validImages = Array.isArray(images) ? images.filter(isSafeUrl).map((u) => u.trim()) : [];
     const safeImages = validImages.length ? validImages : ['/images/hotel-1.jpg'];
     return safeImages.map((src, idx) => ({ src, label: `${hotelName} photo ${idx + 1} of ${safeImages.length}` }));
