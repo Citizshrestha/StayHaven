@@ -100,6 +100,12 @@ export const createAdminUser = async (payload) => {
 };
 
 // Superadmin: bring a deleted account back (same role, history and password).
+/** Removes an account in the Deleted tab for good. confirmEmail must be the account's email. */
+export const permanentlyDeleteUser = async (userId, confirmEmail) => {
+  const { data } = await axiosClient.delete(`/api/v1/users/admin/${userId}/permanent`, { data: { confirmEmail } });
+  return data;
+};
+
 export const bringBackUser = async (userId) => {
   const { data } = await axiosClient.post(`/api/v1/users/admin/${userId}/restore`);
   return data;
@@ -127,4 +133,24 @@ export const USER_COPY = {
   addFail: 'Could not create the account',
   deletedEmailHint: 'This email belongs to a deleted account.',
   showDeleted: 'Show deleted accounts',
+  // Hotel column and View details
+  hotelColumn: 'Hotel',
+  hotelsTitle: 'Hotels',
+  guestNoHotel: 'Not tied to a hotel',
+  guestNoHotelHint: 'Guest accounts can book any hotel, so they don’t belong to one.',
+  staffNoHotel: 'Not assigned yet',
+  staffNoHotelHint: 'Give them a hotel from the hotel’s Staff Management page.',
+  superadminHotels: 'All hotels (StayHaven)',
+  ownerNoHotel: 'No hotels yet',
+  ownerNoHotelHint: 'Add their hotel from Hotel Management.',
+  hotelRemoved: 'removed',
+  // Permanent deletion (Deleted tab)
+  purge: 'Delete permanently',
+  purgeTitle: 'Delete this account permanently?',
+  purgeMessage: (who) => `${who} will be removed from StayHaven for good: they can’t sign in, and the account can’t be restored. Bookings, payments and invoices stay on record for the hotels, with the guest’s name on them.`,
+  purgeWarning: 'This is permanent and cannot be undone.',
+  purgeTypeLabel: (email) => `Type ${email} to confirm`,
+  purgeDone: 'Account permanently deleted',
+  purgeFail: 'Could not delete the account',
+  purgeBusy: 'Deleting…',
 };

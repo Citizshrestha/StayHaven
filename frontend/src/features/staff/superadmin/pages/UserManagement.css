@@ -924,3 +924,35 @@
 .sa-layout.dark .um-table td.um-actions-cell {
   background-color: var(--sa-card-dark);
 }
+
+/* Hotel column */
+.um-hotel-cell { max-width: 220px; }
+.um-hotel-list { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.um-hotel-chip {
+  display: inline-block; max-width: 180px; padding: 0.2rem 0.55rem;
+  border-radius: 999px; background: rgba(0, 191, 166, 0.1); color: #00796B;
+  font-size: 0.78rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.um-hotel-chip--gone { background: rgba(107, 114, 128, 0.12); color: #6B7280; text-decoration: line-through; }
+.um-hotel-more { font-size: 0.78rem; font-weight: 700; color: #6B7280; }
+.um-hotel-none { font-size: 0.8rem; color: #9CA3AF; }
+.um-hotel-none--warn { color: #B45309; font-weight: 600; }
+
+/* Deleted tab: restore + delete permanently */
+.um-deleted-actions { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
+.um-purge-btn {
+  display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.8rem;
+  background: rgba(220, 38, 38, 0.08); color: #B91C1C;
+  font-size: 0.8125rem; font-weight: 700;
+  border: 1px solid rgba(220, 38, 38, 0.3); border-radius: 0.6rem; cursor: pointer;
+}
+.um-purge-btn:hover { background: rgba(220, 38, 38, 0.16); }
+.um-purge-btn:focus-visible { outline: 2px solid #DC2626; outline-offset: 2px; }
+.um-purge-btn .material-symbols-outlined, .um-undo-btn .material-symbols-outlined { font-size: 1.1rem; }
+.um-purge-confirm { display: flex; flex-direction: column; gap: 0.4rem; }
+.um-purge-confirm label { font-size: 0.85rem; font-weight: 600; color: #374151; overflow-wrap: anywhere; }
+.um-purge-confirm input {
+  min-height: 44px; padding: 0 0.75rem; border-radius: 0.6rem; border: 2px solid #E5E7EB;
+  font: inherit; font-size: 0.95rem; color: #111827; background: #fff;
+}
+.um-purge-confirm input:focus { outline: none; border-color: #DC2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.15); }

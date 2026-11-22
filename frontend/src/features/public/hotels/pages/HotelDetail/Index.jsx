@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import HotelImageGallery from './HotelImageGallery';
 import HotelHeader from './HotelHeader';
 import TabNavigation from './TabNavigation';
+import { SHOW_ROOM_CHOICE } from './utils';
 import BookingSidebar from './BookingSidebar';
 import AmenityCard from './AmenityCard';
 import { getHotelById } from '../../../../../core/api/services/hotel.service';
@@ -50,7 +51,7 @@ const HotelDetail = () => {
   const [availability, setAvailability] = useState(null); // { [roomId]: boolean } for the chosen dates
   const [reviews, setReviews] = useState({ items: [], total: 0, distribution: null, page: 0, loading: true, error: false });
 
-  const sectionOrder = useMemo(() => ['overview', 'rooms', 'amenities', 'reviews', 'location'], []);
+  const sectionOrder = useMemo(() => ['overview', 'rooms', 'amenities', 'reviews', 'location'].filter((s) => SHOW_ROOM_CHOICE || s !== 'rooms'), []);
 
   usePageMeta({
     title: hotel ? `${hotel.name}, ${hotel.location?.city || 'Nepal'}` : notFound ? 'Hotel not found' : 'Hotel',
@@ -184,7 +185,10 @@ const HotelDetail = () => {
     if (!rooms.length) return null;
     const picked = rooms.find((r) => roomKey(r) === selectedRoomId);
     if (picked) return picked;
-    return rooms.find((r) => availability?.[roomKey(r)] !== false) || rooms[0];
+    // No room picked (or picking is switched off): hold the cheapest room
+    // that is free for the chosen dates.
+    const byPrice = [...rooms].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+    return byPrice.find((r) => availability?.[roomKey(r)] !== false) || byPrice[0];
   }, [rooms, selectedRoomId, availability]);
 
   const pricePerNight = selectedRoom?.price ?? hotel?.priceRange?.min ?? 0;
@@ -210,7 +214,7 @@ const HotelDetail = () => {
       hotelImage={hotel.images?.[0]}
       hotelId={hotel._id}
       roomId={roomKey(selectedRoom)}
-      roomName={selectedRoom.roomName || selectedRoom.title}
+      roomName={SHOW_ROOM_CHOICE ? (selectedRoom.roomName || selectedRoom.title) : 'Room given at check-in'}
       maxGuests={selectedRoom.maxGuests || 2}
       soldOut={isSoldOut(selectedRoom)}
       onDatesChange={setDates}
@@ -312,6 +316,7 @@ const HotelDetail = () => {
                     </dl>
                   </section>
 
+                  {SHOW_ROOM_CHOICE && (
                   <section id="section-rooms" className="space-y-5 scroll-mt-32">
                     <h2 className="text-2xl font-bold text-[#263238]">Choose your room</h2>
                     {dates && <p className="text-sm text-[#546E7A]">Availability shown for {dates.checkIn} to {dates.checkOut}.</p>}
@@ -367,6 +372,7 @@ const HotelDetail = () => {
                       );
                     })}
                   </section>
+                  )}
 
                   <section id="section-amenities" className="rounded-2xl sm:rounded-3xl bg-gradient-to-br from-white to-[#F0FDFB] p-5 sm:p-8 md:p-10 border-2 border-[#00BFA6]/20 shadow-[0_8px_32px_rgba(0,191,166,0.12)] scroll-mt-32">
                     <div className="flex items-center gap-3 mb-5">
@@ -513,7 +519,7 @@ const HotelDetail = () => {
               <div data-bottom-bar="booking" className="lg:hidden fixed bottom-0 inset-x-0 z-[90] bg-white/95 backdrop-blur border-t border-[rgba(0,191,166,0.25)] shadow-[0_-8px_24px_rgba(0,0,0,0.08)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs text-[#546E7A] truncate">{selectedRoom.roomName || selectedRoom.title || 'Room'}</p>
+                    <p className="text-xs text-[#546E7A] truncate">{SHOW_ROOM_CHOICE ? (selectedRoom.roomName || selectedRoom.title || 'Room') : 'Room given at check-in'}</p>
                     <p className="text-lg font-extrabold text-[#263238] tabular-nums">{formatRs(pricePerNight)}<span className="text-sm font-medium text-[#546E7A]"> / night</span></p>
                   </div>
                   <button

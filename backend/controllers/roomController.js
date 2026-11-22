@@ -2,7 +2,7 @@ import { Room } from "../models/room.schema.js";
 import { Booking } from "../models/booking.schema.js";
 import { Order } from "../models/order.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { generateRoomQRCode } from "../utils/qrGenerator.js";
+import { generateRoomQRCode, refreshStaleQrCodes } from "../utils/qrGenerator.js";
 import { syncRoomCardsSoon } from "../services/housekeepingBoard.js";
 import {
   HOTEL_ADMIN_ROLES,
@@ -127,6 +127,7 @@ export const getRooms = asyncHandler(async (req, res) => {
   }
 
   const rooms = await Room.find(query).sort({ roomNumber: 1 });
+  if (isHotelAdminRole(req)) await refreshStaleQrCodes(rooms, 'room');
 
   // QR tokens open a guest ordering session, so only QR managers see them.
   res.status(200).json({
@@ -315,6 +316,7 @@ export const getRoomQRDownload = asyncHandler(async (req, res) => {
   if (!room) return notFound(res);
 
   await assertHotelAccess(req, room.hotel._id || room.hotel, { roles: HOTEL_ADMIN_ROLES });
+  await refreshStaleQrCodes([room], 'room');
 
   if (!room.qrCodeImage) {
     return res.status(400).json({
@@ -355,6 +357,7 @@ export const getAllRoomQRCodes = asyncHandler(async (req, res) => {
     hotel: hotelId,
     qrCodeImage: { $exists: true, $ne: null },
   }).select('roomNumber roomName uniqueToken qrCodeData qrCodeImage isQrActive');
+  await refreshStaleQrCodes(rooms, 'room');
 
   res.status(200).json({
     success: true,
