@@ -3,7 +3,7 @@ import { Hotel } from "../models/hotel.schema.js";
 import { Order } from "../models/order.schema.js";
 import { DiningSession } from "../models/diningSession.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { generateTableQRCode } from "../utils/qrGenerator.js";
+import { generateTableQRCode, refreshStaleQrCodes } from "../utils/qrGenerator.js";
 import {
   HOTEL_ADMIN_ROLES,
   assertHotelAccess,
@@ -200,6 +200,9 @@ export const getTables = asyncHandler(async (req, res) => {
     .sort({ tableNumber: 1 })
     .populate('hotel', 'name location')
     .populate('createdBy', 'fullname');
+
+  // Admins print these: make sure every QR image points at this site.
+  if (isHotelAdminRole(req)) await refreshStaleQrCodes(tables, 'table');
 
   res.status(200).json({
     success: true,
@@ -475,6 +478,7 @@ export const getTableQRDownload = asyncHandler(async (req, res) => {
 
   // CRITICAL: Validate hotel access - prevents cross-hotel QR code access
   await assertHotelAccess(req, table.hotel._id || table.hotel, { roles: HOTEL_ADMIN_ROLES });
+  await refreshStaleQrCodes([table], 'table');
 
   if (!table.qrCodeImage) {
     return res.status(400).json({

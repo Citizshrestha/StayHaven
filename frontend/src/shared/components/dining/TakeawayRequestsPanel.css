@@ -1,0 +1,55 @@
+/* Counter takeaway requests. Self-contained colours: it sits on the reception,
+   waiter (light or dark) and hotel-admin screens. */
+.trp {
+  --trp-bg: #fff8eb;
+  --trp-border: #f5c26b;
+  --trp-text: #3b2a0b;
+  --trp-muted: #7a5b22;
+  --trp-card: #ffffff;
+  --trp-primary: #0f8a5f;
+  --trp-primary-hover: #0b704d;
+  --trp-danger: #c62828;
+  margin: 0 0 16px;
+  padding: 14px 16px 16px;
+  border-radius: 14px;
+  background: var(--trp-bg);
+  border: 2px solid var(--trp-border);
+  color: var(--trp-text);
+}
+.trp__head { margin-bottom: 10px; }
+.trp__title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 800; color: var(--trp-text); }
+.trp__count {
+  min-width: 24px; height: 24px; padding: 0 7px; display: inline-grid; place-items: center;
+  border-radius: 999px; background: var(--trp-danger); color: #fff; font-size: 13px;
+}
+.trp__sub { margin: 4px 0 0; font-size: 13px; color: var(--trp-muted); line-height: 1.4; }
+.trp__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.trp__card { background: var(--trp-card); border-radius: 12px; padding: 12px; border: 1px solid #f0dcb4; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.trp__row { display: flex; align-items: center; gap: 10px; }
+.trp__pickup { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--trp-text); }
+.trp__who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.trp__who strong { font-size: 15px; color: #1f2937; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trp__meta { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #6b7280; }
+.trp__total { font-weight: 800; font-size: 15px; color: #1f2937; font-variant-numeric: tabular-nums; }
+.trp__items { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: #374151; }
+.trp__notes { margin: 4px 0 0; font-size: 13px; font-style: italic; color: #6b7280; }
+.trp__phone { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--trp-primary); text-decoration: none; }
+.trp__phone:hover { text-decoration: underline; }
+.trp__actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.trp__btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px; padding: 0 14px; border-radius: 10px; cursor: pointer;
+  border: 1px solid #d1d5db; background: #fff; color: #374151;
+  font: inherit; font-size: 14px; font-weight: 700;
+}
+.trp__btn:hover:not(:disabled) { background: #f9fafb; }
+.trp__btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.trp__btn:focus-visible { outline: 3px solid var(--trp-primary); outline-offset: 2px; }
+.trp__btn--primary { flex: 1; background: var(--trp-primary); border-color: var(--trp-primary); color: #fff; }
+.trp__btn--primary:hover:not(:disabled) { background: var(--trp-primary-hover); }
+.trp__btn--danger { background: var(--trp-danger); border-color: var(--trp-danger); color: #fff; }
+.trp__btn--danger:hover:not(:disabled) { background: var(--trp-danger); filter: brightness(0.92); }
+.trp__reject { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.trp__reject label { font-size: 12px; font-weight: 600; color: #6b7280; }
+.trp__reject select { min-height: 38px; border-radius: 8px; border: 1px solid #d1d5db; padding: 0 8px; font: inherit; font-size: 14px; color: #1f2937; background: #fff; }
+@media (max-width: 480px) { .trp__list { grid-template-columns: minmax(0, 1fr); } }

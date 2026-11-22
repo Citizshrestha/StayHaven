@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useConfirm } from '../../../../core/hooks/useConfirm';
 import { toast } from 'react-toastify';
-import { getUserById, updateUser, resetUserPassword, makeOwner } from '../../../../core/api/services/user.service';
+import { getUserById, updateUser, resetUserPassword, makeOwner, USER_COPY } from '../../../../core/api/services/user.service';
 import { formatRs } from '../utils/format';
 import { apiError } from '../utils/apiError';
 import { OWNER_EMPTY, validateOwnerDetails } from '../utils/ownerDetails';
@@ -236,7 +236,7 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
         <div className="uam-drawer">
           <div className="uam-drawer-header">
             <h2>User Profile</h2>
-            <button className="uam-close-btn" onClick={onClose}>
+            <button type="button" className="uam-close-btn" onClick={onClose} aria-label="Close">
               <span className="material-symbols-outlined">close</span>
             </button>
           </div>
@@ -357,6 +357,28 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
                 </div>
               </div>
 
+              {/* Hotels this account belongs to */}
+              <div className="uam-view-section">
+                <h4 className="uam-view-section-title">
+                  <span className="material-symbols-outlined">apartment</span>
+                  {USER_COPY.hotelsTitle}
+                </h4>
+                {(userData?.hotels || []).length ? (
+                  <ul className="uam-hotel-list">
+                    {userData.hotels.map((h) => (
+                      <li key={h._id} className={`uam-hotel-item${h.deleted ? ' uam-hotel-item--gone' : ''}`}>
+                        {h.name}{h.deleted ? ` (${USER_COPY.hotelRemoved})` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="uam-hotel-empty">
+                    {roleName === 'guest' ? USER_COPY.guestNoHotelHint : roleName === 'superadmin' ? USER_COPY.superadminHotels : roleName === 'owner' ? `${USER_COPY.ownerNoHotel}. ${USER_COPY.ownerNoHotelHint}` : `${USER_COPY.staffNoHotel}. ${USER_COPY.staffNoHotelHint}`}
+                  </p>
+                )}
+                {user.company?.name && <p className="uam-hotel-company">{user.company.name}</p>}
+              </div>
+
               {/* Activity Stats Section */}
               <div className="uam-view-section">
                 <h4 className="uam-view-section-title">
@@ -405,7 +427,7 @@ const UserActionModals = ({ modalType, selectedUser, onClose, onSuccess }) => {
         <div className="uam-modal uam-edit-modal">
           <div className="uam-modal-header">
             <h2>Edit User</h2>
-            <button className="uam-close-btn" onClick={onClose}>
+            <button type="button" className="uam-close-btn" onClick={onClose} aria-label="Close">
               <span className="material-symbols-outlined">close</span>
             </button>
           </div>

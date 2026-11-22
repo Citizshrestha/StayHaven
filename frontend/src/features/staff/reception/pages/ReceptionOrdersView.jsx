@@ -8,6 +8,7 @@ import {
   updateOrder,
   updateOrderStatus,
 } from '../../../../core/api/services/staff.service';
+import TakeawayRequestsPanel from '../../../../shared/components/dining/TakeawayRequestsPanel';
 import {
   Plus,
   RefreshCcw,
@@ -1292,6 +1293,8 @@ const ReceptionOrdersView = () => {
             >Dismiss</button>
           </div>
         )}
+
+        <TakeawayRequestsPanel hotelId={hotelId} onConfirmed={loadOrders} />
 
         {/* ── Stat cards ── */}
         <div className="ro-stat-grid">

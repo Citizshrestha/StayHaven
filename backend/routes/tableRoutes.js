@@ -13,6 +13,7 @@ import {
   updateTableStatus,
   getTableQRDownload,
 } from "../controllers/hotelTableController.js";
+import { getCounterQr, createCounterQr, setCounterQrActive } from "../controllers/counterQrController.js";
 
 const router = express.Router();
 
@@ -23,6 +24,11 @@ router.use(sanitizeAll());
 router.use(isAuthenticated);
 
 // Table CRUD operations
+// Counter (takeaway) QR: before "/:id" so "counter-qr" isn't read as a table id.
+router.get("/counter-qr", getCounterQr);
+router.post("/counter-qr", writeOperationLimiter, createCounterQr);
+router.patch("/counter-qr", writeOperationLimiter, setCounterQrActive);
+
 router.post("/", writeOperationLimiter, createTable);                      // Create a new table
 router.get("/", getTables);                         // Get all tables for a hotel
 router.post("/batch", batchLimiter, batchCreateTables);           // Batch create multiple tables

@@ -25,6 +25,7 @@ export const DASHBOARD_ROUTE_PREFIXES = [
   '/roomqrmanagement',
   '/guest/table',
   '/guest/room',
+  '/guest/counter',
   '/guest-dashboard',
 ];
 

@@ -34,3 +34,17 @@ export const getOrCreateGuestSessionId = () => {
 // Idempotency keys are per-submission (one per order attempt), unlike the
 // session id which is stable for the guest's whole visit.
 export const generateIdempotencyKey = () => `idem-${generateSecureId()}`;
+
+// The name the guest typed last time on this phone, so they don't type it again.
+const NAME_KEY = 'guestName';
+export const rememberedGuestName = () => {
+  try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; }
+};
+export const rememberGuestName = (name) => {
+  try {
+    const clean = String(name || '').trim().slice(0, 60);
+    if (clean) localStorage.setItem(NAME_KEY, clean);
+  } catch {
+    // storage unavailable: nothing to remember
+  }
+};

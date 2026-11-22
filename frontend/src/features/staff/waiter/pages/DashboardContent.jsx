@@ -8,6 +8,7 @@ import {
   Menu,
 } from "lucide-react";
 import OrderCard from "./order/OrderCard";
+import TakeawayRequestsPanel from "../../../../shared/components/dining/TakeawayRequestsPanel";
 import { useTheme } from "../../../../core/hooks/useTheme";
 
 const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMarkServed, onDeleteOrder, onRefresh, isRefreshing, onUpdateOrder, onMenuToggle, onOpenBill }) => {
@@ -261,6 +262,7 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
 
       {/* Orders Grid */}
       <div style={ordersGridStyle}>
+        <TakeawayRequestsPanel onConfirmed={onRefresh} />
         <div style={ordersListStyle}>
           {filteredOrders.map((order) => {
             return <OrderCard key={order.id} order={order} onMarkServed={onMarkServed} onDelete={onDeleteOrder} onUpdate={onUpdateOrder} onOpenBill={onOpenBill} />;

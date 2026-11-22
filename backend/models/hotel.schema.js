@@ -165,6 +165,13 @@ const hotelSchema = new mongoose.Schema({
     serviceChargeRate: { type: Number, default: 0, min: 0, max: 30 },
     taxOnServiceCharge: { type: Boolean, default: true },
   },
+  // Counter QR for takeaway: one per hotel, printed at the counter or entrance.
+  // The token is never returned unless a query asks for it ('+counterQr.token').
+  counterQr: {
+    token: { type: String, select: false },
+    isActive: { type: Boolean, default: false },
+    createdAt: { type: Date },
+  },
   status: {
     type: String,
     enum: ['pending', 'approved', 'rejected', 'suspended'],
@@ -211,5 +218,6 @@ hotelSchema.index({ category: 1 });
 hotelSchema.index({ starRating: 1 });
 hotelSchema.index({ rating: -1 });
 hotelSchema.index({ owner: 1 });
+hotelSchema.index({ 'counterQr.token': 1 }, { unique: true, partialFilterExpression: { 'counterQr.token': { $type: 'string' } } });
 
 export const Hotel = mongoose.model("Hotel", hotelSchema);

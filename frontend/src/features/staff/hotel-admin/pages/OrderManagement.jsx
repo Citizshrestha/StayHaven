@@ -33,6 +33,7 @@ import {
   Textarea,
 } from '../components/ui';
 import '../styles/hotel-admin-tokens.css';
+import TakeawayRequestsPanel from '../../../../shared/components/dining/TakeawayRequestsPanel';
 
 /* ─── Status model (shared Badge tones + workflow next-step) ─── */
 const STATUS_META = {
@@ -270,6 +271,8 @@ const OrderManagement = ({ onActiveCount }) => {
           </>
         }
       />
+
+      <TakeawayRequestsPanel hotelId={hotelId} onConfirmed={fetchOrders} />
 
       {/* Read-only notice: owner/admin oversee orders; operational staff drive the lifecycle. */}
       {!canOperate && (

@@ -222,3 +222,44 @@ export default {
   validateQRToken,
   parseQRCodeUrl,
 };
+
+const qrImage = (data) => QRCode.toDataURL(data, {
+  type: 'image/png',
+  width: 600,
+  margin: 2,
+  color: { dark: '#000000', light: '#FFFFFF' },
+  errorCorrectionLevel: 'H',
+});
+
+/** The hotel's counter (takeaway) QR. Generated on request, never stored. */
+export const generateCounterQRCode = async (token) => {
+  const qrCodeData = `${getBaseUrl()}/guest/counter/${token}`;
+  return { qrCodeData, qrCodeImage: await qrImage(qrCodeData) };
+};
+
+/**
+ * Table and room QR images are stored with the link inside them. Ones made
+ * while the server built links from the wrong address (localhost before
+ * FRONTEND_URL/CLIENT_URL were read properly, or an old domain) send guests
+ * nowhere. This rebuilds the image for the same token, so a reprint works;
+ * nothing changes for QRs that are already right.
+ * kind: 'table' | 'room'. Returns the number of documents fixed.
+ */
+export const refreshStaleQrCodes = async (docs, kind) => {
+  const path = kind === 'room' ? 'room' : 'table';
+  let fixed = 0;
+  for (const doc of docs) {
+    if (!doc?.uniqueToken || !doc.qrCodeImage) continue;
+    const expected = `${getBaseUrl()}/guest/${path}/${doc.uniqueToken}`;
+    if (doc.qrCodeData === expected) continue;
+    try {
+      doc.qrCodeData = expected;
+      doc.qrCodeImage = await qrImage(expected);
+      if (typeof doc.save === 'function') await doc.save({ validateModifiedOnly: true });
+      fixed += 1;
+    } catch (err) {
+      console.error(`[QR] could not refresh ${kind} ${doc._id}:`, err?.message || err);
+    }
+  }
+  return fixed;
+};

@@ -31,8 +31,10 @@ const describeOrder = (order) => {
   const where =
     order.orderType === "dineIn"
       ? (order.tableNumber ? `Table ${order.tableNumber}` : "Dine-in")
-      : (order.roomNumber ? `Room ${order.roomNumber}` : "Room service");
-  const kind = order.orderType === "dineIn" ? "table" : "room service";
+      : order.orderType === "takeaway"
+        ? `Pickup #${order.orderNumber}${order.pickupMode === "eatHere" ? " (eat here)" : ""}`
+        : (order.roomNumber ? `Room ${order.roomNumber}` : "Room service");
+  const kind = order.orderType === "dineIn" ? "table" : order.orderType === "takeaway" ? "takeaway" : "room service";
   return {
     where,
     title: `New ${kind} order #${order.orderNumber}`.slice(0, 100),
@@ -171,6 +173,52 @@ export const announceGuestCancellation = async ({ order, senderId = null, reason
     );
   } catch (err) {
     console.error("[announceGuestCancellation] notification fan-out failed:", err.message);
+  }
+};
+
+/**
+ * A walk-in ordered from the counter QR. It isn't cooked until front-of-house
+ * confirms it, so the kitchen is not alerted here: receptionists, waiters and
+ * managers get a "takeaway-request" event plus a saved notification. The
+ * kitchen hears "new-order" when someone confirms it (confirmTakeawayOrder).
+ */
+const COUNTER_ROLES = ["receptionist", "waiter", "manager"];
+export const announceTakeawayRequest = async ({ hotelId, order }) => {
+  if (!hotelId || !order) return;
+  const itemCount = (order.items || []).reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
+  const title = `Takeaway to confirm: Pickup #${order.orderNumber}`.slice(0, 100);
+  const message = `${order.customerName || "Guest"} · ${itemCount} item${itemCount === 1 ? "" : "s"} · Rs ${Number(order.totalPrice || 0).toLocaleString("en-IN")}${order.pickupMode === "eatHere" ? " · eat here" : ""}. Confirm when they pay or show the number.`.slice(0, 500);
+  try {
+    emitToHotelStaff(hotelId, "takeaway-request", {
+      order: typeof order.toObject === "function" ? order.toObject() : order,
+      message: title,
+    });
+  } catch (err) {
+    console.error("[announceTakeawayRequest] socket emit failed:", err.message);
+  }
+  try {
+    const roles = await Role.find({ name: { $in: COUNTER_ROLES } }).select("_id").lean();
+    const recipients = await User.find({
+      assignedProperties: hotelId,
+      isActive: true,
+      $or: [{ companyRole: { $in: COUNTER_ROLES } }, { role: { $in: roles.map((r) => r._id) } }],
+    }).select("_id").lean();
+    await Promise.all(recipients.map((r) => createNotificationInternal({
+      userId: r._id,
+      type: "new_order",
+      title,
+      message,
+      priority: "high",
+      payload: {
+        orderId: String(order._id),
+        orderNumber: order.orderNumber,
+        orderType: "takeaway",
+        awaitingCounter: true,
+        source: "counter_qr",
+      },
+    })));
+  } catch (err) {
+    console.error("[announceTakeawayRequest] notification fan-out failed:", err.message);
   }
 };
 

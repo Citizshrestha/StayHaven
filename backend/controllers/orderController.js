@@ -425,6 +425,10 @@ export const getOrders = asyncHandler(async (req, res) => {
     }
   }
   if (typeof orderType === "string" && orderType && orderType !== "all") filter.orderType = orderType;
+  // Counter takeaway orders waiting for front-of-house aren't real orders yet:
+  // they live in the "to confirm" panel (GET /orders/takeaway-requests), not in
+  // the order boards, and the kitchen never sees them.
+  filter.awaitingCounter = { $ne: true };
   // User text is matched literally (an unescaped "(((" used to crash with 500).
   const pattern = searchRegex(search);
   if (pattern) {
@@ -515,7 +519,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   const hotelFilter = await getOrderHotelFilter(req);
 
   // Find order with hotel scope - prevents cross-hotel access
-  const existing = await Order.findOne({ _id: orderId, ...hotelFilter }).select('status session items');
+  const existing = await Order.findOne({ _id: orderId, ...hotelFilter }).select('status session items awaitingCounter');
   if (!existing) {
     return res.status(404).json({
       success: false,
@@ -545,6 +549,16 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
         });
       }
     }
+  }
+
+  // A counter takeaway order is only cooked once front-of-house confirms it
+  // (POST /orders/:id/takeaway/confirm), which also opens its bill.
+  if (existing.awaitingCounter && status !== "cancelled" && !TERMINAL_STATUSES.includes(existing.status)) {
+    return res.status(409).json({
+      success: false,
+      code: "AWAITING_COUNTER",
+      message: "Confirm this takeaway order at the counter first",
+    });
   }
 
   // Enforce forward-only transitions. Terminal statuses (delivered/cancelled)
@@ -597,6 +611,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     update.cancelledAt = new Date();
     update.cancelledBy = req.user?._id;
     update.cancellationReason = cancelReason.trim();
+    if (existing.awaitingCounter) update.awaitingCounter = false;
   }
 
   // Atomic transition: the filter re-checks the pre-condition (status is
@@ -1485,3 +1500,179 @@ export const retryBillSending = asyncHandler(async (req, res, next) => {
 });
 
 // Order history endpoint removed
+
+// ─────────────────────────────────────────────────────────────────────────
+// Counter takeaway orders (placed by walk-ins from the counter QR)
+// ─────────────────────────────────────────────────────────────────────────
+
+const COUNTER_EXPIRE_MS = 3 * 60 * 60 * 1000;
+const counterOrderView = (o) => ({
+  _id: o._id,
+  orderNumber: o.orderNumber,
+  customerName: o.customerName,
+  customerPhone: o.customerPhone,
+  pickupMode: o.pickupMode || "takeaway",
+  items: (o.items || []).map((i) => ({ name: i.name, quantity: i.quantity, price: i.price, notes: i.notes })),
+  totalPrice: o.totalPrice,
+  notes: o.notes,
+  createdAt: o.createdAt,
+});
+
+// GET /api/v1/staff/orders/takeaway-requests?hotelId=
+// Counter orders waiting for someone to confirm them, oldest first. Ones
+// nobody confirmed for 3 hours are cancelled here (the customer left).
+export const listTakeawayRequests = asyncHandler(async (req, res) => {
+  const { hotelId } = req.query;
+  if (!mongoose.isValidObjectId(hotelId)) {
+    return res.status(400).json({ success: false, message: "hotelId is required" });
+  }
+  await assertHotelAccess(req, hotelId);
+  const now = new Date();
+  await Order.updateMany(
+    { hotel: hotelId, awaitingCounter: true, status: "pending", createdAt: { $lt: new Date(now - COUNTER_EXPIRE_MS) } },
+    { $set: { status: "cancelled", awaitingCounter: false, cancelledAt: now, cancellationReason: "Not confirmed at the counter within 3 hours" } },
+  );
+  const orders = await Order.find({ hotel: hotelId, awaitingCounter: true, status: "pending" })
+    .sort({ createdAt: 1 })
+    .limit(100)
+    .lean();
+  res.set("Cache-Control", "no-store");
+  res.json({ success: true, count: orders.length, orders: orders.map(counterOrderView) });
+});
+
+const findWaitingCounterOrder = async (req, res) => {
+  const { orderId } = req.params;
+  if (!mongoose.isValidObjectId(orderId)) {
+    res.status(404).json({ success: false, message: "Order not found" });
+    return null;
+  }
+  const hotelFilter = await getOrderHotelFilter(req);
+  const order = await Order.findOne({ _id: orderId, ...hotelFilter });
+  if (!order) {
+    res.status(404).json({ success: false, message: "Order not found or access denied" });
+    return null;
+  }
+  if (!order.awaitingCounter || order.status !== "pending") {
+    res.status(409).json({
+      success: false,
+      message: order.status === "cancelled"
+        ? (order.cancellationReason === "Cancelled by the customer" ? "The customer cancelled this order" : "This order was cancelled")
+        : "This order is already confirmed",
+      status: order.status,
+    });
+    return null;
+  }
+  return { order, hotelFilter };
+};
+
+// POST /api/v1/staff/orders/:orderId/takeaway/confirm
+// Front-of-house confirms a counter order (the customer paid or showed the
+// pickup number). Opens its takeaway bill and sends it to the kitchen.
+export const confirmTakeawayOrder = asyncHandler(async (req, res) => {
+  const found = await findWaitingCounterOrder(req, res);
+  if (!found) return;
+  const { order: waiting, hotelFilter } = found;
+
+  const hotelDoc = await Hotel.findById(waiting.hotel).select("company restaurantBilling");
+  if (!hotelDoc) return res.status(404).json({ success: false, message: "Hotel not found" });
+  const tab = await createTakeawaySession({
+    hotel: hotelDoc,
+    user: req.user,
+    customerName: waiting.customerName,
+    customerPhone: waiting.customerPhone,
+    source: "qr",
+  });
+
+  const order = await Order.findOneAndUpdate(
+    { _id: waiting._id, ...hotelFilter, awaitingCounter: true, status: "pending" },
+    { $set: { awaitingCounter: false, status: "confirmed", counterConfirmedAt: new Date(), counterConfirmedBy: req.user._id, session: tab._id } },
+    { new: true },
+  );
+  if (!order) {
+    await DiningSession.deleteOne({ _id: tab._id, "payments.0": { $exists: false } }).catch(() => {});
+    return res.status(409).json({ success: false, message: "Someone else just dealt with this order. Refresh to see it." });
+  }
+  await recalculateSession(tab._id).catch(() => {});
+  logAudit(req.user._id, "takeaway_confirmed", "order", order._id, { status: "pending" }, { status: "confirmed", session: String(tab._id) }, req);
+
+  const hotelId = order.hotel.toString();
+  try {
+    // The kitchen hears about it now, like any new order.
+    emitToHotelStaff(hotelId, "new-order", {
+      order: order.toObject(),
+      message: `Takeaway #${order.orderNumber} confirmed`,
+      location: `Pickup #${order.orderNumber}`,
+      source: "counter_qr",
+    });
+    emitToHotelStaff(hotelId, "order-status-updated", {
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      status: "confirmed",
+      orderType: "takeaway",
+      updatedAt: new Date(),
+      updatedBy: req.user?.fullname || "Staff",
+      updaterId: req.user?._id?.toString(),
+      message: `Takeaway #${order.orderNumber} confirmed`,
+    });
+    if (order.guestSessionId) {
+      emitToGuestSession(order.guestSessionId, "order-status-update", {
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        status: "confirmed",
+        awaitingCounter: false,
+        updatedAt: new Date(),
+      });
+    }
+  } catch {
+    // Real-time delivery is best-effort; the order is saved.
+  }
+
+  res.json({ success: true, message: `Pickup #${order.orderNumber} sent to the kitchen`, order: counterOrderView(order), sessionId: tab._id });
+});
+
+// POST /api/v1/staff/orders/:orderId/takeaway/reject   { reason? }
+export const rejectTakeawayOrder = asyncHandler(async (req, res) => {
+  const raw = req.body?.reason;
+  if (raw != null && (typeof raw !== "string" || raw.length > 300)) {
+    return res.status(400).json({ success: false, message: "Keep the reason under 300 characters" });
+  }
+  const reason = (raw || "").trim() || "Not accepted at the counter";
+  const found = await findWaitingCounterOrder(req, res);
+  if (!found) return;
+  const { order: waiting, hotelFilter } = found;
+
+  const order = await Order.findOneAndUpdate(
+    { _id: waiting._id, ...hotelFilter, awaitingCounter: true, status: "pending" },
+    { $set: { status: "cancelled", awaitingCounter: false, cancelledAt: new Date(), cancelledBy: req.user._id, cancellationReason: reason } },
+    { new: true },
+  );
+  if (!order) {
+    return res.status(409).json({ success: false, message: "Someone else just dealt with this order. Refresh to see it." });
+  }
+  logAudit(req.user._id, "takeaway_rejected", "order", order._id, { status: "pending" }, { status: "cancelled", reason }, req);
+  try {
+    emitToHotelStaff(order.hotel.toString(), "order-status-updated", {
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      status: "cancelled",
+      orderType: "takeaway",
+      updatedAt: new Date(),
+      updatedBy: req.user?.fullname || "Staff",
+      updaterId: req.user?._id?.toString(),
+      reason,
+      message: `Takeaway #${order.orderNumber} not accepted`,
+    });
+    if (order.guestSessionId) {
+      emitToGuestSession(order.guestSessionId, "order-status-update", {
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        status: "cancelled",
+        reason,
+        updatedAt: new Date(),
+      });
+    }
+  } catch {
+    // best-effort
+  }
+  res.json({ success: true, message: `Pickup #${order.orderNumber} cancelled`, order: { _id: order._id, status: order.status } });
+});
