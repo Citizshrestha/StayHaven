@@ -216,10 +216,9 @@ export const isAuthenticated = async (userId) => {
 
 export const sendResetPasswordOtp = async (email) => {
   try {
+    // Nothing is stored here: localStorage "userId" belongs to the signed-in
+    // guest, and the reset steps identify the account by email.
     const response = await axiosClient.post("/api/v1/auth/sendResetPasswordOtp", { email });
-    if (response.data.success && response.data.userId) {
-      localStorage.setItem("userId", response.data.userId);
-    }
     return response.data;
   } catch (error) {
     if (axios.isAxiosError(error) && error.response) {
@@ -231,9 +230,9 @@ export const sendResetPasswordOtp = async (email) => {
   }
 };
 
-export const verifyResetPasswordOtp = async (userId, otp) => {
+export const verifyResetPasswordOtp = async (email, otp) => {
   try {
-    const response = await axiosClient.post("/api/v1/auth/verifyResetPasswordOtp", { userId, otp });
+    const response = await axiosClient.post("/api/v1/auth/verifyResetPasswordOtp", { email, otp });
     return response.data;
   } catch (error) {
     if (axios.isAxiosError(error) && error.response) {
@@ -245,9 +244,9 @@ export const verifyResetPasswordOtp = async (userId, otp) => {
   }
 };
 
-export const resetPassword = async (userId, newPassword, resetToken) => {
+export const resetPassword = async (email, newPassword, resetToken) => {
   try {
-    const response = await axiosClient.post("/api/v1/auth/resetPassword", { userId, newPassword, resetToken });
+    const response = await axiosClient.post("/api/v1/auth/resetPassword", { email, newPassword, resetToken });
     return response.data;
   } catch (error) {
     if (axios.isAxiosError(error) && error.response) {

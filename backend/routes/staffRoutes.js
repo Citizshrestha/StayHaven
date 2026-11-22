@@ -21,6 +21,7 @@ import {
   changePassword,
   forgotPassword,
   resetPassword,
+  checkResetToken,
   updateProfilePicture,
   updateStaffProfile,
 } from "../controllers/staffController.js";
@@ -87,7 +88,7 @@ import {
 } from "../controllers/notificationController.js";
 import { protect, authorize, requireStaffRole } from "../middleware/authMiddleware.js";
 import { upload } from "../middleware/upload.js";
-import { authLimiter, passwordResetLimiter, sensitiveOpLimiter, writeOperationLimiter, batchLimiter } from "../middleware/rateLimiter.js";
+import { authLimiter, passwordResetLimiter, passwordResetVerifyLimiter, sensitiveOpLimiter, writeOperationLimiter, batchLimiter } from "../middleware/rateLimiter.js";
 import { sanitizeAll } from "../middleware/sanitization.js";
 
 const router = express.Router();
@@ -102,7 +103,8 @@ router.post("/refresh-token", authLimiter, refreshAccessToken);
 router.get("/verify-invite/:token", verifyInviteToken);
 router.post("/complete-onboard", authLimiter, completeOnBoarding);
 router.post("/forgot-password", passwordResetLimiter, forgotPassword);
-router.post("/reset-password", passwordResetLimiter, resetPassword);
+router.post("/reset-password/check", passwordResetVerifyLimiter, checkResetToken);
+router.post("/reset-password", passwordResetVerifyLimiter, resetPassword);
 // Logout identifies the session itself (an expired access token or the refresh
 // cookie is enough) so the server-side refresh token is always revoked.
 router.post("/logout", staffLogout);

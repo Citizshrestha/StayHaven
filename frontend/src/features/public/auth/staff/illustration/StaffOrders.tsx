@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { BedDouble, Receipt, UtensilsCrossed, Armchair } from 'lucide-react'
-import { Badge, Bar, Collapse, Count, Spinner, Stage, Window, type Act } from '../../../../../shared/stageshow/kit'
+import { Badge, Bar, Collapse, Count, Spinner, Stage, Window, type Act } from '../../../../../shared/animated-scenes'
 import './orders.css'
 
 // StayHaven staff login, left panel: a hotel's live orders. A room-service

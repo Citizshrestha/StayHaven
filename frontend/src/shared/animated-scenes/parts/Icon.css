@@ -1,0 +1,8 @@
+/* Icon */
+
+@layer animated-scenes {
+  .ss-icon {
+    display: block;
+    flex-shrink: 0;
+  }
+}

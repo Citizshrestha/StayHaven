@@ -13,10 +13,15 @@ import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import { toast } from 'react-toastify';
 import { Lock, Mail, Eye, EyeOff, ArrowRight, Shield, Clock, Star, Info } from 'lucide-react';
 import { finishSignIn, staffAccountFrom } from './afterSignIn';
+import GuestAuthLayout from './GuestAuthLayout';
 import StaffAccountNotice from './StaffAccountNotice';
 
 const GOOGLE_ENABLED = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
-const Logo = ({ className }) => <img src="/logo.png" alt="" aria-hidden="true" width="64" height="64" className={className} />;
+const GUEST_POINTS = [
+  { icon: Shield, title: 'Your bookings in one place', desc: 'See, pay for and cancel your stays' },
+  { icon: Clock, title: 'During your stay', desc: 'Order room service and ask for towels, cleaning or repairs' },
+  { icon: Star, title: 'After your stay', desc: 'Get your receipts and review the hotel' },
+];
 
 const GuestDashboardLogin = () => {
   const navigate = useNavigate();
@@ -27,7 +32,11 @@ const GuestDashboardLogin = () => {
   const toRegister = () => navigate(`/register${location.search}`, { state: location.state });
 
   const [formData, setFormData] = useState({
-    email: '',
+    // The staff login and the password pages link here with ?email= filled in.
+    email: (() => {
+      const fromLink = (new URLSearchParams(location.search).get('email') || '').trim().slice(0, 254);
+      return /^[^\s@]+@[^\s@]+$/.test(fromLink) ? fromLink : '';
+    })(),
     password: '',
   });
 
@@ -95,69 +104,11 @@ const GuestDashboardLogin = () => {
   };
 
   return (
-    <div className="relative min-h-screen bg-linear-to-br from-teal-50 via-emerald-50 to-cyan-50 dark:from-gray-950 dark:via-slate-900 dark:to-gray-950 flex items-center justify-center p-4">
-      {/* Background Pattern */}
-      <div className="absolute inset-0 opacity-5">
-        <div className="absolute inset-0" style={{
-          backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%2314b8a6' fill-opacity='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
-        }}></div>
-      </div>
-
-      <div className="relative z-10 w-full max-w-6xl grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-        {/* Left Side - Branding & Features */}
-        <div className="hidden md:block space-y-8">
-          <div>
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-16 h-16 bg-white dark:bg-slate-100 rounded-2xl flex items-center justify-center shadow-xl p-2">
-                <Logo className="w-full h-full object-contain" />
-              </div>
-              <div>
-                <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100">
-                  Stay<span className="text-teal-600">Haven</span>
-                </h1>
-                <p className="text-sm text-gray-600 dark:text-gray-400">Guest Portal</p>
-              </div>
-            </div>
-            <h2 className="text-3xl font-bold text-gray-900 dark:text-gray-100 mb-4">
-              Welcome Back to Your Stay
-            </h2>
-            <p className="text-lg text-gray-600 dark:text-gray-400 leading-relaxed">
-              Access your personalized dashboard to manage bookings, order room service, and enjoy a seamless hotel experience.
-            </p>
-          </div>
-
-          {/* Features */}
-          <div className="space-y-4">
-            {[
-              { icon: Shield, title: 'Your bookings in one place', desc: 'See, pay for and cancel your stays' },
-              { icon: Clock, title: 'During your stay', desc: 'Order room service and ask for towels, cleaning or repairs' },
-              { icon: Star, title: 'After your stay', desc: 'Get your receipts and review the hotel' },
-            ].map((feature, idx) => (
-              <div key={idx} className="flex items-start gap-4 p-4 bg-white/60 dark:bg-slate-900/60 backdrop-blur-sm rounded-xl border border-teal-100 dark:border-slate-700">
-                <div className="w-12 h-12 bg-linear-to-br from-teal-100 to-emerald-100 dark:from-slate-800 dark:to-slate-700 rounded-lg flex items-center justify-center shrink-0">
-                  <feature.icon className="w-6 h-6 text-teal-600" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-1">{feature.title}</h3>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">{feature.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Right Side - Login Form */}
-        <div className="bg-white dark:bg-gray-900 rounded-3xl shadow-2xl p-8 md:p-10 border border-gray-100 dark:border-gray-800">
-          {/* Mobile Logo */}
-          <div className="md:hidden flex items-center justify-center gap-3 mb-8">
-            <div className="w-12 h-12 bg-white dark:bg-slate-100 rounded-xl flex items-center justify-center shadow-lg p-1.5 border border-gray-100">
-              <Logo className="w-full h-full object-contain" />
-            </div>
-            <span className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-              Stay<span className="text-teal-600">Haven</span>
-            </span>
-          </div>
-
+    <GuestAuthLayout
+      heading="Welcome Back to Your Stay"
+      intro="Access your personalized dashboard to manage bookings, order room service, and enjoy a seamless hotel experience."
+      features={GUEST_POINTS}
+    >
           <div className="text-center mb-8">
             <h3 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Sign in to StayHaven</h3>
             <p className="text-gray-600 dark:text-gray-400">Manage your bookings, stay and room service</p>
@@ -282,9 +233,7 @@ const GuestDashboardLogin = () => {
           <p className="mt-4 p-3 bg-teal-50 dark:bg-teal-900/20 rounded-xl border border-teal-100 dark:border-teal-900/40 text-xs text-gray-700 dark:text-gray-300 text-center">
             Booked at the hotel desk? Sign in with the email and password the hotel sent you.
           </p>
-        </div>
-      </div>
-    </div>
+    </GuestAuthLayout>
   );
 };
 
