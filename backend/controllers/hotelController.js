@@ -691,6 +691,34 @@ export const updateHotelStatus = asyncHandler(async (req, res) => {
   });
 });
 
+// @desc    Hide an approved hotel from guests, or show it again
+// @route   PATCH /api/hotels/:id/visibility   body: { isActive: boolean }
+// @access  Private (Super Admin)
+export const setHotelVisibility = asyncHandler(async (req, res) => {
+  const { isActive } = req.body;
+  if (typeof isActive !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'isActive (true or false) is required' });
+  }
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'Hotel not found' });
+  }
+  const hotel = await Hotel.findOne({ _id: req.params.id, deletedAt: null });
+  if (!hotel) return res.status(404).json({ success: false, message: 'Hotel not found' });
+  // Only an approved hotel can be on the public site; the others are still waiting on, or failed, review.
+  if (hotel.status !== 'approved') {
+    return res.status(409).json({ success: false, message: 'Only an approved hotel can be shown or hidden. Approve it first.' });
+  }
+  const before = { isActive: hotel.isActive };
+  hotel.isActive = isActive;
+  await hotel.save({ validateModifiedOnly: true });
+  await logAudit(req.user?._id, isActive ? 'show_hotel' : 'hide_hotel', 'hotel', hotel._id, before, { isActive }, req);
+  res.status(200).json({
+    success: true,
+    message: isActive ? 'Hotel is visible to guests' : 'Hotel is hidden from guests',
+    hotel: { _id: hotel._id, name: hotel.name, isActive: hotel.isActive },
+  });
+});
+
 // @desc    Toggle featured status (Admin only)
 // @route   PATCH /api/hotels/:id/featured
 // @access  Private (Admin)
