@@ -68,6 +68,22 @@ export const passwordResetLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Checking a reset code and saving the new password. Kept apart from the
+// request limiter above: sharing one counter of 5 meant send + check + save,
+// plus one typo or resend, locked a person out of their own reset for 15
+// minutes. Each code still allows only 5 wrong guesses (OTP attempts).
+export const passwordResetVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isDev ? 200 : 20,
+  store: redisStore("password-reset-verify"),
+  message: {
+    success: false,
+    message: "Too many attempts. Please wait 15 minutes and try again.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // General API — high enough for dashboards with polling/auto-refresh
 // For real-time order management: ~1 request/second = 900 requests/15min per user
 // With 5 concurrent users = 4500 requests/15min

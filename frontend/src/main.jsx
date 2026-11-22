@@ -4,6 +4,9 @@ import './index.css'
 import './core/utils/toastBehavior'
 import App from './app/App.jsx'
 import { ThemeProvider } from './core/context/ThemeContext'
+import { installStaleBuildReload } from './core/utils/staleBuild'
+
+installStaleBuildReload()
 
 // Suppress browser extension errors (cookie managers, translation extensions, etc.)
 window.addEventListener('unhandledrejection', (event) => {

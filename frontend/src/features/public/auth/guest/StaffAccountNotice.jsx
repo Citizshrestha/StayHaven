@@ -15,7 +15,7 @@ const StaffAccountNotice = ({ message, email }) => {
       <BriefcaseBusiness className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
       <div className="min-w-0">
         <p className="text-sm font-semibold">{message}</p>
-        {email && <p className="mt-0.5 break-all text-sm opacity-80">{email}</p>}
+        {email && <p className="mt-0.5 [overflow-wrap:anywhere] text-sm opacity-80">{email}</p>}
         <Link
           to={href}
           className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-teal-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-teal-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"

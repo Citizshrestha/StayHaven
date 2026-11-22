@@ -125,6 +125,12 @@ export const forgotPassword = async (email) => {
   return response.data;
 }
 
+// Is a reset link still usable? { valid, email?, message? }
+export const checkResetToken = async (token) => {
+  const response = await axiosClient.post("/api/v1/staff/reset-password/check", { token });
+  return response.data;
+}
+
 export const resetPassword = async (token, newPassword) => {
   const response = await axiosClient.post("/api/v1/staff/reset-password", { token, newPassword });
   return response.data;
