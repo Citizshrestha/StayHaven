@@ -42,30 +42,48 @@ body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1e293b;bac
 .num{font-size:28px;font-weight:800;margin-bottom:16px;overflow-wrap:anywhere}
 .qr{width:220px;height:220px;max-width:100%;image-rendering:pixelated}
 .grid .num{font-size:18px}.grid .qr{width:150px;height:150px}
-.hint{margin-top:12px;font-size:13px;color:#64748b}
+.hint{margin-top:12px;font-size:13px;color:#64748b}.hint+.hint{margin-top:4px}
+.single .hint{font-size:16px}.single .hint+.hint{font-size:15px}
+.steps{display:flex;justify-content:center;gap:10px;margin-top:20px;flex-wrap:wrap}
+.step{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:#1e293b}
+.step b{width:28px;height:28px;border-radius:50%;background:#0f766e;color:#fff;display:inline-grid;place-items:center;font-size:14px}
+.single .num{font-size:34px}.poster .qr{width:300px;height:300px}
 .header{text-align:center;margin-bottom:20px}.header h1{font-size:22px;overflow-wrap:anywhere}
 @media screen and (max-width:600px){.sheet{grid-template-columns:repeat(min(var(--cols),2),1fr)}}`;
+
+/** Printed under table and counter QRs, in English and Nepali. */
+export const ORDER_HINTS = [
+  'Scan to see the menu and order. No app, no login.',
+  'मेनु हेर्न र अर्डर गर्न स्क्यान गर्नुहोस्। एप वा लगइन चाहिँदैन।',
+];
 
 /**
  * Opens a print window for one or many QR codes. Every interpolated value is
  * HTML-escaped and image sources are restricted to data:image / http(s).
  * items: [{ label: 'Table 5', image }]
+ * hint: a line, or a list of lines, under each QR. steps: short numbered
+ * instructions (single-QR posters only). poster: larger QR for a wall/counter.
  */
-export function printQrSheet({ items, hotelName = '', hint = '', title = 'QR codes' }) {
+export function printQrSheet({ items, hotelName = '', hint = '', title = 'QR codes', steps = [], poster = false }) {
   const printable = (items || []).filter((i) => safeImageSrc(i.image));
   if (!printable.length) { toast.error('No QR codes to print'); return; }
   const w = window.open('', '_blank');
   if (!w) { toast.error('Popup blocked. Allow popups to print.'); return; }
   const single = printable.length === 1;
   const cols = single ? 1 : 3;
+  const hints = (Array.isArray(hint) ? hint : [hint]).filter(Boolean);
+  const stepsHtml = single && steps.length
+    ? `<div class="steps">${steps.map((s, n) => `<span class="step"><b>${n + 1}</b>${escapeHtml(s)}</span>`).join('')}</div>`
+    : '';
   const cells = printable.map((i) => `<div class="item">
     ${hotelName ? `<p class="hotel">${escapeHtml(hotelName)}</p>` : ''}
     <h2 class="num">${escapeHtml(i.label)}</h2>
     <img class="qr" src="${safeImageSrc(i.image)}" alt="${escapeHtml(`QR code for ${i.label}`)}"/>
-    ${hint ? `<p class="hint">${escapeHtml(hint)}</p>` : ''}
+    ${hints.map((h) => `<p class="hint">${escapeHtml(h)}</p>`).join('')}
+    ${stepsHtml}
   </div>`).join('');
   w.document.write(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>${PRINT_CSS}</style></head>
-<body class="${single ? 'single' : 'grid'}">${single ? '' : `<div class="header"><h1>${escapeHtml(title)}</h1></div>`}
+<body class="${single ? 'single' : 'grid'}${poster ? ' poster' : ''}">${single ? '' : `<div class="header"><h1>${escapeHtml(title)}</h1></div>`}
 <div class="sheet" style="--cols:${cols}">${cells}</div></body></html>`);
   w.document.close();
   // Print once images have decoded (no inline script needed in the popup)

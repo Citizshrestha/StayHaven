@@ -358,7 +358,7 @@ const GuestRoomView = () => {
       }
     } catch (err) {
       const message = err?.response?.data?.message || err.message || 'Failed to place order';
-      if (err?.response?.status === 400 || err?.response?.status === 404) {
+      if ([400, 404].includes(err?.status ?? err?.response?.status)) {
         pendingOrderKeyRef.current = null;
       }
       // Surfaced inline on the checkout screen, not as a full-page error —

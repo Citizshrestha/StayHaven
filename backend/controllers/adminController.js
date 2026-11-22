@@ -3,6 +3,7 @@ import { Hotel } from "../models/hotel.schema.js";
 import { Booking } from "../models/booking.schema.js";
 import { Company } from "../models/company.schema.js";
 import { Role } from "../models/role.schema.js";
+import { Notification } from "../models/notification.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { searchRegex, parsePaging } from "../utils/searchQuery.js";
 import { logAudit } from "../middleware/auditLogger.js";
@@ -52,6 +53,43 @@ const auditUser = (user) => ({
   isActive: user.isActive,
   isDeleted: user.isDeleted,
 });
+
+// Which hotels each account belongs to, for User Management:
+//  - staff (hotel admin, manager, reception, waiter, kitchen, ...): the hotels
+//    they are assigned to
+//  - owners: every hotel of their company (and any they own directly)
+//  - guests and superadmins: none (a guest can book any hotel)
+const hotelsForUsers = async (users) => {
+  const list = Array.isArray(users) ? users : [users];
+  const assignedIds = new Set();
+  const companyIds = new Set();
+  const ownerIds = [];
+  for (const u of list) {
+    (u.assignedProperties || []).forEach((h) => assignedIds.add(String(h?._id || h)));
+    if (effectiveRole(u) === "owner") {
+      ownerIds.push(u._id);
+      if (u.company) companyIds.add(String(u.company?._id || u.company));
+    }
+  }
+  const [assigned, owned] = await Promise.all([
+    assignedIds.size ? Hotel.find({ _id: { $in: [...assignedIds] } }).select("name deletedAt company owner").lean() : [],
+    companyIds.size || ownerIds.length
+      ? Hotel.find({ deletedAt: null, $or: [{ company: { $in: [...companyIds] } }, { owner: { $in: ownerIds } }] }).select("name company owner").lean()
+      : [],
+  ]);
+  const byId = new Map(assigned.map((h) => [String(h._id), h]));
+  const view = (h) => ({ _id: h._id, name: h.name, deleted: Boolean(h.deletedAt) });
+  return new Map(list.map((u) => {
+    let hotels = (u.assignedProperties || []).map((h) => byId.get(String(h?._id || h))).filter(Boolean);
+    if (effectiveRole(u) === "owner") {
+      const company = u.company ? String(u.company?._id || u.company) : null;
+      const mine = owned.filter((h) => (company && String(h.company) === company) || String(h.owner) === String(u._id));
+      const seen = new Set(hotels.map((h) => String(h._id)));
+      hotels = [...hotels, ...mine.filter((h) => !seen.has(String(h._id)))];
+    }
+    return [String(u._id), hotels.map(view)];
+  }));
+};
 
 const normalizeStatusFilter = (status) => {
   if (!status) return undefined;
@@ -116,6 +154,8 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
     .limit(limit);
 
   const total = await User.countDocuments(query);
+  const hotelMap = await hotelsForUsers(users);
+  const rows = users.map((u) => ({ ...u.toObject(), hotels: hotelMap.get(String(u._id)) || [] }));
 
   // Whole-platform figures for the cards (not just this page of the list).
   const everyone = { isDeleted: { $ne: true }, _id: { $ne: req.user._id } };
@@ -135,7 +175,7 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
     total,
     totalPages: Math.ceil(total / limit),
     currentPage: page,
-    users,
+    users: rows,
     stats: { all, active, suspended, new30d: newUsers, signedIn30d: signedIn30, deleted },
   });
 });
@@ -238,10 +278,13 @@ export const getUserById = asyncHandler(async (req, res) => {
     totalSpent: spendAgg[0]?.total || 0,
   };
 
+  const hotels = (await hotelsForUsers([user])).get(String(user._id)) || [];
+
   res.status(200).json({
     success: true,
     data: {
       user,
+      hotels,
       stats: bookingStats,
     },
   });
@@ -796,6 +839,57 @@ export const restoreUser = asyncHandler(async (req, res) => {
     success: true,
     message: `${user.fullname || user.email} has been restored and can sign in again`,
     data: { userId: user._id },
+  });
+});
+
+// @desc    Permanently delete an account that is already in the Deleted tab
+// @route   DELETE /api/v1/users/admin/:id/permanent   { confirmEmail }
+// @access  Superadmin
+// The account and its personal data (sign-in, notifications) are removed for
+// good. Bookings, payments, orders, invoices and audit logs stay, because the
+// hotels and StayHaven must keep financial records; the guest's name and
+// contact on each booking are kept on the booking itself.
+export const permanentlyDeleteUser = asyncHandler(async (req, res) => {
+  if (!ensureSuperadmin(req, res) || !ensureObjectId(res, req.params.id, "user id")) return;
+  const user = await User.findById(req.params.id).populate("role", "name");
+  if (!user) return res.status(404).json({ success: false, message: "User not found" });
+  if (!user.isDeleted) {
+    return res.status(409).json({ success: false, message: "Delete the account first. Permanent deletion is only for accounts in the Deleted tab." });
+  }
+  if (String(user._id) === String(req.user._id) || effectiveRole(user) === "superadmin") {
+    return res.status(403).json({ success: false, message: "A superadmin account can’t be permanently deleted here" });
+  }
+  const confirm = typeof req.body?.confirmEmail === "string" ? req.body.confirmEmail.trim().toLowerCase() : "";
+  if (!confirm || confirm !== String(user.email || "").toLowerCase()) {
+    return res.status(400).json({ success: false, message: "Type the account’s email address to confirm" });
+  }
+
+  // Things that would be left without an owner.
+  const [ownsHotel, ownsCompany, currentStay] = await Promise.all([
+    Hotel.exists({ owner: user._id, deletedAt: null }),
+    Company.exists({ owner: user._id }),
+    Booking.exists({ user: user._id, status: { $in: ["Pending", "Confirmed", "Checked-In"] }, checkOut: { $gte: new Date() } }),
+  ]);
+  if (ownsHotel || ownsCompany) {
+    return res.status(409).json({ success: false, message: "This account owns a hotel company. Give the hotels a new owner or delete them first." });
+  }
+  if (currentStay) {
+    return res.status(409).json({ success: false, message: "This guest has a current or upcoming stay. Cancel or finish it first." });
+  }
+
+  // Keep the guest's name and contact on their bookings before the account goes.
+  await Booking.updateMany(
+    { user: user._id, $or: [{ "guestInfo.name": { $in: [null, ""] } }, { guestInfo: { $exists: false } }] },
+    { $set: { "guestInfo.name": user.fullname || user.username || "Former guest", "guestInfo.email": user.email, ...(user.contact ? { "guestInfo.phone": user.contact } : {}) } },
+  );
+  await Notification.deleteMany({ user: user._id }).catch(() => {});
+  const before = auditUser(user);
+  await User.deleteOne({ _id: user._id, isDeleted: true });
+  await logAudit(req.user._id, "permanently_delete_user", "user", user._id, before, { permanentlyDeleted: true }, req);
+
+  res.status(200).json({
+    success: true,
+    message: `${user.fullname || user.email} has been permanently deleted from StayHaven`,
   });
 });
 

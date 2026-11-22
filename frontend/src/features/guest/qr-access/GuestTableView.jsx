@@ -10,7 +10,7 @@ import {
   requestBill,
   getTableTab,
 } from '../../../core/api/services/guestQr.service';
-import { getOrCreateGuestSessionId, generateIdempotencyKey } from './guestSession';
+import { getOrCreateGuestSessionId, generateIdempotencyKey, rememberedGuestName, rememberGuestName } from './guestSession';
 import { formatMoney } from '../dashboard/utils/format';
 import '../dashboard/styles/guest-tokens.css';
 import './GuestQR.css';
@@ -79,7 +79,7 @@ const GuestTableView = () => {
   const [activeCategory, setActiveCategory] = useState('All');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState(() => readPersistedCart(token));
-  const [customerInfo, setCustomerInfo] = useState({ name: '', phone: '', notes: '' });
+  const [customerInfo, setCustomerInfo] = useState(() => ({ name: rememberedGuestName(), phone: '', notes: '' }));
   const [orderPlaced, setOrderPlaced] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   // 'idle' | 'sent' — reflects that the request was persisted server-side, not
@@ -288,10 +288,7 @@ const GuestTableView = () => {
 
   // Place order
   const handlePlaceOrder = async () => {
-    if (!customerInfo.name.trim()) {
-      toast.error('Please enter your name');
-      return;
-    }
+    // The table identifies the party, so a name is optional here.
     if (cart.length === 0) {
       toast.error('Your cart is empty');
       return;
@@ -325,6 +322,7 @@ const GuestTableView = () => {
       const response = await createGuestOrder(orderData);
       if (response.success) {
         pendingOrderKeyRef.current = null;
+        rememberGuestName(customerInfo.name);
         setOrderPlaced(response.order);
         loadTab();
         setCart([]);
@@ -337,7 +335,7 @@ const GuestTableView = () => {
       // A menu item became unavailable or the hotel/table context is stale —
       // the retry key would only reproduce the same failure, so drop it and
       // let the guest see the current menu state before trying again.
-      if (err?.response?.status === 400 || err?.response?.status === 404) {
+      if ([400, 404].includes(err?.status ?? err?.response?.status)) {
         pendingOrderKeyRef.current = null;
       }
       toast.error(message);
@@ -636,6 +634,15 @@ const GuestTableView = () => {
             </div>
           </div>
 
+          <button
+            type="button"
+            className="guest-help-link guest-help-link--top"
+            onClick={() => handleCallWaiter('Please help me order')}
+            disabled={actionLoading}
+          >
+            {waiterCallState === 'sent' ? 'A waiter is coming to help you' : 'Need help? Ask a waiter to take your order'}
+          </button>
+
           <div className="guest-menu-search">
             <label className="guest-sr-only" htmlFor="guest-menu-search-input">
               Search the menu
@@ -862,15 +869,15 @@ const GuestTableView = () => {
             <div className="guest-form">
               <div className="guest-form-group">
                 <label className="guest-form-label" htmlFor="guest-name">
-                  <span aria-hidden="true">{Icons.User}</span> Your name *
+                  <span aria-hidden="true">{Icons.User}</span> Your name (optional)
                 </label>
                 <input
                   id="guest-name"
                   type="text"
                   className="guest-form-input"
-                  placeholder="Enter your name"
+                  placeholder="So the waiter knows who ordered"
                   autoComplete="name"
-                  required
+                  maxLength={60}
                   value={customerInfo.name}
                   onChange={(e) => setCustomerInfo(prev => ({ ...prev, name: e.target.value }))}
                 />
@@ -930,6 +937,14 @@ const GuestTableView = () => {
             <p className="guest-payment-note">
               No payment needed now — this is added to your table bill.
             </p>
+            <button
+              type="button"
+              className="guest-help-link"
+              onClick={() => handleCallWaiter('Please help me order')}
+              disabled={actionLoading}
+            >
+              {waiterCallState === 'sent' ? 'A waiter is coming to help you' : 'Prefer to order with a person? Ask a waiter'}
+            </button>
           </>
         )}
       </div>

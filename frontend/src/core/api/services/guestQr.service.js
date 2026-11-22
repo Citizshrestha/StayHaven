@@ -1,5 +1,13 @@
 import axiosClient from '../client';
 
+// The server's message plus its HTTP status (err.status), so a page can tell a
+// refused request (4xx) from a network failure.
+const withStatus = (error) => {
+  const data = error?.response?.data;
+  if (!data || typeof data !== 'object') return error;
+  return Object.assign(new Error(data.message || 'Request failed'), data, { status: error.response.status });
+};
+
 // =====================================================
 // GUEST PUBLIC API (No Authentication Required)
 // These endpoints are accessed after QR code scanning
@@ -10,7 +18,7 @@ export const validateTableToken = async (token) => {
     const response = await axiosClient.get(`/api/v1/guest/table/${token}`);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -19,7 +27,7 @@ export const validateRoomToken = async (token) => {
     const response = await axiosClient.get(`/api/v1/guest/room/${token}`);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -31,7 +39,7 @@ export const getGuestMenu = async (hotelId, category = null) => {
     const response = await axiosClient.get(url);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -40,7 +48,7 @@ export const createGuestOrder = async (orderData) => {
     const response = await axiosClient.post('/api/v1/guest/order', orderData);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -51,7 +59,7 @@ export const getGuestOrderStatus = async (orderId, guestSessionId) => {
     });
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -61,7 +69,7 @@ export const createRoomRequest = async (data) => {
     const response = await axiosClient.post('/api/v1/guest/room-request', data);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -71,7 +79,7 @@ export const getRoomRequests = async (token, guestSessionId) => {
     const response = await axiosClient.get(`/api/v1/guest/room/${token}/requests`, { params: { guestSessionId } });
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -81,7 +89,7 @@ export const getTableTab = async (token, guestSessionId) => {
     const response = await axiosClient.get(`/api/v1/guest/table/${token}/tab`, { params: { guestSessionId } });
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -90,7 +98,7 @@ export const callWaiter = async (data) => {
     const response = await axiosClient.post('/api/v1/guest/call-waiter', data);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -99,7 +107,7 @@ export const requestBill = async (data) => {
     const response = await axiosClient.post('/api/v1/guest/request-bill', data);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -112,7 +120,7 @@ export const createTable = async (tableData) => {
     const response = await axiosClient.post('/api/v1/tables', tableData);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -123,7 +131,7 @@ export const getTables = async (filters = {}) => {
     const response = await axiosClient.get(url);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -132,7 +140,7 @@ export const getTableById = async (tableId) => {
     const response = await axiosClient.get(`/api/v1/tables/${tableId}`);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -141,7 +149,7 @@ export const updateTable = async (tableId, tableData) => {
     const response = await axiosClient.put(`/api/v1/tables/${tableId}`, tableData);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -150,7 +158,7 @@ export const deleteTable = async (tableId) => {
     const response = await axiosClient.delete(`/api/v1/tables/${tableId}`);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -159,7 +167,7 @@ export const batchCreateTables = async (data) => {
     const response = await axiosClient.post('/api/v1/tables/batch', data);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -168,7 +176,7 @@ export const generateTableQR = async (tableId, regenerate = false) => {
     const response = await axiosClient.post(`/api/v1/tables/${tableId}/generate-qr`, { regenerate });
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -177,7 +185,7 @@ export const updateTableStatus = async (tableId, status) => {
     const response = await axiosClient.patch(`/api/v1/tables/${tableId}/status`, { status });
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -186,7 +194,7 @@ export const getTableQRDownload = async (tableId) => {
     const response = await axiosClient.get(`/api/v1/tables/${tableId}/qr-download`);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -200,7 +208,7 @@ export const getRooms = async (hotelId, filters = {}) => {
     const response = await axiosClient.get(`/api/v1/rooms?${queryParams}`);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -209,7 +217,7 @@ export const generateRoomQR = async (roomId, regenerate = false) => {
     const response = await axiosClient.post(`/api/v1/rooms/${roomId}/generate-qr`, { regenerate });
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -218,7 +226,7 @@ export const batchGenerateRoomQR = async (hotelId, regenerate = false) => {
     const response = await axiosClient.post('/api/v1/rooms/batch-generate-qr', { hotelId, regenerate });
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -227,7 +235,7 @@ export const toggleRoomQR = async (roomId) => {
     const response = await axiosClient.patch(`/api/v1/rooms/${roomId}/toggle-qr`);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -236,7 +244,7 @@ export const getRoomQRDownload = async (roomId) => {
     const response = await axiosClient.get(`/api/v1/rooms/${roomId}/qr-download`);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
@@ -245,7 +253,7 @@ export const getAllRoomQRCodes = async (hotelId) => {
     const response = await axiosClient.get(`/api/v1/rooms/qr-codes/${hotelId}`);
     return response.data;
   } catch (error) {
-    throw error.response?.data || error;
+    throw withStatus(error);
   }
 };
 
