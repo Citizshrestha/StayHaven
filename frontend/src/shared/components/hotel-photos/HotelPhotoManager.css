@@ -1,0 +1,106 @@
+/* Hotel photo manager. Uses the hotel-admin tokens when present, with
+   fallbacks for pages that don't define them (superadmin). */
+.hp {
+  --hp-accent: var(--ha-primary, #0f9f8c);
+  --hp-accent-strong: var(--ha-primary-strong, #0b7a6c);
+  --hp-accent-soft: var(--ha-primary-soft, #ccfbf1);
+  --hp-text: var(--ha-text, #111827);
+  --hp-muted: var(--ha-text-subtle, #6b7280);
+  --hp-border: var(--ha-border, #e5e7eb);
+  --hp-surface: var(--ha-surface, #ffffff);
+  --hp-sunken: var(--ha-surface-sunken, #f9fafb);
+  --hp-danger: var(--ha-danger, #dc2626);
+  --hp-info-bg: var(--ha-info-bg, #eff6ff);
+  --hp-info-text: var(--ha-info-text, #1e40af);
+  --hp-radius: var(--ha-radius-md, 10px);
+  display: flex; flex-direction: column; gap: 12px;
+  border-radius: var(--hp-radius);
+  transition: box-shadow 150ms ease-out;
+}
+.hp--drag { box-shadow: 0 0 0 2px var(--hp-accent); }
+
+.hp__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hp__count { margin: 0; font-size: 13px; color: var(--hp-muted); }
+.hp__file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+.hp__add, .hp__btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px;
+  border-radius: 8px; border: 1px solid var(--hp-border); background: var(--hp-surface);
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--hp-text); cursor: pointer;
+}
+.hp__add { border-color: var(--hp-accent); color: var(--hp-accent-strong); }
+.hp__add:hover:not(:disabled), .hp__btn:hover:not(:disabled) { background: var(--hp-sunken); }
+.hp__add:disabled, .hp__btn:disabled, .hp__icon:disabled { opacity: 0.5; cursor: not-allowed; }
+.hp__btn--danger { background: var(--hp-danger); border-color: var(--hp-danger); color: #fff; }
+.hp__btn--danger:hover:not(:disabled) { background: var(--hp-danger); filter: brightness(0.92); }
+
+.hp__notice {
+  margin: 0; display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px;
+  border-radius: var(--hp-radius); background: var(--hp-info-bg); color: var(--hp-info-text); font-size: 13px;
+}
+.hp__notice svg { flex: none; margin-top: 1px; }
+
+.hp__grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px;
+}
+.hp__tile {
+  position: relative; aspect-ratio: 4 / 3; border-radius: var(--hp-radius); overflow: hidden;
+  background: var(--hp-sunken); border: 1px solid var(--hp-border);
+}
+.hp__tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hp__tile--cover { grid-column: span 2; grid-row: span 2; border-color: var(--hp-accent); }
+
+.hp__badge {
+  position: absolute; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border-radius: 999px; background: var(--hp-accent); color: #fff;
+  font-size: 11px; font-weight: 700;
+}
+
+.hp__actions {
+  position: absolute; inset: auto 6px 6px auto; display: flex; gap: 4px;
+  opacity: 0; transform: translateY(4px); transition: opacity 150ms ease-out, transform 150ms ease-out;
+}
+.hp__tile:hover .hp__actions, .hp__tile:focus-within .hp__actions { opacity: 1; transform: none; }
+@media (hover: none) { .hp__actions { opacity: 1; transform: none; } }
+.hp__icon {
+  width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 0; cursor: pointer;
+  background: rgba(255, 255, 255, 0.94); color: #111827; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.hp__icon:hover:not(:disabled) { background: #fff; color: var(--hp-accent-strong); }
+.hp__icon--danger:hover:not(:disabled) { color: var(--hp-danger); }
+.hp__icon:focus-visible, .hp__add:focus-visible, .hp__btn:focus-visible, .hp__tile--drop button:focus-visible {
+  outline: 2px solid var(--hp-accent); outline-offset: 2px;
+}
+
+.hp__confirm {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(17, 24, 39, 0.72); color: #fff; font-size: 13px; font-weight: 600; text-align: center; padding: 8px;
+}
+.hp__confirm > div { display: flex; gap: 6px; }
+
+.hp__tile--loading {
+  display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--hp-accent-strong);
+  background: linear-gradient(100deg, var(--hp-sunken) 30%, var(--hp-accent-soft) 50%, var(--hp-sunken) 70%);
+  background-size: 300% 100%; animation: hp-shimmer 1.4s linear infinite;
+}
+@keyframes hp-shimmer { from { background-position: 100% 0; } to { background-position: -200% 0; } }
+
+.hp__tile--drop { border: 2px dashed var(--hp-border); background: var(--hp-surface); }
+.hp__tile--drop button {
+  width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 10px; border: 0; background: none; font: inherit; color: var(--hp-muted); cursor: pointer; text-align: center;
+}
+.hp__tile--drop strong { font-size: 13px; color: var(--hp-text); }
+.hp__tile--drop small { font-size: 11px; line-height: 1.35; }
+.hp__tile--drop:hover { border-color: var(--hp-accent); }
+.hp__tile--drop:hover button { color: var(--hp-accent-strong); }
+
+@media (max-width: 520px) {
+  .hp__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .hp__tile--cover { grid-row: span 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hp__actions, .hp { transition: none; }
+  .hp__tile--loading { animation: none; }
+}

@@ -36,7 +36,7 @@ export default function HotelSettings({ hotel, loaded, onChanged }) {
 
   useEffect(() => { setName(hotel?.name || ''); setNameError(''); }, [hotel?._id, hotel?.name]);
 
-  const header = <PageHeader title="Hotel Settings" subtitle="Your hotel's name and logo, as your team sees them in this dashboard." />;
+  const header = <PageHeader title="Hotel Settings" subtitle="Your hotel's name and logo. Photos, description and everything else guests see are in Hotel Listing." />;
 
   if (!loaded) {
     return (

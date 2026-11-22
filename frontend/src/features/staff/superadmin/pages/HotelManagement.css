@@ -2769,3 +2769,13 @@
 .hm-logo-pick:focus-within { outline: 2px solid #00BFA6; outline-offset: 2px; }
 .hm-hero-title { display: flex; align-items: center; gap: 0.6rem; }
 .hm-hero-logo { width: 40px; height: 40px; border-radius: 10px; background: #fff; object-fit: contain; padding: 3px; flex: none; }
+
+/* Photos in the hotel form */
+.hm-photo-note { margin: 0 0 0.75rem; font-size: 0.82rem; color: #6b7280; }
+.hm-preview-item { position: relative; }
+.hm-preview-item button {
+  position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%;
+  border: 0; background: #111827; color: #fff; font-size: 14px; line-height: 1; cursor: pointer;
+  display: grid; place-items: center;
+}
+.hm-preview-item button:focus-visible { outline: 2px solid #00bfa6; outline-offset: 2px; }
