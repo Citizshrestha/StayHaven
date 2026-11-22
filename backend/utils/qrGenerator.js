@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import cloudinary from '../config/cloudinary.js';
+import { getFrontendUrl } from './frontendUrl.js';
 
 /**
  * QR Code Generator Utility
@@ -8,9 +9,7 @@ import cloudinary from '../config/cloudinary.js';
  */
 
 // Base URL for the guest portal - should be set in environment variables
-const getBaseUrl = () => {
-  return process.env.FRONTEND_URL || 'http://localhost:5173';
-};
+const getBaseUrl = () => getFrontendUrl();
 
 /**
  * Upload base64 image to Cloudinary

@@ -24,6 +24,7 @@ import { logAudit } from "../middleware/auditLogger.js";
 import { accountBlock, staffAccountBlock, sendAccountBlock } from "../utils/accountStatus.js";
 import { effectiveRole } from "../utils/roles.js";
 
+import { getFrontendUrl } from "../utils/frontendUrl.js";
 // Signing up means agreeing to the Terms of Service and Privacy Policy. The
 // versions live at that moment are stored on the account.
 const TERMS_REQUIRED = { success: false, message: "Please agree to the Terms of Service and Privacy Policy." };
@@ -310,7 +311,7 @@ Hello ${username} 🌟,
 Welcome to StayHaven! We're excited to have you here. 🎈
 Your account has been successfully created with the email: ${email}.
 
-Start exploring now: ${process.env.CLIENT_URL}/login
+Start exploring now: ${getFrontendUrl()}/login
 
 If you need any assistance, reach out to us at ${process.env.SUPPORT_EMAIL}. 💌
 
@@ -1104,7 +1105,7 @@ Your account has been successfully created with Google Sign-In.
 
 Email: ${payload.email}
 
-Start exploring now: ${process.env.CLIENT_URL}/login
+Start exploring now: ${getFrontendUrl()}/login
 
 If you need any assistance, reach out to us at ${process.env.SUPPORT_EMAIL}. 💌
 

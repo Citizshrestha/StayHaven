@@ -19,6 +19,7 @@ import { uploadToCloudinary } from "../middleware/upload.js";
 import { STAFF_ROLES, staffHomeRoute } from "../utils/staffRoleRoutes.js";
 import { authCookieBase } from "../utils/cookies.js";
 import { applyCanonicalRole, effectiveRole } from "../utils/roles.js";
+import { getFrontendUrl } from "../utils/frontendUrl.js";
 // import { JWT } from "google-auth-library";
 
 // How long a just-rotated staff refresh token may still mint an access token
@@ -813,7 +814,7 @@ export const inviteStaff = asyncHandler(async (req, res) => {
   }
 
   // build invite link
-  const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+  const frontendUrl = getFrontendUrl();
   const inviteLink = `${frontendUrl}/staff/onboard?token=${inviteToken}`;
 
   // send invite email
@@ -1080,7 +1081,7 @@ export const resendInvite = asyncHandler(async (req, res) => {
   await staff.save();
 
   // Build invite link and send email
-  const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+  const frontendUrl = getFrontendUrl();
   const inviteLink = `${frontendUrl}/staff/onboard?token=${newToken}`;
 
   const property = staff.assignedProperties[0];
@@ -1305,7 +1306,7 @@ export async function sendStaffResetLink(user) {
   await user.save({ validateModifiedOnly: true });
 
   // build reset link and send email
-  const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+  const frontendUrl = getFrontendUrl();
 
   const resetLink = `${frontendUrl}/staff/reset-password/${resetToken}`;
 
