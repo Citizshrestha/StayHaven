@@ -24,6 +24,8 @@ import { getPaymentSettings, saveBankAccount, saveQr, deleteQr } from '../contro
 import { QR_MAX_BYTES } from '../utils/hotelPayments.js';
 import { hotelListBills, hotelGetBill, hotelSubmitPayment } from '../controllers/hotelBillingController.js';
 import { getManagedHotels, updateHotelBranding, uploadHotelLogo, removeHotelLogo, LOGO_MAX_BYTES } from '../controllers/hotelBrandingController.js';
+import { getHotelListing, updateHotelListing, uploadHotelPhotos, arrangeHotelPhotos } from '../controllers/hotelListingController.js';
+import { PHOTO_MAX_BYTES, PHOTOS_PER_UPLOAD } from '../utils/hotelPhotos.js';
 
 const router = express.Router();
 
@@ -90,6 +92,27 @@ const singleLogo = (req, res, next) => logoUpload.single('logo')(req, res, (err)
 router.patch('/:id/branding', ...paymentStaff, csrfProtection, writeOperationLimiter, updateHotelBranding);
 router.put('/:id/logo', ...paymentStaff, csrfProtection, writeOperationLimiter, singleLogo, uploadHotelLogo);
 router.delete('/:id/logo', ...paymentStaff, csrfProtection, writeOperationLimiter, removeHotelLogo);
+
+// What guests see on the hotel page: details and photos (Hotel Listing, and
+// the superadmin's Hotel Management).
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: PHOTO_MAX_BYTES, files: PHOTOS_PER_UPLOAD },
+  fileFilter: (req, file, cb) => (['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.mimetype)
+    ? cb(null, true)
+    : cb(Object.assign(new Error('Use JPEG, PNG or WEBP photos'), { status: 400 }), false)),
+});
+const hotelPhotos = (req, res, next) => photoUpload.array('photos', PHOTOS_PER_UPLOAD)(req, res, (err) => {
+  if (!err) return next();
+  let message = err.message || 'Invalid photo upload';
+  if (err.code === 'LIMIT_FILE_SIZE') message = `Each photo must be ${Math.round(PHOTO_MAX_BYTES / (1024 * 1024))} MB or smaller`;
+  if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') message = `Upload up to ${PHOTOS_PER_UPLOAD} photos at a time`;
+  return res.status(400).json({ success: false, message });
+});
+router.get('/:id/listing', ...paymentStaff, getHotelListing);
+router.put('/:id/listing', ...paymentStaff, csrfProtection, writeOperationLimiter, updateHotelListing);
+router.post('/:id/photos', ...paymentStaff, csrfProtection, writeOperationLimiter, hotelPhotos, uploadHotelPhotos);
+router.put('/:id/photos', ...paymentStaff, csrfProtection, writeOperationLimiter, arrangeHotelPhotos);
 
 // StayHaven's monthly bills to this hotel.
 router.get('/:id/stayhaven-bills', ...paymentStaff, hotelListBills);

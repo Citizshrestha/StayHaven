@@ -8,6 +8,8 @@ import { User } from "../models/user.schema.js";
 import { Company } from "../models/company.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { notifySuperadmins } from "./notificationController.js";
+import { notifyHotelTeam } from "../services/hotelTeamNotice.js";
+import { isStorablePhotoUrl } from "../utils/hotelPhotos.js";
 import { sendEmail } from "../config/nodemailer.js";
 import { createLogger } from "../utils/logger.js";
 import { searchRegex, parsePaging } from "../utils/searchQuery.js";
@@ -467,26 +469,88 @@ export const updateHotel = asyncHandler(async (req, res) => {
     }
   }
 
-  // If major fields changed, reset to pending
-  const majorFields = ['name', 'description', 'location', 'category'];
-  const hasMajorChanges = majorFields.some(field => updatedFields[field] !== undefined);
+  // Photos: keep the ones the hotel already has and accept web addresses.
+  // New photo files go through POST /:id/photos (stored at Cloudinary), not
+  // as base64 text inside the hotel record.
+  if (Object.prototype.hasOwnProperty.call(updatedFields, 'images')) {
+    const current = new Set(hotel.images || []);
+    const list = Array.isArray(updatedFields.images) ? updatedFields.images : [];
+    if (!list.length) {
+      return res.status(400).json({ success: false, message: "A hotel needs at least one photo" });
+    }
+    if (list.some((img) => !current.has(img) && !isStorablePhotoUrl(img))) {
+      return res.status(400).json({ success: false, message: "Upload new photos with the photo uploader" });
+    }
+  }
 
-  if (hasMajorChanges && hotel.status === 'approved') {
+  // Only fields whose value really changed count (the edit form sends every field).
+  const sameValue = (field) => {
+    const before = hotel.toObject()[field];
+    const after = updatedFields[field];
+    if (field === 'location') {
+      const pick = (l) => JSON.stringify([String(l?.address || '').trim(), String(l?.city || '').trim(), String(l?.country || '').trim()]);
+      return pick(before) === pick(after);
+    }
+    return JSON.stringify(before ?? null) === JSON.stringify(after ?? null)
+      || String(before ?? '').trim() === String(after ?? '').trim();
+  };
+  const changedFields = Object.keys(updatedFields).filter((field) => !sameValue(field));
+
+  // A hotel that moves (new address, city or country) or changes its property
+  // type goes back for review. Superadmin edits never do: they are the review.
+  const reviewFields = ['location', 'category'];
+  const needsReview = !isSuperadmin
+    && hotel.status === 'approved'
+    && changedFields.some((field) => reviewFields.includes(field));
+  if (needsReview) {
     updatedFields.status = 'pending';
+  }
+
+  // Keep the map coordinates when only the written address is sent.
+  if (updatedFields.location && typeof updatedFields.location === 'object') {
+    const loc = updatedFields.location;
+    for (const key of ['address', 'city', 'country']) {
+      if (loc[key] !== undefined) updatedFields[`location.${key}`] = loc[key];
+    }
+    delete updatedFields.location;
   }
 
   const updatedHotel = await Hotel.findByIdAndUpdate(
     req.params.id,
-    updatedFields,
+    { $set: updatedFields },
     { new: true, runValidators: true }
   );
 
+  if (changedFields.length) {
+    await logAudit(req.user._id, isSuperadmin ? 'superadmin_edit_hotel' : 'update_hotel', 'hotel', hotel._id,
+      { fields: changedFields }, { fields: changedFields, sentForReview: needsReview }, req);
+  }
+  if (needsReview) {
+    await notifySuperadmins({
+      type: "system",
+      title: "Hotel details changed",
+      message: `${updatedHotel.name} changed its address or property type and needs review before guests see it again.`,
+      priority: "high",
+      actionUrl: "/hotelmanagement",
+      senderId: req.user._id,
+      payload: { hotelId: updatedHotel._id.toString(), hotelName: updatedHotel.name },
+    });
+  }
+  if (isSuperadmin && changedFields.length) {
+    await notifyHotelTeam(updatedHotel, {
+      senderId: req.user._id,
+      title: "StayHaven updated your hotel page",
+      message: `StayHaven made changes to ${updatedHotel.name}. Open Hotel Listing to see them.`,
+    });
+  }
+
   res.status(200).json({
     success: true,
-    message: hasMajorChanges
-      ? "Hotel updated. Changes pending admin approval."
-      : "Hotel updated successfully",
+    message: needsReview
+      ? "Hotel updated. It is hidden from guests until the new address or property type is reviewed."
+      : changedFields.length ? "Hotel updated successfully" : "No changes to save",
     hotel: updatedHotel,
+    sentForReview: needsReview,
   });
 });
 
