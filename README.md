@@ -129,6 +129,33 @@ npm run frontend    # Terminal 2 — Vite dev server
 > discover that, so set `PORT` explicitly and keep `VITE_API_BASE_URL` matched to
 > it.
 
+### 🐳 Quick Start with Docker
+
+Run the full stack (**Frontend/Nginx + Backend API + MongoDB 7 + Redis 7**) without installing Node.js, MongoDB, or Redis locally:
+
+```bash
+# Build and start all services (zero-config local defaults)
+docker compose up --build
+
+# Or customize environment variables first
+cp .env.example.docker .env.docker
+docker compose --env-file .env.docker up --build
+
+# Optional: seed realistic demo data into the bundled MongoDB container
+docker compose exec backend npm run seed
+```
+
+- **App (Nginx + reverse proxy for `/api` and `/socket.io`):** http://localhost:8080
+- **Backend API (direct):** http://localhost:3000/api/v1
+
+For hot-reload development (`nodemon` + Vite HMR on port `5173`):
+
+```bash
+docker compose -f docker-compose.dev.yml up --build
+```
+
+For production deployment (strict HTTPS origins, required secrets, internal-only DB/Redis), see [docs/09-devops/docker-setup.md](docs/09-devops/docker-setup.md).
+
 ## 🗄️ Database Seeding
 
 ### Manual seed scripts

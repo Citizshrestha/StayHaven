@@ -1,464 +1,168 @@
 # Docker Setup
 
-> Complete Docker containerization guide for StayHaven application
+> Complete Docker containerization guide for StayHaven (Frontend + Backend + MongoDB + Redis)
 
 ---
 
-## 📋 Table of Contents
+## Table of Contents
 
-1. [Overview](#overview)
-2. [Docker Architecture](#docker-architecture)
-3. [Dockerfiles](#dockerfiles)
-4. [Docker Compose](#docker-compose)
-5. [Building Images](#building-images)
-6. [Running Containers](#running-containers)
-
----
-
-## 🎯 Overview
-
-### Why Docker?
-
-```
-Benefits:
-✅ Consistent environments (dev = staging = prod)
-✅ Easy deployment
-✅ Isolated dependencies
-✅ Scalability
-✅ Version control for infrastructure
-```
+1. [Architecture](#architecture)
+2. [Files Overview](#files-overview)
+3. [Quick Start (Local Full Stack)](#quick-start-local-full-stack)
+4. [Development Mode (Hot Reload)](#development-mode-hot-reload)
+5. [Production Deployment](#production-deployment)
+6. [Standalone Image Builds](#standalone-image-builds)
+7. [Database Seeding & Common Commands](#database-seeding--common-commands)
 
 ---
 
-## 🏗️ Docker Architecture
+## Architecture
 
-```
-StayHaven Docker Stack:
-
-┌────────────────────────────────────────┐
-│          Nginx (Reverse Proxy)         │
-│              Port 80/443               │
-└─────────────┬──────────────┬───────────┘
-              │              │
-    ┌─────────┴───────┐  ┌───┴──────────┐
-    │   Frontend      │  │   Backend    │
-    │   (React)       │  │   (Node.js)  │
-    │   Port 3000     │  │   Port 5000  │
-    └─────────────────┘  └───┬──────────┘
-                             │
-                   ┌─────────┴──────────┐
-                   │     MongoDB        │
-                   │    Port 27017      │
-                   └────────────────────┘
+```text
+Browser (http://localhost:8080 or HTTPS reverse proxy in production)
+         │
+         ▼
+┌─────────────────────────────────────────────┐
+│  frontend (nginx:1.27-alpine, port 80)      │
+│  • Serves built React 19 / Vite 7 SPA       │
+│  • Proxies /api/, /socket.io/, /health      │
+└──────────────────────┬──────────────────────┘
+                       │ Docker bridge network
+                       ▼
+┌─────────────────────────────────────────────┐
+│  backend (node:22-bookworm-slim, port 3000) │
+│  • Express 5 REST API + Socket.IO           │
+│  • Healthcheck: GET /health/ready           │
+└──────────┬───────────────────────┬──────────┘
+           │                       │
+           ▼                       ▼
+┌──────────────────────┐ ┌────────────────────┐
+│  mongodb (mongo:7)   │ │  redis (redis:7)   │
+│  Port 27017          │ │  Port 6379         │
+│  Persistent volume   │ │  Rate-limit store  │
+└──────────────────────┘ └────────────────────┘
 ```
 
 ---
 
-## 📝 Dockerfiles
+## Files Overview
 
-### Backend Dockerfile
-
-**File**: `Backend/Dockerfile`
-
-```dockerfile
-# Multi-stage build for smaller image size
-
-# Stage 1: Build
-FROM node:18-alpine AS builder
-
-WORKDIR /app
-
-# Copy package files
-COPY package*.json ./
-
-# Install dependencies
-RUN npm ci --only=production && \
-    npm cache clean --force
-
-# Copy application code
-COPY . .
-
-# Stage 2: Production
-FROM node:18-alpine
-
-# Create app user
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nodejs -u 1001
-
-WORKDIR /app
-
-# Copy dependencies from builder
-COPY --from=builder --chown=nodejs:nodejs /app/node_modules ./node_modules
-COPY --chown=nodejs:nodejs . .
-
-# Switch to non-root user
-USER nodejs
-
-# Expose port
-EXPOSE 5000
-
-# Health check
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:5000/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"
-
-# Start application
-CMD ["node", "server.js"]
-```
-
-### Frontend Dockerfile
-
-**File**: `frontend/Dockerfile`
-
-```dockerfile
-# Stage 1: Build
-FROM node:18-alpine AS builder
-
-WORKDIR /app
-
-# Copy package files
-COPY package*.json ./
-
-# Install dependencies
-RUN npm ci
-
-# Copy source code
-COPY . .
-
-# Build application
-RUN npm run build
-
-# Stage 2: Production with Nginx
-FROM nginx:alpine
-
-# Copy custom nginx config
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-
-# Copy built files from builder
-COPY --from=builder /app/dist /usr/share/nginx/html
-
-# Expose port
-EXPOSE 80
-
-# Health check
-HEALTHCHECK --interval=30s --timeout=3s CMD wget --quiet --tries=1 --spider http://localhost/ || exit 1
-
-CMD ["nginx", "-g", "daemon off;"]
-```
-
-**File**: `frontend/nginx.conf`
-
-```nginx
-server {
-    listen 80;
-    server_name localhost;
-    root /usr/share/nginx/html;
-    index index.html;
-
-    # Gzip compression
-    gzip on;
-    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;
-
-    # Security headers
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-XSS-Protection "1; mode=block" always;
-
-    # Cache static assets
-    location ~* \.(jpg|jpeg|png|gif|ico|css|js)$ {
-        expires 1y;
-        add_header Cache-Control "public, immutable";
-    }
-
-    # React Router support
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-
-    # API proxy
-    location /api {
-        proxy_pass http://backend:5000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_cache_bypass $http_upgrade;
-    }
-}
-```
+| File | Purpose |
+|---|---|
+| `backend/Dockerfile` | Multi-stage Node 22 image (`development` with `nodemon`, default `production` non-root with `/health/ready` healthcheck) |
+| `backend/.dockerignore` | Excludes `node_modules`, `.env*`, tests, logs, and local credentials from the backend build context |
+| `frontend/Dockerfile` | Multi-stage image built from the **repository root** (`development` Vite HMR, `builder` compiling React/Vite, default `production` Nginx 1.27) |
+| `frontend/nginx.conf` | Nginx template (substituted via `BACKEND_HOST` / `BACKEND_PORT`) with SPA routing, `/api/` + `/socket.io/` WebSocket proxying, gzip, cache rules, and security headers |
+| `.dockerignore` | Root build context filter for `frontend/Dockerfile` (excludes `backend/`, `node_modules/`, `.env*`, `dist/`, `.git/`) |
+| `.env.example.docker` | Documented environment variable template for Docker Compose |
+| `docker-compose.yml` | Local full-stack setup (MongoDB + Redis + Backend + Frontend/Nginx on `http://localhost:8080`) |
+| `docker-compose.dev.yml` | Local hot-reload development stack (`nodemon` on `:3000` + Vite HMR on `:5173`) |
+| `docker-compose.prod.yml` | Hardened production stack (fails fast on missing secrets or non-HTTPS origins; MongoDB & Redis internal-only) |
 
 ---
 
-## 🐳 Docker Compose
+## Quick Start (Local Full Stack)
 
-### Development Environment
-
-**File**: `docker-compose.yml`
-
-```yaml
-version: '3.8'
-
-services:
-  # MongoDB Database
-  mongodb:
-    image: mongo:6
-    container_name: stayhaven-mongodb
-    restart: unless-stopped
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-admin}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-password}
-      MONGO_INITDB_DATABASE: stayhaven
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongodb_data:/data/db
-      - mongodb_config:/data/configdb
-    networks:
-      - stayhaven-network
-    healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # Backend API
-  backend:
-    build:
-      context: ./Backend
-      dockerfile: Dockerfile
-    container_name: stayhaven-backend
-    restart: unless-stopped
-    environment:
-      NODE_ENV: ${NODE_ENV:-development}
-      PORT: 5000
-      MONGODB_URI: mongodb://admin:password@mongodb:27017/stayhaven?authSource=admin
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
-      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
-      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET}
-      FRONTEND_URL: http://localhost:3000
-    ports:
-      - "5000:5000"
-    volumes:
-      - ./Backend:/app
-      - /app/node_modules
-    depends_on:
-      mongodb:
-        condition: service_healthy
-    networks:
-      - stayhaven-network
-    command: npm run dev
-
-  # Frontend Application
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      target: builder
-    container_name: stayhaven-frontend
-    restart: unless-stopped
-    environment:
-      VITE_API_URL: http://localhost:5000/api
-    ports:
-      - "3000:3000"
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-    networks:
-      - stayhaven-network
-    command: npm run dev
-
-networks:
-  stayhaven-network:
-    driver: bridge
-
-volumes:
-  mongodb_data:
-  mongodb_config:
-```
-
-### Production Environment
-
-**File**: `docker-compose.prod.yml`
-
-```yaml
-version: '3.8'
-
-services:
-  mongodb:
-    image: mongo:6
-    restart: always
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
-    volumes:
-      - mongodb_data:/data/db
-    networks:
-      - stayhaven-network
-    deploy:
-      resources:
-        limits:
-          cpus: '1'
-          memory: 1G
-
-  backend:
-    image: stayhaven/backend:latest
-    restart: always
-    environment:
-      NODE_ENV: production
-      MONGODB_URI: ${MONGODB_URI}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-    depends_on:
-      - mongodb
-    networks:
-      - stayhaven-network
-    deploy:
-      replicas: 2
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 512M
-
-  frontend:
-    image: stayhaven/frontend:latest
-    restart: always
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./ssl:/etc/nginx/ssl:ro
-    networks:
-      - stayhaven-network
-    deploy:
-      resources:
-        limits:
-          cpus: '0.25'
-          memory: 256M
-
-networks:
-  stayhaven-network:
-    driver: overlay
-
-volumes:
-  mongodb_data:
-    driver: local
-```
-
----
-
-## 🏗️ Building Images
-
-### Build Commands
+### 1. Run with default local configuration
 
 ```bash
-# Build backend image
-docker build -t stayhaven/backend:latest ./Backend
-
-# Build frontend image
-docker build -t stayhaven/frontend:latest ./frontend
-
-# Build all services
-docker-compose build
-
-# Build with no cache
-docker-compose build --no-cache
-
-# Build specific service
-docker-compose build backend
+docker compose up --build
 ```
 
-### Optimize Build
+Services available once healthy:
+- **Web App (Nginx):** http://localhost:8080
+- **API (via Nginx proxy):** http://localhost:8080/api/v1
+- **API (direct):** http://localhost:3000/api/v1
+- **Health Check:** http://localhost:8080/health/ready
 
-**.dockerignore**:
+### 2. Run with custom integrations (Cloudinary, Stripe, SMTP, Google OAuth)
 
+```bash
+cp .env.example.docker .env.docker
+# Edit .env.docker with your local/sandbox keys
+docker compose --env-file .env.docker up --build
 ```
-node_modules
-npm-debug.log
-.git
-.gitignore
-.env
-.env.local
-README.md
-.vscode
-.DS_Store
-coverage
-*.test.js
-*.spec.js
-```
+
+> **Note:** Local Docker Compose runs the backend with `NODE_ENV=development` by default so plain `http://localhost:8080` passes `backend/utils/envValidator.js` and auth/CSRF cookies work without TLS.
 
 ---
 
-## 🚀 Running Containers
+## Development Mode (Hot Reload)
 
-### Development
+Mounts `./backend` and `./frontend` into containers running `nodemon --legacy-watch` and `vite --host 0.0.0.0`:
 
 ```bash
-# Start all services
-docker-compose up
+docker compose -f docker-compose.dev.yml up --build
+```
 
-# Start in detached mode
-docker-compose up -d
+- **Frontend (Vite HMR):** http://localhost:5173
+- **Backend API (nodemon):** http://localhost:3000/api/v1
+
+---
+
+## Production Deployment
+
+1. Create a gitignored production env file (e.g. `.env.docker.prod`) with:
+   - Strong, distinct 64+ character `JWT_SECRET`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`
+   - Strong `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD` and matching `MONGODB_URI` (or MongoDB Atlas URI)
+   - HTTPS origins for `CLIENT_URL`, `FRONTEND_URL`, and `VITE_API_BASE_URL`
+   - Live payment keys (Stripe `pk_live_...` / `sk_live_...`, Khalti, eSewa)
+2. Start the stack behind your TLS reverse proxy (Caddy, Traefik, Nginx + Certbot, or cloud load balancer):
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.docker.prod up -d --build
+```
+
+> Both `vite.config.js` (`config/productionBuild.mjs`) and `backend/utils/envValidator.js` enforce fail-fast production checks: builds reject `localhost`, plain `http://` API URLs, and `pk_test_` Stripe keys unless explicitly overridden.
+
+---
+
+## Standalone Image Builds
+
+### Backend
+
+```bash
+docker build -t stayhaven/backend:latest ./backend
+```
+
+### Frontend
+
+Build from the **repository root** so Vite can read root `package.json`, `vite.config.js`, and `config/productionBuild.mjs`:
+
+```bash
+# Production build (requires HTTPS API origin)
+docker build -f frontend/Dockerfile \
+  --build-arg VITE_API_BASE_URL=https://api.yourdomain.com \
+  --build-arg VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com \
+  -t stayhaven/frontend:latest .
+
+# Local/sandbox verification build
+docker build -f frontend/Dockerfile \
+  --build-arg VITE_API_BASE_URL=http://localhost:8080 \
+  --build-arg ALLOW_LOCAL_API_IN_PROD_BUILD=true \
+  -t stayhaven/frontend:local .
+```
+
+The standalone frontend container starts cleanly even without a `backend` container on the network because Nginx resolves `${BACKEND_HOST}:${BACKEND_PORT}` dynamically at request time.
+
+---
+
+## Database Seeding & Common Commands
+
+```bash
+# Seed demo dataset into the local Docker MongoDB container
+docker compose exec backend npm run seed
 
 # View logs
-docker-compose logs -f
+docker compose logs -f
+docker compose logs -f backend
 
-# View logs for specific service
-docker-compose logs -f backend
+# Open a shell inside the backend container
+docker compose exec backend sh
 
-# Stop services
-docker-compose down
+# Stop containers (keep database volumes)
+docker compose down
 
-# Stop and remove volumes
-docker-compose down -v
+# Stop containers and wipe local database volumes
+docker compose down -v
 ```
-
-### Production
-
-```bash
-# Deploy stack
-docker stack deploy -c docker-compose.prod.yml stayhaven
-
-# List services
-docker stack services stayhaven
-
-# Scale backend
-docker service scale stayhaven_backend=3
-
-# Update service
-docker service update --image stayhaven/backend:v2 stayhaven_backend
-
-# Remove stack
-docker stack rm stayhaven
-```
-
----
-
-## 🔍 Debugging
-
-```bash
-# Access container shell
-docker exec -it stayhaven-backend sh
-
-# View container stats
-docker stats
-
-# Inspect container
-docker inspect stayhaven-backend
-
-# View container processes
-docker top stayhaven-backend
-```
-
----
-
-## 📌 Summary
-
-Docker in StayHaven:
-- **Multi-stage builds**: Smaller images
-- **Docker Compose**: Easy orchestration
-- **Health checks**: Automatic recovery
-- **Production-ready**: Scalable deployment
-- **Development**: Hot reload support
-
-**Goal**: Consistent, scalable containerized deployment.

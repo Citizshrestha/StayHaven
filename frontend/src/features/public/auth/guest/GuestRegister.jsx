@@ -15,7 +15,7 @@ import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import GoogleConfirmModal from '../../../../shared/ui/GoogleConfirmModal';
 import { usePageMeta } from '../../hotels/lib/pageMeta';
 import GuestAuthLayout from './GuestAuthLayout';
-import PasswordRules from '../shared/PasswordRules';
+import PasswordRules from '../shared/PasswordRules.jsx';
 import { passwordMeetsRules, serverPasswordError } from '../shared/passwordRules';
 import { finishSignIn, paymentAttemptFrom } from './afterSignIn';
 

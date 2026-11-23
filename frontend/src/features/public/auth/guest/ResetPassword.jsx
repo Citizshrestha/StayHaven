@@ -4,7 +4,7 @@ import { Lock, Eye, EyeOff, ArrowRight, ArrowLeft, CheckCircle2, MailWarning, Ro
 import { verifyResetPasswordOtp, resetPassword, sendResetPasswordOtp } from '../../../../core/api/services/auth.service';
 import { usePageMeta } from '../../hotels/lib/pageMeta';
 import GuestAuthLayout from './GuestAuthLayout';
-import PasswordRules from '../shared/PasswordRules';
+import PasswordRules from '../shared/PasswordRules.jsx';
 import { passwordMeetsRules, serverPasswordError } from '../shared/passwordRules';
 import { EMAIL_OK, RESET_POINTS, RESEND_WAIT_SECONDS, readResetSession, saveResetSession, clearResetSession } from './passwordResetSession';
 

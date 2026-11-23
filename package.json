@@ -20,7 +20,12 @@
     "test:deployment": "node --test tests/*.test.mjs",
     "test": "npm run test:deployment && npm run test:frontend && npm run test:backend",
     "check": "npm run lint && npm run lint:backend && npm test && npm run build:verify",
-    "lint:backend": "eslint backend"
+    "lint:backend": "eslint backend",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down",
+    "docker:dev": "docker compose -f docker-compose.dev.yml up --build",
+    "docker:prod": "docker compose -f docker-compose.prod.yml up -d --build",
+    "docker:seed": "docker compose exec backend npm run seed"
   },
   "dependencies": {
     "@radix-ui/react-separator": "^1.1.8",
