@@ -45,11 +45,11 @@ const StaffAuthLayout = ({ title, text, features = [], scene, children }) => {
         </div>
       </div>
 
-      <div className="flex-1 lg:w-1/2 bg-[#F8F9FB] flex items-center justify-center relative" style={{ padding: '16px', minHeight: '100%' }}>
+      <div className="flex-1 lg:w-1/2 lg:h-full lg:overflow-y-auto bg-[#F8F9FB] flex flex-col relative" style={{ padding: '16px', minHeight: '100%' }}>
         <div className="lg:hidden absolute inset-0 -z-10" style={{ background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.9) 0%, rgba(20, 184, 166, 0.5) 100%)' }} />
         <div className="lg:hidden absolute inset-0 -z-20" style={{ backgroundImage: authBg, backgroundSize: 'cover', backgroundPosition: 'center' }} />
 
-        <div className="w-full bg-white lg:bg-transparent rounded-2xl lg:rounded-none shadow-xl lg:shadow-none p-5 sm:p-8 my-auto" style={{ maxWidth: '400px' }}>
+        <div className="w-full bg-white lg:bg-transparent rounded-2xl lg:rounded-none shadow-xl lg:shadow-none p-5 sm:p-8 my-auto mx-auto" style={{ maxWidth: '400px' }}>
           <BrandLogo size="sm" className="lg:hidden justify-center mb-6" />
           {children}
         </div>

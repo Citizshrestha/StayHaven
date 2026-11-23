@@ -7,6 +7,8 @@ import { Hotel } from "../models/hotel.schema.js";
 // no `activeProperty` field; that only exists on the login response.
 
 export const STAFF_ROLES = ["waiter", "chief", "receptionist", "manager", "owner", "hoteladmin"];
+// Everyone on a hotel's team can use staff messaging, floor staff included.
+export const MESSAGING_ROLES = [...STAFF_ROLES, "housekeeping", "maintenance"];
 const COMPANY_WIDE_ROLES = ["owner", "manager"];
 
 export const roleOf = (req) => req.user?.role?.name || req.user?.companyRole;
@@ -26,9 +28,9 @@ const scopeError = (status, message) => Object.assign(new Error(message), { stat
  *   owner/manager/admin roles) a hotel of the user's own company.
  * Throws an error with `.status` (400/403/404) otherwise.
  */
-export async function resolveHotelId(req, requested) {
+export async function resolveHotelId(req, requested, allowedRoles = STAFF_ROLES) {
   const role = roleOf(req);
-  if (!STAFF_ROLES.includes(role)) throw scopeError(403, `User role '${role || "unknown"}' is not authorized`);
+  if (!allowedRoles.includes(role)) throw scopeError(403, `User role '${role || "unknown"}' is not authorized`);
 
   const assigned = assignedHotelIds(req);
   if (requested === undefined || requested === null || requested === "") {
