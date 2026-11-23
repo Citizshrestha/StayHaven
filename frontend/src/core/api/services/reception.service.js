@@ -91,6 +91,13 @@ export const rejectBankTransfer = (id, reason) =>
 
 /* ═══ Staff ═══ */
 export const getStaffList = () => axiosClient.get(`${BASE}/staff`, { params: withHotelParam() }).then(r => r.data);
+// Staff invitations: receptionists invite waiter, kitchen, housekeeping and
+// maintenance staff for their own hotel.
+export const inviteStaffMember = ({ fullname, email, role }) =>
+  axiosClient.post("/api/v1/staff/invite", { fullname, email, role, propertyId: getActiveHotelId() }).then(r => r.data);
+export const getPendingStaffInvites = () => axiosClient.get("/api/v1/staff/pending-invites").then(r => r.data);
+export const resendStaffInvite = (staffId) => axiosClient.post(`/api/v1/staff/resend-invite/${encodeURIComponent(staffId)}`).then(r => r.data);
+export const cancelStaffInvite = (staffId) => axiosClient.delete(`/api/v1/staff/invite/${encodeURIComponent(staffId)}`).then(r => r.data);
 // Report a staff issue to management (receptionist cannot delete/deactivate staff)
 export const notifyManagerAboutStaff = (staffId, reason, urgency = "normal") =>
   axiosClient.post(`${BASE}/staff/${staffId}/notify-manager`, { reason, urgency }).then(r => r.data);

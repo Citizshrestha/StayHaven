@@ -266,7 +266,7 @@ router.post(
 router.post(
   "/invite",
   protect,
-  authorize("manager", "hoteladmin", "owner"),
+  authorize("manager", "hoteladmin", "owner", "receptionist"),
   sensitiveOpLimiter,
   inviteStaff
 );
@@ -274,7 +274,7 @@ router.post(
 router.post(
   "/resend-invite/:staffId",
   protect,
-  authorize("manager", "hoteladmin", "owner"),
+  authorize("manager", "hoteladmin", "owner", "receptionist"),
   sensitiveOpLimiter,
   resendInvite
 );
@@ -282,14 +282,14 @@ router.post(
 router.get(
   "/pending-invites",
   protect,
-  authorize("manager", "hoteladmin", "owner"),
+  authorize("manager", "hoteladmin", "owner", "receptionist"),
   getPendingInvites
 );
 
 router.delete(
   "/invite/:staffId",
   protect,
-  authorize("manager", "hoteladmin", "owner"),
+  authorize("manager", "hoteladmin", "owner", "receptionist"),
   writeOperationLimiter,
   deleteInvite
 );

@@ -21,6 +21,7 @@ import {
     AlertTriangle
 } from 'lucide-react';
 import './StaffView.css';
+import StaffInvitesPanel from './StaffInvitesPanel';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import { toast } from 'react-toastify';
 
@@ -189,6 +190,8 @@ const StaffView = ({ onMessageStaff }) => {
                     </button>
                 </div>
             )}
+
+            <StaffInvitesPanel isDark={isDark} />
 
             {/* Stats */}
             <div className="sv-stats-grid">
