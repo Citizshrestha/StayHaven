@@ -3,6 +3,9 @@ import { LayoutGrid, Bell, ChefHat, CheckCircle, Clock, RefreshCw } from "lucide
 import OrderCard from "./OrderCard";
 import "./KitchenDashboard.css";
 
+// Active filter tabs (All → Done) share one teal-green; Cancelled keeps its red.
+const TAB_TEAL = "#10b981";
+
 const DashboardContent = ({
   orders,
   activeFilter,
@@ -46,42 +49,42 @@ const DashboardContent = ({
     {
       id: "all",
       label: "All",
-      count: activeOrders.length,
+      count: activeOrders.length + recentlyCompleted.length,
       Icon: LayoutGrid,
-      activeColor: "#6c63ff",
-      activeBg: "#6c63ff",
+      activeColor: TAB_TEAL,
+      activeBg: TAB_TEAL,
     },
     {
       id: "new",
       label: "New",
       count: activeOrders.filter((o) => o.status === "new" || o.status === "pending").length,
       Icon: Bell,
-      activeColor: "#f59e0b",
-      activeBg: "#f59e0b",
+      activeColor: TAB_TEAL,
+      activeBg: TAB_TEAL,
     },
     {
       id: "preparing",
       label: "Cooking",
       count: activeOrders.filter((o) => o.status === "preparing").length,
       Icon: ChefHat,
-      activeColor: "#3b82f6",
-      activeBg: "#3b82f6",
+      activeColor: TAB_TEAL,
+      activeBg: TAB_TEAL,
     },
     {
       id: "ready",
       label: "Ready",
       count: activeOrders.filter((o) => o.status === "ready").length,
       Icon: CheckCircle,
-      activeColor: "#10b981",
-      activeBg: "#10b981",
+      activeColor: TAB_TEAL,
+      activeBg: TAB_TEAL,
     },
     {
       id: "completed",
       label: "Done",
       count: recentlyCompleted.length,
       Icon: Clock,
-      activeColor: "#ffffff",
-      activeBg: "#10b981",
+      activeColor: TAB_TEAL,
+      activeBg: TAB_TEAL,
     },
     {
       id: "cancelled",
@@ -94,7 +97,7 @@ const DashboardContent = ({
   ];
 
   const filteredOrders = (activeFilter === "all"
-    ? activeOrders
+    ? [...activeOrders, ...recentlyCompleted]
     : activeFilter === "new"
     ? activeOrders.filter((order) => order.status === "new" || order.status === "pending" || order.status === "confirmed")
     : activeFilter === "completed"
@@ -106,9 +109,12 @@ const DashboardContent = ({
     // Kitchen order: new tickets to accept first, then what is cooking, then
     // what waits for a waiter. Oldest first within each, so tickets are cooked
     // in the order they came in.
-    const rank = { new: 0, pending: 0, confirmed: 0, preparing: 1, ready: 2, cancelled: 3 };
-    return (rank[a.status] ?? 4) - (rank[b.status] ?? 4)
-      || new Date(a.placedAt || a.createdAt) - new Date(b.placedAt || b.createdAt);
+    const rank = { new: 0, pending: 0, confirmed: 0, preparing: 1, ready: 2, delivered: 3, cancelled: 4 };
+    const byRank = (rank[a.status] ?? 5) - (rank[b.status] ?? 5);
+    if (byRank) return byRank;
+    // Finished tickets (shown under "All") list the most recent first.
+    if (a.status === "delivered") return (getCompletionDate(b) || 0) - (getCompletionDate(a) || 0);
+    return new Date(a.placedAt || a.createdAt) - new Date(b.placedAt || b.createdAt);
   });
 
   // Dynamic styles based on dark mode

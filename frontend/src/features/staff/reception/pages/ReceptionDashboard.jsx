@@ -230,7 +230,10 @@ const ReceptionDashboard = () => {
       case 'housekeeping': return <HousekeepingView />;
       case 'guests': return <GuestsView onMessageGuest={handleOpenMessageFor} />;
       case 'orders': return <ReceptionOrdersView />;
-      case 'restaurantBills': return <TableBillsPanel title="Restaurant bills" />;
+      case 'restaurantBills': {
+        const billId = new URLSearchParams(location.search).get('bill');
+        return <TableBillsPanel key={billId || 'bills'} title="Restaurant bills" initialSessionId={/^[a-f\d]{24}$/i.test(billId || '') ? billId : null} />;
+      }
       case 'billing': return <BillingView />;
       case 'guestEmails': return <GuestEmailsView />;
       case 'reports': return <ReportsView />;

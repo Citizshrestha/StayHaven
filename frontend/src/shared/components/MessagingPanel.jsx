@@ -382,6 +382,17 @@ const CallModal = ({ call, onAnswer, onDecline, onEnd, onRetryMic }) => {
 /**
  * Main MessagingPanel Component
  */
+// Mirrors the server's channel access rules so people only see channels they can use.
+const MANAGEMENT = ['owner', 'hoteladmin', 'manager', 'superadmin'];
+const CHANNEL_TEAMS = {
+    waiter: ['waiter', 'chief', 'chef', 'kitchen', 'receptionist'],
+    chef: ['chief', 'chef', 'kitchen', 'waiter', 'receptionist'],
+    receptionist: ['receptionist'],
+    reception: ['receptionist'],
+    'room-service': ['waiter', 'chief', 'chef', 'kitchen', 'receptionist'],
+};
+const canUseMessagingChannel = (role, channel) => channel === 'all' || MANAGEMENT.includes(role) || (CHANNEL_TEAMS[channel] || []).includes(role);
+
 const MessagingPanel = ({
     isOpen,
     onToggle,
@@ -432,6 +443,7 @@ const MessagingPanel = ({
     const pendingOfferRef = useRef(null); // buffers webrtc-offer if it arrives before callee answers
     const answeringCallRef = useRef(null); // tracks callId currently being answered (double-click guard)
     const currentUserId = staffUser?._id;
+    const staffRole = staffUser?.role?.name || staffUser?.companyRole || staffUser?.role;
     const hotelId = useMemo(() => {
         if (activeProperty?._id) return activeProperty._id;
         if (typeof activeProperty === 'string' && activeProperty) return activeProperty;
@@ -656,7 +668,11 @@ const MessagingPanel = ({
         const unsubNewMsg = subscribe('new-message', (msg) => {
             const currentChat = activeChatRef.current;
             if (currentChat) {
-                const isDirectMatch = currentChat.type === 'direct' && (
+                // A private chat only ever shows private messages (or, for a guest,
+                // that guest's thread) — never a channel post from the same person.
+                const isDirectMatch = currentChat.type === 'direct'
+                    && msg.channel === (currentChat.contact?.guestChannel || 'direct')
+                    && (
                     (msg.sender?._id === currentChat.contact?._id) ||
                     (msg.sender?._id === currentUserId && msg.recipient === currentChat.contact?._id)
                 );
@@ -1382,7 +1398,7 @@ const MessagingPanel = ({
         { id: 'chef',         label: 'Kitchen',    icon: '👨‍🍳', desc: 'Message all kitchen staff' },
         { id: 'receptionist', label: 'Reception',  icon: '🏨',  desc: 'Message all receptionists' },
         { id: 'all',          label: 'Broadcast',  icon: '📢',  desc: 'Message all hotel staff' },
-    ], []);
+    ].filter((ch) => canUseMessagingChannel(staffRole, ch.id)), [staffRole]);
 
     // Specific users list for the Chats tab (direct user conversations + all specific staff users)
     const filteredConversations = useMemo(() => {

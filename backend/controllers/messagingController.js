@@ -6,7 +6,9 @@ import { Role } from "../models/role.schema.js";
 import { createNotificationInternal } from "./notificationController.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { getIO } from "../config/socket.js";
-import { resolveHotelId } from "../services/waiterScope.js";
+import { resolveHotelId as resolveScopedHotel, MESSAGING_ROLES } from "../services/waiterScope.js";
+
+const resolveHotelId = (req, requested) => resolveScopedHotel(req, requested, MESSAGING_ROLES);
 
 const getChannelTargetRoles = (channel) => {
     switch (channel) {
@@ -49,6 +51,30 @@ export const getChannelRooms = (hotelId, channel) => {
 };
 
 export { getChannelTargetRoles };
+
+// Who may read or post in each shared channel. "direct" is a private two-person
+// chat and "all" (Broadcast) is open to every staff role; the rest are limited
+// to the teams they are meant for (plus the people who run the property).
+const MANAGEMENT_ROLES = ["owner", "hoteladmin", "manager", "superadmin"];
+const CHANNEL_ROLES = {
+    waiter: ["waiter", "chief", "chef", "kitchen", "receptionist"],
+    chef: ["chief", "chef", "kitchen", "waiter", "receptionist"],
+    receptionist: ["receptionist"],
+    reception: ["receptionist"],
+    guest: ["receptionist"],
+    "room-service": ["waiter", "chief", "chef", "kitchen", "receptionist"],
+};
+const SHARED_CHANNELS = ["all", ...Object.keys(CHANNEL_ROLES)];
+const VALID_CHANNELS = ["direct", ...SHARED_CHANNELS];
+const roleOf = (user) => user?.role?.name || user?.companyRole;
+export const canUseChannel = (user, channel) => {
+    if (channel === "all") return true;
+    const allowed = CHANNEL_ROLES[channel];
+    if (!allowed) return false;
+    const role = roleOf(user);
+    return MANAGEMENT_ROLES.includes(role) || allowed.includes(role);
+};
+export const channelsFor = (user) => SHARED_CHANNELS.filter((c) => canUseChannel(user, c));
 
 
 const notifyChannelRecipients = async ({ hotelId, senderId, senderName, channel, content, messageId }) => {
@@ -102,8 +128,25 @@ export const sendMessage = asyncHandler(async (req, res) => {
         });
     }
 
+    if (typeof content !== "string" || typeof channel !== "string" || !VALID_CHANNELS.includes(channel)) {
+        return res.status(400).json({ success: false, message: "Unknown channel" });
+    }
+
     // Verify caller has access to the requested or assigned hotel
     const hotelId = await resolveHotelId(req, req.body.hotelId);
+
+    if (channel === "direct") {
+        // A private message needs one real, different person to send it to.
+        if (!mongoose.isValidObjectId(recipientId) || String(recipientId) === String(req.user._id)) {
+            return res.status(400).json({ success: false, message: "Choose who this message is for" });
+        }
+        const exists = await User.exists({ _id: recipientId });
+        if (!exists) {
+            return res.status(404).json({ success: false, message: "Recipient not found" });
+        }
+    } else if (!canUseChannel(req.user, channel)) {
+        return res.status(403).json({ success: false, message: "You can't post in this channel" });
+    }
 
     const message = await Message.create({
         hotel: hotelId,
@@ -234,18 +277,28 @@ export const getMessages = asyncHandler(async (req, res) => {
 
     const query = {};
 
-    if (channel === "direct" && recipientId) {
-        // Direct messages between two specific users (not restricted by which property they currently have active)
+    if (typeof channel !== "string" || !VALID_CHANNELS.includes(channel)) {
+        return res.status(400).json({ success: false, message: "A valid channel is required" });
+    }
+
+    if (channel === "direct") {
+        // Private chat between exactly two people. Without a partner there is
+        // nothing to show — never fall back to "every direct message in the hotel".
+        if (!mongoose.isValidObjectId(recipientId)) {
+            return res.status(400).json({ success: false, message: "recipientId is required for direct messages" });
+        }
         query.channel = "direct";
         query.$or = [
             { sender: req.user._id, recipient: recipientId },
             { sender: recipientId, recipient: req.user._id },
         ];
     } else {
-        query.hotel = hotelId;
-        if (channel && channel !== "all") {
-            query.channel = channel;
+        if (!canUseChannel(req.user, channel)) {
+            return res.status(403).json({ success: false, message: "You can't read this channel" });
         }
+        // "all" is the Broadcast channel itself, not "everything".
+        query.hotel = hotelId;
+        query.channel = channel;
         if (guestUser && mongoose.isValidObjectId(guestUser)) {
             query.guestUser = guestUser;
         }
@@ -280,17 +333,26 @@ export const markMessagesRead = asyncHandler(async (req, res) => {
 
     const hotelId = await resolveHotelId(req, req.body.hotelId);
 
-    let query = { isRead: false };
+    // Only ever messages this person is allowed to see: ones sent to them
+    // privately, or ones in shared channels they can use at this property.
+    const mine = { recipient: req.user._id, channel: "direct" };
+    const shared = { hotel: hotelId, channel: { $in: channelsFor(req.user) } };
+    let query = { isRead: false, sender: { $ne: req.user._id } };
 
-    if (messageIds && messageIds.length > 0) {
-        query._id = { $in: messageIds };
-        query.sender = { $ne: req.user._id };
+    if (Array.isArray(messageIds) && messageIds.length > 0) {
+        const ids = messageIds.filter((id) => mongoose.isValidObjectId(id)).slice(0, 500);
+        query._id = { $in: ids };
+        query.$or = [mine, shared];
     } else if (channel) {
-        query.hotel = hotelId;
-        query.channel = channel;
-        query.sender = { $ne: req.user._id }; // Don't mark own messages
+        if (channel === "direct") {
+            query.$or = [mine];
+        } else if (canUseChannel(req.user, channel)) {
+            query.$or = [{ hotel: hotelId, channel }];
+        } else {
+            return res.status(403).json({ success: false, message: "You can't use this channel" });
+        }
     } else {
-        query.hotel = hotelId;
+        query.$or = [mine, shared];
     }
 
     // Get the messages before updating so we can notify senders
@@ -332,12 +394,21 @@ export const initiateCall = asyncHandler(async (req, res) => {
 
     const hotelId = await resolveHotelId(req, req.body.hotelId);
 
+    // A call rings one person, or a team channel the caller belongs to.
+    const callChannel = channel || "direct";
+    if (!VALID_CHANNELS.includes(callChannel)) {
+        return res.status(400).json({ success: false, message: "Unknown channel" });
+    }
+    if (callChannel === "direct" ? !mongoose.isValidObjectId(recipientId) : !canUseChannel(req.user, callChannel)) {
+        return res.status(callChannel === "direct" ? 400 : 403).json({ success: false, message: callChannel === "direct" ? "Choose who to call" : "You can't call this channel" });
+    }
+
     // Create call message
     const callMessage = await Message.create({
         hotel: hotelId,
         sender: req.user._id,
         recipient: recipientId || null,
-        channel: channel || "direct",
+        channel: callChannel,
         content: `📞 Call initiated`,
         messageType: "call_request",
         callStatus: "ringing",

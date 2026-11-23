@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createOrder,
@@ -778,6 +779,7 @@ const OrderCard = ({
    Main Component
 ───────────────────────────────────────────────────────────────── */
 const ReceptionOrdersView = () => {
+  const navigate = useNavigate();
   /* ── Existing state (unchanged) ── */
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1294,7 +1296,11 @@ const ReceptionOrdersView = () => {
           </div>
         )}
 
-        <TakeawayRequestsPanel hotelId={hotelId} onConfirmed={loadOrders} />
+        <TakeawayRequestsPanel
+          hotelId={hotelId}
+          onConfirmed={loadOrders}
+          onTakePayment={(sessionId) => navigate({ pathname: '/reception-dashboard', search: `?bill=${sessionId}`, hash: 'restaurantBills' })}
+        />
 
         {/* ── Stat cards ── */}
         <div className="ro-stat-grid">

@@ -262,7 +262,7 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
 
       {/* Orders Grid */}
       <div style={ordersGridStyle}>
-        <TakeawayRequestsPanel onConfirmed={onRefresh} />
+        <TakeawayRequestsPanel onConfirmed={onRefresh} onTakePayment={onOpenBill} />
         <div style={ordersListStyle}>
           {filteredOrders.map((order) => {
             return <OrderCard key={order.id} order={order} onMarkServed={onMarkServed} onDelete={onDeleteOrder} onUpdate={onUpdateOrder} onOpenBill={onOpenBill} />;
