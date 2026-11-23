@@ -40,6 +40,17 @@ const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 // (two tabs or two requests refreshing at the same moment).
 const REFRESH_REUSE_GRACE_MS = 30 * 1000;
 
+// Who may invite staff, and which roles each may invite. Receptionists invite
+// the floor team (waiter, kitchen, housekeeping, maintenance) for their hotel.
+const INVITE_MANAGERS = ["owner", "hoteladmin", "manager", "receptionist"];
+const PROPERTY_SCOPED = ["hoteladmin", "manager", "receptionist"];
+const invitableRolesFor = (actorRole) => ({
+  owner: ["chief", "waiter", "receptionist", "housekeeping", "maintenance", "manager"],
+  hoteladmin: ["chief", "waiter", "receptionist", "housekeeping", "maintenance", "manager"],
+  manager: ["chief", "waiter", "receptionist", "housekeeping", "maintenance"],
+  receptionist: ["chief", "waiter", "housekeeping", "maintenance"],
+})[actorRole] || [];
+
 const isAssignedToProperty = (user, propertyId) =>
   user.assignedProperties?.some((assigned) => String(assigned?._id || assigned) === String(propertyId));
 
@@ -730,17 +741,15 @@ export const inviteStaff = asyncHandler(async (req, res) => {
     });
   }
 
-  const allowedToInvite = ["manager", "hoteladmin", "owner"];
-  if (!req.user.role || !allowedToInvite.includes(req.user.role.name)) {
+  if (!req.user.role || !INVITE_MANAGERS.includes(req.user.role.name)) {
     return res.status(403).json({
       success: false,
-      message: "Only manager, admins or owners can invite staff",
+      message: "Only owners, hotel admins, managers or receptionists can invite staff",
     });
   }
 
-  // only allow valid staff roles
-  const allowedRoles = ["chief", "waiter", "receptionist", "housekeeping", "maintenance"];
-  if (["owner", "hoteladmin"].includes(req.user.role.name)) allowedRoles.push('manager');
+  // Which roles this person may invite.
+  const allowedRoles = invitableRolesFor(req.user.role.name);
   if (!allowedRoles.includes(role)) {
     return res.status(400).json({
       success: false,
@@ -759,7 +768,7 @@ export const inviteStaff = asyncHandler(async (req, res) => {
       message: "Property not found or access denied",
     });
   }
-  if (["manager", "hoteladmin"].includes(req.user.role.name) && !req.user.assignedProperties?.some((item) => String(item?._id || item) === String(property._id))) {
+  if (PROPERTY_SCOPED.includes(req.user.role.name) && !req.user.assignedProperties?.some((item) => String(item?._id || item) === String(property._id))) {
     return res.status(403).json({ success: false, message: 'You are not assigned to this property' });
   }
   // Who is this email? New person, an earlier invite or removed staff member of
@@ -1010,8 +1019,6 @@ export const staffGoogleLogin = asyncHandler(async (req, res) => {
   return finishStaffLogin(req, res, user);
 });
 
-const INVITE_MANAGERS = ["manager", "hoteladmin", "owner"];
-const WORKER_ROLES = ["chief", "waiter", "receptionist", "housekeeping", "maintenance"];
 const companyIdOf = (user) => user.company?._id || user.company;
 
 // A pending invitation this person may manage: an invited staff account of
@@ -1039,7 +1046,8 @@ async function managedInvite(req, res) {
   }
   const property = kind === "new" ? invite.assignedProperties?.[0] : invite.staffInvite.property;
   const role = kind === "new" ? invite.companyRole : invite.staffInvite.role;
-  if (req.user.role.name === "manager" && (role === "manager" || !isAssignedToProperty(req.user, property?._id || property))) {
+  const actor = req.user.role.name;
+  if (PROPERTY_SCOPED.includes(actor) && actor !== "hoteladmin" && (!invitableRolesFor(actor).includes(role) || !isAssignedToProperty(req.user, property?._id || property))) {
     res.status(403).json({ success: false, message: "You are not assigned to this property" });
     return null;
   }
@@ -1101,7 +1109,9 @@ export const getPendingInvites = asyncHandler(async (req, res) => {
     return res.status(403).json({ success: false, message: "Not authorized" });
   }
   const company = companyIdOf(req.user);
-  const isManager = req.user.role.name === "manager";
+  // Managers and receptionists see invites for their own hotels and the roles they may invite.
+  const isManager = ["manager", "receptionist"].includes(req.user.role.name);
+  const WORKER_ROLES = invitableRolesFor(req.user.role.name);
   const mine = req.user.assignedProperties || [];
   const [newInvites, guestInvites] = await Promise.all([
     User.find({
