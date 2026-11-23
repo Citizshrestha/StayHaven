@@ -5,7 +5,7 @@ import { checkResetToken, resetPassword } from "../../../../core/api/services/st
 import { usePageMeta } from "../../hotels/lib/pageMeta";
 import StaffAuthLayout from "./StaffAuthLayout";
 import { StaffRecovery } from "./illustration/StaffRecovery";
-import PasswordRules from "../shared/PasswordRules";
+import PasswordRules from "../shared/PasswordRules.jsx";
 import { passwordMeetsRules, serverPasswordError } from "../shared/passwordRules";
 import { fieldClass, fieldStyle, primaryClass, primaryStyle, headingStyle, alertClass, RECOVERY_POINTS } from "./staffAuthUi";
 

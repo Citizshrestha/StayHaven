@@ -5,5 +5,9 @@ node_modules
 !.env.example
 .git
 tests
+coverage
 *.log
-credentials.md
+*.tmp.*
+*credentials*.md
+.DS_Store
+desktop.ini

@@ -1,0 +1,59 @@
+# Root .dockerignore (used by frontend/Dockerfile with repository root build context)
+
+# Version control & editor/AI tooling
+.git
+.gitignore
+.githooks
+.vscode
+.agents
+.claude
+.cursor
+.kilo
+.kiro
+.kombai
+.openclaude
+.orchids
+.qodo
+.sixth
+.worktrees
+.qa-harness
+.vercel
+opencode.jsonc
+
+# Dependencies & caches
+node_modules
+**/node_modules
+.npm-cache
+**/.npm-cache
+frontend/.vite
+
+# Build outputs
+dist
+build
+frontend/dist
+coverage
+
+# Environment & credentials (never bake local secrets into images)
+.env
+.env.*
+**/.env
+**/.env.*
+credentials.md
+PAYMENT_TEST_CREDENTIALS.md
+*credentials*.md
+*.pem
+
+# Non-frontend directories (backend builds from its own ./backend context)
+backend
+docs
+scripts
+tests
+frontend/tests
+
+# Logs, audit reports & OS artifacts
+*.log
+*.tmp.*
+dependency-audit-*.json
+.DS_Store
+desktop.ini
+README.md

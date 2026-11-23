@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+const read = (relPath) => fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
+
+test('Docker configuration files exist in expected locations', () => {
+  for (const relPath of [
+    '.dockerignore',
+    '.env.example.docker',
+    'docker-compose.yml',
+    'docker-compose.dev.yml',
+    'docker-compose.prod.yml',
+    'backend/Dockerfile',
+    'backend/.dockerignore',
+    'frontend/Dockerfile',
+    'frontend/nginx.conf',
+  ]) {
+    assert.equal(fs.existsSync(path.join(repoRoot, relPath)), true, `Missing ${relPath}`);
+  }
+});
+
+test('dockerignore files exclude local secrets, dependencies, and git metadata', () => {
+  for (const relPath of ['.dockerignore', 'backend/.dockerignore']) {
+    const content = read(relPath);
+    for (const required of ['node_modules', '.env', '.env.*', '.git']) {
+      assert.match(content, new RegExp(`^${required.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'), `${relPath} must ignore ${required}`);
+    }
+  }
+});
+
+test('backend Dockerfile supports multi-stage dev/prod with non-root user and healthcheck', () => {
+  const dockerfile = read('backend/Dockerfile');
+  assert.match(dockerfile, /^FROM node:22-bookworm-slim AS base/m);
+  assert.match(dockerfile, /^FROM base AS development/m);
+  assert.match(dockerfile, /^FROM base AS production/m);
+  assert.match(dockerfile, /^USER node$/m);
+  assert.match(dockerfile, /\/health\/ready/);
+  assert.match(dockerfile, /^CMD \["node", "server\.js"\]$/m);
+});
+
+test('frontend Dockerfile builds via root Vite config and serves via Nginx with healthcheck', () => {
+  const dockerfile = read('frontend/Dockerfile');
+  assert.match(dockerfile, /^FROM node:22-bookworm-slim AS base/m);
+  assert.match(dockerfile, /^FROM base AS builder/m);
+  assert.match(dockerfile, /^FROM nginx:1\.27-alpine AS production/m);
+  assert.match(dockerfile, /COPY vite\.config\.js/);
+  assert.match(dockerfile, /COPY config \.\/config/);
+  assert.match(dockerfile, /COPY frontend \.\/frontend/);
+  assert.match(dockerfile, /ARG VITE_API_BASE_URL/);
+  assert.match(dockerfile, /ARG ALLOW_LOCAL_API_IN_PROD_BUILD=false/);
+  assert.match(dockerfile, /COPY frontend\/nginx\.conf \/etc\/nginx\/templates\/default\.conf\.template/);
+  assert.match(dockerfile, /COPY --from=builder \/app\/dist \/usr\/share\/nginx\/html/);
+  assert.match(dockerfile, /\/nginx-health/);
+});
+
+test('frontend nginx config supports SPA fallback, API/WebSocket proxying, and security headers', () => {
+  const nginx = read('frontend/nginx.conf');
+  assert.match(nginx, /client_max_body_size 50m;/);
+  assert.match(nginx, /location \^~ \/api\//);
+  assert.match(nginx, /location \^~ \/socket\.io\//);
+  assert.match(nginx, /proxy_set_header Upgrade \$http_upgrade;/);
+  assert.match(nginx, /try_files \$uri \$uri\/ \/index\.html;/);
+  assert.match(nginx, /X-Content-Type-Options "nosniff"/);
+  assert.match(nginx, /X-Frame-Options "DENY"/);
+  assert.match(nginx, /location = \/nginx-health/);
+});
+
+test('production compose enforces required secrets and disables sandbox build overrides', () => {
+  const prod = read('docker-compose.prod.yml');
+  for (const required of [
+    'NODE_ENV: production',
+    'MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?',
+    'MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?',
+    'MONGODB_URI: ${MONGODB_URI:?',
+    'CLIENT_URL: ${CLIENT_URL:?',
+    'JWT_SECRET: ${JWT_SECRET:?',
+    'JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?',
+    'JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?',
+    'VITE_API_BASE_URL: ${VITE_API_BASE_URL:?',
+    'ALLOW_LOCAL_API_IN_PROD_BUILD: "false"',
+    'ALLOW_TEST_PAYMENT_KEYS_IN_PROD_BUILD: "false"',
+  ]) {
+    assert.ok(prod.includes(required), `docker-compose.prod.yml must contain: ${required}`);
+  }
+});

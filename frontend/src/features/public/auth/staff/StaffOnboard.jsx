@@ -14,7 +14,7 @@ import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import { usePageMeta } from "../../hotels/lib/pageMeta";
 import StaffAuthLayout from "./StaffAuthLayout";
 import { StaffOrders } from "./illustration/StaffOrders";
-import PasswordRules from "../shared/PasswordRules";
+import PasswordRules from "../shared/PasswordRules.jsx";
 import { passwordMeetsRules, serverPasswordError } from "../shared/passwordRules";
 import { fieldClass, fieldStyle, primaryClass, primaryStyle, headingStyle, alertClass, infoClass } from "./staffAuthUi";
 
