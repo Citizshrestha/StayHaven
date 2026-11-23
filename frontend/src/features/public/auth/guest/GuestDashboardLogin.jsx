@@ -29,7 +29,7 @@ const GuestDashboardLogin = () => {
   const { login: staffLogin } = useStaffAuth();
   const notice = typeof location.state?.message === 'string' ? location.state.message.slice(0, 160) : '';
   // Keep the return details (payment, page) when switching to "Create account".
-  const toRegister = () => navigate(`/register${location.search}`, { state: location.state });
+  const toRegister = () => navigate(`/guest/register${location.search}`, { state: location.state });
 
   const [formData, setFormData] = useState({
     // The staff login and the password pages link here with ?email= filled in.

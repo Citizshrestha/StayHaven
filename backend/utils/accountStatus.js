@@ -23,6 +23,14 @@ export const accountBlock = (user) => {
       message: "Your staff access has been deactivated by your hotel's management. Contact your manager to restore it.",
     };
   }
+  // A staff invitation that hasn't been accepted yet (guest accounts also carry
+  // the "invited" default, so the staff role is what makes this one).
+  if (user.isActive === false && user.accountStatus === 'invited' && !user.onboardedAt && STAFF_ROLES.includes(effectiveRole(user))) {
+    return {
+      code: 'INVITE_PENDING',
+      message: 'Your staff invitation has not been accepted yet. Open the invitation email and choose Accept Invitation.',
+    };
+  }
   if (user.isActive === false) {
     return {
       code: 'ACCOUNT_SUSPENDED',

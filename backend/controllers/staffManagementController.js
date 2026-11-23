@@ -76,21 +76,69 @@ const publicStaff = (staff, actor) => ({
   canManage: allowedTarget(actor, staff),
 });
 
+// An existing guest account invited to this hotel (it stays a guest until it
+// accepts, so it isn't in the staff query above).
+const publicGuestInvite = (user, actor) => ({
+  _id: user._id,
+  name: user.fullname,
+  email: user.email,
+  contact: '',
+  role: user.staffInvite.role,
+  department: departmentFor(user.staffInvite.role),
+  isActive: false,
+  accountStatus: 'invited',
+  joinDate: user.staffInvite.invitedAt,
+  existingAccount: true,
+  canManage: !propertyManagerRoles.has(actorRole(actor)) || workerRoles.has(user.staffInvite.role),
+});
+
+const guestInvitesQuery = (req, hotel) => ({
+  'staffInvite.company': idOf(req.user.company),
+  'staffInvite.property': hotel._id,
+  inviteToken: { $type: 'string' },
+});
+
+async function guestInviteFor(req, hotel) {
+  if (!mongoose.isValidObjectId(req.params.staffId)) return null;
+  return User.findOne({ _id: req.params.staffId, ...guestInvitesQuery(req, hotel) });
+}
+
 export const listManagedStaff = asyncHandler(async (req, res) => {
   const hotel = await propertyForActor(req, res);
   if (!hotel) return;
-  const staff = await User.find({
-    company: req.user.company,
-    assignedProperties: hotel._id,
-    companyRole: { $in: [...editableRoles] },
-    staffRemovedAt: null,
-  }).select('fullname email contact role companyRole isActive accountStatus createdAt').populate('role', 'name').sort({ createdAt: -1 }).lean();
-  res.json({ success: true, data: staff.map((member) => publicStaff(member, req.user)) });
+  const [staff, guestInvites] = await Promise.all([
+    User.find({
+      company: req.user.company,
+      assignedProperties: hotel._id,
+      companyRole: { $in: [...editableRoles] },
+      staffRemovedAt: null,
+    }).select('fullname email contact role companyRole isActive accountStatus createdAt').populate('role', 'name').sort({ createdAt: -1 }).lean(),
+    User.find(guestInvitesQuery(req, hotel)).select('fullname email staffInvite').lean(),
+  ]);
+  res.json({
+    success: true,
+    data: [
+      ...guestInvites.map((member) => publicGuestInvite(member, req.user)),
+      ...staff.map((member) => publicStaff(member, req.user)),
+    ],
+  });
 });
 
 export const editManagedStaff = asyncHandler(async (req, res) => {
   const hotel = await propertyForActor(req, res);
   if (!hotel) return;
+  const invited = await guestInviteFor(req, hotel);
+  if (invited) {
+    // Only the invited role can change: the name belongs to their own account.
+    const roleName = typeof req.body.role === 'string' ? req.body.role.trim().toLowerCase() : '';
+    if (!publicGuestInvite(invited, req.user).canManage) return res.status(403).json({ success: false, message: 'This staff member cannot be managed from here' });
+    if (!editableRoles.has(roleName) || (roleName === 'manager' && !managerRoles.has(actorRole(req.user)))) {
+      return res.status(400).json({ success: false, message: 'Choose a permitted role' });
+    }
+    invited.staffInvite.role = roleName;
+    await invited.save();
+    return res.json({ success: true, staff: publicGuestInvite(invited, req.user), message: 'Role updated. Their name comes from their own StayHaven account.' });
+  }
   const staff = await managedStaff(req, res, hotel);
   if (!staff) return;
   const fullname = typeof req.body.fullname === 'string' ? req.body.fullname.trim() : '';
@@ -117,6 +165,9 @@ export const editManagedStaff = asyncHandler(async (req, res) => {
 export const changeManagedStaffStatus = asyncHandler(async (req, res) => {
   const hotel = await propertyForActor(req, res);
   if (!hotel) return;
+  if (await guestInviteFor(req, hotel)) {
+    return res.status(409).json({ success: false, message: 'The staff member must complete their invitation before activation' });
+  }
   const staff = await managedStaff(req, res, hotel);
   if (!staff) return;
   if (typeof req.body.isActive !== 'boolean') {
@@ -135,6 +186,16 @@ export const changeManagedStaffStatus = asyncHandler(async (req, res) => {
 export const removeManagedStaff = asyncHandler(async (req, res) => {
   const hotel = await propertyForActor(req, res);
   if (!hotel) return;
+  const invited = await guestInviteFor(req, hotel);
+  if (invited) {
+    // Cancels the invitation only; their guest account is untouched.
+    if (!publicGuestInvite(invited, req.user).canManage) return res.status(403).json({ success: false, message: 'This staff member cannot be managed from here' });
+    invited.inviteToken = null;
+    invited.inviteTokenExpireAt = null;
+    invited.staffInvite = undefined;
+    await invited.save();
+    return res.json({ success: true, message: 'Invitation cancelled' });
+  }
   const staff = await managedStaff(req, res, hotel);
   if (!staff) return;
   staff.isActive = false;
