@@ -142,6 +142,18 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // A hotel's invitation to an existing guest account (services/staffInvites.js).
+    // The account stays a guest until the invitation is accepted.
+    staffInvite: {
+      type: new mongoose.Schema({
+        role: { type: String, enum: ["chief", "waiter", "receptionist", "housekeeping", "maintenance", "manager"], required: true },
+        company: { type: mongoose.Schema.Types.ObjectId, ref: "Company", required: true },
+        property: { type: mongoose.Schema.Types.ObjectId, ref: "Hotel", required: true },
+        invitedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        invitedAt: { type: Date, default: Date.now },
+      }, { _id: false }),
+      default: undefined,
+    },
     // Brute force protection fields
     loginAttempts: {
       type: Number,
@@ -193,6 +205,8 @@ userSchema.pre("save", async function (next) {
 });
 
 userSchema.index({ company: 1, companyRole: 1 });
+userSchema.index({ inviteToken: 1 }, { partialFilterExpression: { inviteToken: { $type: "string" } } });
+userSchema.index({ "staffInvite.company": 1, "staffInvite.property": 1 }, { partialFilterExpression: { "staffInvite.role": { $exists: true } } });
 
 // Method to compare password
 userSchema.methods.matchPassword = async function (enteredPassword) {

@@ -10,7 +10,7 @@ const ID = /^[a-f\d]{24}$/i;
 
 // Only same-site paths, and never back to a sign-in page.
 export const safeReturnPath = (value) => (typeof value === 'string' && /^\/(?!\/)/.test(value)
-  && !/^\/(guest\/login|login|register|staff\/login)\b/.test(value) ? value : null);
+  && !/^\/(guest\/login|guest\/register|login|register|staff\/login|staff\/onboard)\b/.test(value) ? value : null);
 
 export const paymentAttemptFrom = (search) => {
   const id = new URLSearchParams(search).get('paymentAttempt');

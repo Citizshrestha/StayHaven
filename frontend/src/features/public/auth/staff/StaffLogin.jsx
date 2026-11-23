@@ -2,13 +2,16 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, ClipboardList, BarChart3, Bell, UserRound, ArrowRight } from "lucide-react";
 import { toast } from "react-toastify";
-import { staffLogin } from "../../../../core/api/services/staff.service";
+import { GoogleLogin } from "@react-oauth/google";
+import { staffLogin, staffGoogleLogin } from "../../../../core/api/services/staff.service";
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import { staffHomeRoute } from "../../../../core/routes/staffRoleRoutes";
 import { usePageMeta } from "../../hotels/lib/pageMeta";
 import StaffAuthLayout from "./StaffAuthLayout";
 import { StaffOrders } from "./illustration/StaffOrders";
 import { fieldClass, fieldStyle, primaryClass, primaryStyle, headingStyle, alertClass, EMAIL_OK } from "./staffAuthUi";
+
+const GOOGLE_ENABLED = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 
 const LOGIN_POINTS = [
   { icon: ClipboardList, title: "Real-time order management", text: "View and update guest orders instantly from any device." },
@@ -54,11 +57,16 @@ const StaffLogin = () => {
       return;
     }
 
+    await signIn(() => staffLogin(email, formData.password), email);
+  };
+
+  // Password and Google sign-in end the same way.
+  const signIn = async (request, email = "") => {
     setLoading(true);
     setError("");
     setGuestAccount(null);
     try {
-      const response = await staffLogin(email, formData.password);
+      const response = await request();
       if (response.success) {
         toast.success(`Welcome back, ${response.user.fullname}!`);
         login(response.user);
@@ -87,6 +95,11 @@ const StaffLogin = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const onGoogle = (cred) => {
+    if (!cred?.credential) { setError("Google sign-in did not complete. Please try again."); return; }
+    signIn(() => staffGoogleLogin(cred.credential));
   };
 
   const typedEmail = formData.email.trim();
@@ -209,6 +222,18 @@ const StaffLogin = () => {
           )}
         </button>
       </form>
+
+      {GOOGLE_ENABLED && (
+        <>
+          <div className="relative" style={{ margin: "20px 0" }}>
+            <div className="absolute inset-0 flex items-center" aria-hidden="true"><div className="w-full border-t border-gray-200" /></div>
+            <p className="relative flex justify-center"><span className="bg-white lg:bg-[#F8F9FB] text-gray-500" style={{ padding: "0 12px", fontSize: "13px" }}>or</span></p>
+          </div>
+          <div className="flex justify-center">
+            <GoogleLogin onSuccess={onGoogle} onError={() => setError("Google sign-in failed. Please try again.")} text="signin_with" shape="pill" width="300" />
+          </div>
+        </>
+      )}
 
       <div className="text-center" style={{ marginTop: "32px" }}>
         <p className="text-gray-500" style={{ fontSize: "14px" }}>
