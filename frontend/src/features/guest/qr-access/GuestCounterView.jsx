@@ -278,6 +278,15 @@ export default function GuestCounterView() {
     setView('home');
   };
 
+  // Done with this order: forget it on this phone and say goodbye. A web page
+  // can't shut its own tab, so the person closes the page themselves.
+  const closeOrder = () => {
+    writeJson(localStorage, orderKey(token), null);
+    setOrder(null);
+    lastStep.current = null;
+    setView('closed');
+  };
+
   // ── States ────────────────────────────────────────────────────────────────
   if (loading) {
     return (
@@ -360,7 +369,7 @@ export default function GuestCounterView() {
                 <span className="guest-order-item-price">{formatMoney(it.price * it.quantity)}</span>
               </div>
             ))}
-            <div className="guest-summary-row guest-counter-total"><span>Total (before VAT)</span><span>{formatMoney(order.totalPrice)}</span></div>
+            <div className="guest-summary-row guest-counter-total"><span>Items total</span><span>{formatMoney(order.totalPrice)}</span></div>
           </div>
 
           {order.awaitingCounter && !cancelled && (
@@ -369,8 +378,27 @@ export default function GuestCounterView() {
             </button>
           )}
           {(cancelled || step === 'delivered') && (
-            <button type="button" className="guest-place-order-btn" onClick={orderAgain}>Order again</button>
+            <div className="guest-counter-end">
+              <button type="button" className="guest-place-order-btn" onClick={orderAgain}>Order again</button>
+              <button type="button" className="guest-secondary-btn" onClick={closeOrder}>Close</button>
+            </div>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Closed: all done ──────────────────────────────────────────────────────
+  if (view === 'closed') {
+    return (
+      <div className="guestPortal guest-container">
+        <div className="guest-card">
+          {header}
+          <div className="guest-counter-closed">
+            <h2 className="guest-counter-headline">Thank you for visiting</h2>
+            <p className="guest-counter-detail">You can close this page now.</p>
+            <button type="button" className="guest-help-link" onClick={orderAgain}>Order something else</button>
+          </div>
         </div>
       </div>
     );
@@ -543,7 +571,7 @@ export default function GuestCounterView() {
 
           <div className="guest-order-summary">
             <div className="guest-summary-row"><span>Total</span><span>{formatMoney(total)}</span></div>
-            <p className="guest-summary-note">VAT is added on your bill at the counter.</p>
+            <p className="guest-summary-note">Any service charge and VAT are added on your bill at the counter.</p>
           </div>
 
           <button type="button" className="guest-place-order-btn" onClick={place} disabled={placing}>

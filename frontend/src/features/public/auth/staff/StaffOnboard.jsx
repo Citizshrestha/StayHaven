@@ -280,7 +280,7 @@ const StaffOnboard = () => {
               <div style={{ height: "16px" }} />
               {passwordField("invite-confirm", "Confirm password", confirm, setConfirm, "new-password")}
               <button type="submit" disabled={busy} className={primaryClass} style={{ ...primaryStyle, marginTop: "8px" }}>
-                {busy ? <>{spinner}Setting up…</> : "Accept Invitation & Set Up Account"}
+                {busy ? <>{spinner}Setting up…</> : "Set Up Account"}
               </button>
             </form>
           </>
