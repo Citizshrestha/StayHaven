@@ -1506,7 +1506,14 @@ export const retryBillSending = asyncHandler(async (req, res, next) => {
 // ─────────────────────────────────────────────────────────────────────────
 
 const COUNTER_EXPIRE_MS = 3 * 60 * 60 * 1000;
-const counterOrderView = (o) => ({
+// What the customer will actually pay: items plus the hotel's service charge
+// and VAT, worked out by the same function the bill uses.
+export const payableFor = (order, hotel) => {
+  const t = computeTotals({ orders: [order], charges: chargesFromHotel(hotel) });
+  return { subtotal: t.subtotal, serviceCharge: t.serviceCharge, tax: t.tax, total: t.total };
+};
+
+const counterOrderView = (o, hotel) => ({
   _id: o._id,
   orderNumber: o.orderNumber,
   customerName: o.customerName,
@@ -1514,6 +1521,7 @@ const counterOrderView = (o) => ({
   pickupMode: o.pickupMode || "takeaway",
   items: (o.items || []).map((i) => ({ name: i.name, quantity: i.quantity, price: i.price, notes: i.notes })),
   totalPrice: o.totalPrice,
+  payable: hotel ? payableFor(o, hotel) : undefined,
   notes: o.notes,
   createdAt: o.createdAt,
 });
@@ -1537,7 +1545,8 @@ export const listTakeawayRequests = asyncHandler(async (req, res) => {
     .limit(100)
     .lean();
   res.set("Cache-Control", "no-store");
-  res.json({ success: true, count: orders.length, orders: orders.map(counterOrderView) });
+  const hotel = await Hotel.findById(hotelId).select("restaurantBilling").lean();
+  res.json({ success: true, count: orders.length, orders: orders.map((o) => counterOrderView(o, hotel)) });
 });
 
 const findWaitingCounterOrder = async (req, res) => {
@@ -1627,7 +1636,7 @@ export const confirmTakeawayOrder = asyncHandler(async (req, res) => {
     // Real-time delivery is best-effort; the order is saved.
   }
 
-  res.json({ success: true, message: `Pickup #${order.orderNumber} sent to the kitchen`, order: counterOrderView(order), sessionId: tab._id });
+  res.json({ success: true, message: `Pickup #${order.orderNumber} sent to the kitchen`, order: counterOrderView(order, hotelDoc), sessionId: tab._id });
 });
 
 // POST /api/v1/staff/orders/:orderId/takeaway/reject   { reason? }

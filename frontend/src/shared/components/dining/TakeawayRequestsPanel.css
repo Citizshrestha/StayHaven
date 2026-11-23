@@ -53,3 +53,20 @@
 .trp__reject label { font-size: 12px; font-weight: 600; color: #6b7280; }
 .trp__reject select { min-height: 38px; border-radius: 8px; border: 1px solid #d1d5db; padding: 0 8px; font: inherit; font-size: 14px; color: #1f2937; background: #fff; }
 @media (max-width: 480px) { .trp__list { grid-template-columns: minmax(0, 1fr); } }
+
+.trp__toast { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.trp__toast-btn {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #0f766e;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.trp__toast-btn:hover { background: #115e59; }
+.trp__toast-btn:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
+
+.trp__breakdown { margin: 2px 0 6px; font-size: 12px; color: #64748b; }

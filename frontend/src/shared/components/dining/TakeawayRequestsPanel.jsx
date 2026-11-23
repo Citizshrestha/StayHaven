@@ -34,7 +34,7 @@ const ago = (date) => {
 const rs = (n) => `Rs ${Number(n || 0).toLocaleString('en-IN')}`;
 const REASONS = ['Customer did not come to pay', 'Item not available', 'Kitchen is closed'];
 
-export default function TakeawayRequestsPanel({ hotelId: hotelIdProp, onConfirmed }) {
+export default function TakeawayRequestsPanel({ hotelId: hotelIdProp, onConfirmed, onTakePayment }) {
   const hotelId = hotelIdProp || activeHotelId();
   const { subscribe } = useSocket();
   const { playWithVibration } = useNotificationSound();
@@ -85,10 +85,25 @@ export default function TakeawayRequestsPanel({ hotelId: hotelIdProp, onConfirme
     setBusy((b) => ({ ...b, [order._id]: kind }));
     try {
       const res = kind === 'confirm' ? await confirmTakeaway(order._id) : await rejectTakeaway(order._id, reason);
-      toast.success(res.message);
       setOrders((list) => list.filter((o) => o._id !== order._id));
       setRejecting(null);
-      if (kind === 'confirm') onConfirmed?.(order);
+      if (kind === 'confirm' && res.sessionId && onTakePayment) {
+        // The bill is already open; one tap takes the cashier to it.
+        toast.success(
+          ({ closeToast }) => (
+            <div className="trp__toast">
+              <span>{res.message}</span>
+              <button type="button" className="trp__toast-btn" onClick={() => { closeToast?.(); onTakePayment(res.sessionId); }}>
+                Take payment
+              </button>
+            </div>
+          ),
+          { autoClose: 12000 },
+        );
+      } else {
+        toast.success(res.message);
+      }
+      if (kind === 'confirm') onConfirmed?.(order, res.sessionId);
     } catch (err) {
       toast.error(err?.message || 'Could not update the order');
       load();
@@ -122,8 +137,13 @@ export default function TakeawayRequestsPanel({ hotelId: hotelIdProp, onConfirme
                   <span aria-hidden="true">·</span> {ago(o.createdAt)}
                 </span>
               </div>
-              <span className="trp__total">{rs(o.totalPrice)}</span>
+              <span className="trp__total">{rs(o.payable?.total ?? o.totalPrice)}</span>
             </div>
+            {o.payable && o.payable.total !== o.payable.subtotal && (
+              <p className="trp__breakdown">
+                To collect, including {[o.payable.serviceCharge > 0 && `service charge ${rs(o.payable.serviceCharge)}`, o.payable.tax > 0 && `VAT ${rs(o.payable.tax)}`].filter(Boolean).join(' and ')}. Items: {rs(o.payable.subtotal)}.
+              </p>
+            )}
             <p className="trp__items">{o.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}</p>
             {o.notes && <p className="trp__notes">“{o.notes}”</p>}
             {o.customerPhone && (

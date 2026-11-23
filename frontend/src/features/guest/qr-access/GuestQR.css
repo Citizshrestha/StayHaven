@@ -1361,3 +1361,22 @@
 .guest-counter-total { margin-top: 8px; font-weight: 700; }
 .guest-counter-track .guest-status-timeline { text-align: left; margin-top: 16px; }
 @media (prefers-reduced-motion: reduce) { .guest-pickup--ready { animation: none; } }
+
+/* Counter order finished: "Order again" (main) and "Close" (quiet) */
+.guest-counter-end { display: grid; gap: 4px; }
+.guest-secondary-btn {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 8px;
+  padding: 14px;
+  background: transparent;
+  color: var(--g-text, #0f172a);
+  border: 1.5px solid var(--g-border, #cbd5e1);
+  border-radius: var(--g-radius-md);
+  font-weight: 600;
+  font-size: 16px;
+  cursor: pointer;
+}
+.guest-secondary-btn:hover { background: rgba(15, 23, 42, 0.04); }
+.guest-secondary-btn:focus-visible { outline: 2px solid var(--g-primary-fill); outline-offset: 2px; }
+.guest-counter-closed { text-align: center; padding: 8px 0 16px; }
