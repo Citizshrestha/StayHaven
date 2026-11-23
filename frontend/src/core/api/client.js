@@ -34,7 +34,7 @@ const staffPath = /^\/api\/v1\/(?:staff|reception|profile|superadmin|tables|room
 // CMS content: public reads stay anonymous; admin reads and every write are superadmin (staff) calls.
 const isStaffContentRequest = (config, path) => /^\/api\/v1\/content\//.test(path) &&
   (String(config.method || 'get').toLowerCase() !== 'get' || /\/admin(?:\/|$)|\/approved-hotels$/.test(path));
-const publicAuthPath = /^\/api\/v1\/auth\/(?:login|register|google-login|sendResetPasswordOtp|verifyResetPasswordOtp|resetPassword|sendSignupOtp|verifySignupOtp|refresh|logout)(?:\/|$)|^\/api\/v1\/staff\/(?:login|refresh-token|logout|forgot-password|reset-password|complete-onboard|verify-invite)(?:\/|$)/;
+const publicAuthPath = /^\/api\/v1\/auth\/(?:login|register|google-login|sendResetPasswordOtp|verifyResetPasswordOtp|resetPassword|sendSignupOtp|verifySignupOtp|refresh|logout)(?:\/|$)|^\/api\/v1\/staff\/(?:login|refresh-token|logout|forgot-password|reset-password|complete-onboard|verify-invite|accept-invite|google-login)(?:\/|$)/;
 const requestPath = (config) => {
   const base = `${String(config.baseURL || getApiBaseUrl()).replace(/\/+$/, '')}/`;
   return new URL(String(config.url || '').replace(/^\//, ''), base).pathname;

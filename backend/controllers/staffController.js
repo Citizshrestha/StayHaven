@@ -20,6 +20,20 @@ import { STAFF_ROLES, staffHomeRoute } from "../utils/staffRoleRoutes.js";
 import { authCookieBase } from "../utils/cookies.js";
 import { applyCanonicalRole, effectiveRole } from "../utils/roles.js";
 import { getFrontendUrl } from "../utils/frontendUrl.js";
+import { OAuth2Client } from "google-auth-library";
+import {
+  INVITE_TTL_MS,
+  inviteEligibility,
+  findInvite,
+  describeInvite,
+  sessionUser,
+  convertGuestToStaff,
+  markAccepted,
+  hasGuestInvite,
+  isPendingNewStaff,
+} from "../services/staffInvites.js";
+
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 // import { JWT } from "google-auth-library";
 
 // How long a just-rotated staff refresh token may still mint an access token
@@ -124,61 +138,9 @@ const getStaffInviteEmailTemplate = ({
   `;
 };
 
-export const staffLogin = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
-
-  if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
-    return res.status(400).json({
-      success: false,
-      message: "Email and password are required",
-    });
-  }
-
-  const identifier = String(email).trim().toLowerCase();
-
-  // Find user with role (allow login via email or username)
-  const user = await User.findOne({
-    $or: [{ email: identifier }, { username: identifier }],
-  })
-    .populate("role")
-    .populate("company")
-    .populate("assignedProperties");
-
-  if (!user) {
-    req.audit?.loginFailure(identifier, "User not found");
-    return res.status(401).json({
-      success: false,
-      message: "Invalid credentials",
-    });
-  }
-
-  // Check if account is locked due to brute force
-  if (user.isLocked) {
-    const lockRemaining = Math.ceil((user.lockUntil - Date.now()) / 60000);
-    req.audit?.accountLocked(user.email, `${lockRemaining} minutes remaining`);
-    return res.status(423).json({
-      success: false,
-      message: `Account is temporarily locked due to too many failed login attempts. Please try again in ${lockRemaining} minute(s).`,
-    });
-  }
-
-  // Check password
-  const isMatch = await user.matchPassword(password);
-  if (!isMatch) {
-    // Increment failed login attempts
-    await user.incrementLoginAttempts();
-    req.audit?.loginFailure(user.email, "Invalid password");
-    return res.status(401).json({
-      success: false,
-      message: "Invalid credentials",
-    });
-  }
-
-  // Successful password match — reset any failed login attempts
-  if (user.loginAttempts > 0) {
-    await user.resetLoginAttempts();
-  }
-
+// Everything after the person proved who they are (password, Google or an
+// accepted invitation): role, account and hotel checks, then the session.
+const finishStaffLogin = async (req, res, user) => {
   // Check if user has a staff role
   // Use companyRole as fallback if role.name is not available
   const allowedRoles = STAFF_ROLES;
@@ -300,6 +262,64 @@ export const staffLogin = asyncHandler(async (req, res) => {
     },
     redirectPath,
   });
+};
+
+export const staffLogin = asyncHandler(async (req, res) => {
+  const { email, password } = req.body;
+
+  if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
+    return res.status(400).json({
+      success: false,
+      message: "Email and password are required",
+    });
+  }
+
+  const identifier = String(email).trim().toLowerCase();
+
+  // Find user with role (allow login via email or username)
+  const user = await User.findOne({
+    $or: [{ email: identifier }, { username: identifier }],
+  })
+    .populate("role")
+    .populate("company")
+    .populate("assignedProperties");
+
+  if (!user) {
+    req.audit?.loginFailure(identifier, "User not found");
+    return res.status(401).json({
+      success: false,
+      message: "Invalid credentials",
+    });
+  }
+
+  // Check if account is locked due to brute force
+  if (user.isLocked) {
+    const lockRemaining = Math.ceil((user.lockUntil - Date.now()) / 60000);
+    req.audit?.accountLocked(user.email, `${lockRemaining} minutes remaining`);
+    return res.status(423).json({
+      success: false,
+      message: `Account is temporarily locked due to too many failed login attempts. Please try again in ${lockRemaining} minute(s).`,
+    });
+  }
+
+  // Check password
+  const isMatch = await user.matchPassword(password);
+  if (!isMatch) {
+    // Increment failed login attempts
+    await user.incrementLoginAttempts();
+    req.audit?.loginFailure(user.email, "Invalid password");
+    return res.status(401).json({
+      success: false,
+      message: "Invalid credentials",
+    });
+  }
+
+  // Successful password match — reset any failed login attempts
+  if (user.loginAttempts > 0) {
+    await user.resetLoginAttempts();
+  }
+
+  return finishStaffLogin(req, res, user);
 });
 
 export const getStaffProfile = asyncHandler(async (req, res) => {
@@ -409,7 +429,8 @@ export const registerStaff = asyncHandler(async (req, res) => {
   // Verify property exists and belongs to the same company (query-scoped for security)
   const property = await Hotel.findOne({
     _id: propertyId,
-    company: req.user.company
+    company: req.user.company,
+    deletedAt: null,
   });
   if (!property) {
     return res.status(404).json({
@@ -702,7 +723,7 @@ export const inviteStaff = asyncHandler(async (req, res) => {
   const { propertyId } = req.body;
 
   // validate if all data is provided
-  if (fullname.length < 2 || fullname.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !role || !propertyId) {
+  if (fullname.length < 2 || fullname.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !role || !/^[a-f\d]{24}$/i.test(String(propertyId || ''))) {
     return res.status(400).json({
       success: false,
       message: "All fields are required",
@@ -715,25 +736,6 @@ export const inviteStaff = asyncHandler(async (req, res) => {
       success: false,
       message: "Only manager, admins or owners can invite staff",
     });
-  }
-
-  // check if email already exists
-  const existingUser = await User.findOne({ email });
-
-  if (existingUser) {
-    // if user exists but invite expired, allow re-invite
-    if (
-      existingUser.accountStatus === "invited" &&
-      String(existingUser.company) === String(req.user.company?._id || req.user.company) &&
-      existingUser.inviteTokenExpireAt < new Date()
-    ) {
-      // proceed to send invite again
-    } else {
-      return res.status(400).json({
-        success: false,
-        message: "A user with this email already exists",
-      });
-    }
   }
 
   // only allow valid staff roles
@@ -760,16 +762,18 @@ export const inviteStaff = asyncHandler(async (req, res) => {
   if (["manager", "hoteladmin"].includes(req.user.role.name) && !req.user.assignedProperties?.some((item) => String(item?._id || item) === String(property._id))) {
     return res.status(403).json({ success: false, message: 'You are not assigned to this property' });
   }
-  if (existingUser && !existingUser.assignedProperties?.some((item) => String(item?._id || item) === String(property._id))) {
-    return res.status(403).json({ success: false, message: 'An invitation for this email belongs to another property' });
+  // Who is this email? New person, an earlier invite or removed staff member of
+  // this company, or an existing guest account (no current/upcoming stay).
+  const existingUser = await User.findOne({ email }).populate("role", "name");
+  const eligibility = await inviteEligibility(existingUser, { companyId: req.user.company?._id || req.user.company, propertyId: property._id });
+  if (eligibility.status) {
+    return res.status(eligibility.status).json({ success: false, code: eligibility.code, message: eligibility.message });
   }
 
-  // generate secure invite token
+  // generate secure invite token (valid 48 hours)
   const inviteToken = generateSecureToken();
   const hashedToken = hashToken(inviteToken);
-
-  // token expires in 2 days
-  const inviteExpires = new Date(Date.now() + 48 * 60 * 60 * 1000);
+  const inviteExpires = new Date(Date.now() + INVITE_TTL_MS);
 
   // get or create role
   let staffRole = await Role.findOne({ name: role });
@@ -777,34 +781,42 @@ export const inviteStaff = asyncHandler(async (req, res) => {
     staffRole = await Role.create({ name: role });
   }
 
-  // create or update user
   let newStaff;
-
-  if (existingUser && existingUser.accountStatus === "invited") {
-    // update existing invited user (re-invite user)
-    existingUser.fullname = fullname;
-    existingUser.role = staffRole._id;
-    existingUser.companyRole = role; // Store role name string (chief, waiter, etc.)
-    existingUser.inviteToken = hashedToken;
-    existingUser.inviteTokenExpireAt = inviteExpires;
-    existingUser.invitedAt = new Date();
-    existingUser.createdBy = req.user._id;
-    existingUser.assignedProperties = [property._id];
-    existingUser.isActive = false;
-    await existingUser.save();
-    newStaff = existingUser;
+  if (eligibility.kind === "guest") {
+    // The guest account stays a guest until they accept.
+    newStaff = eligibility.user;
+    newStaff.inviteToken = hashedToken;
+    newStaff.inviteTokenExpireAt = inviteExpires;
+    newStaff.staffInvite = { role, company: req.user.company?._id || req.user.company, property: property._id, invitedBy: req.user._id, invitedAt: new Date() };
+    await newStaff.save();
+  } else if (eligibility.kind === "reinvite") {
+    // An expired invitation, or someone removed from the team earlier.
+    newStaff = eligibility.user;
+    newStaff.fullname = fullname;
+    newStaff.role = staffRole._id;
+    newStaff.companyRole = role;
+    newStaff.inviteToken = hashedToken;
+    newStaff.inviteTokenExpireAt = inviteExpires;
+    newStaff.invitedAt = new Date();
+    newStaff.createdBy = req.user._id;
+    newStaff.assignedProperties = [property._id];
+    newStaff.isActive = false;
+    newStaff.accountStatus = "invited";
+    newStaff.onboardedAt = null;
+    newStaff.staffRemovedAt = null;
+    newStaff.refreshToken = null;
+    await newStaff.save();
   } else {
     newStaff = await User.create({
       fullname,
       username: email.split("@")[0] + "_" + Date.now(), //temp username
-      email: email.toLowerCase(),
+      email,
       password: generateSecureToken(),
       role: staffRole._id,
-      companyRole: role, // Store role name string (chief, waiter, etc.)
+      companyRole: role,
       company: req.user.company,
-      assignedProperties: [propertyId],
-      isActive: false, // cant login yet
-      isEmailVerified: false,
+      assignedProperties: [property._id],
+      isActive: false, // can't sign in until they accept
       accountStatus: "invited",
       inviteToken: hashedToken,
       inviteTokenExpireAt: inviteExpires,
@@ -822,7 +834,7 @@ export const inviteStaff = asyncHandler(async (req, res) => {
   const roleCapitalized = role.charAt(0).toUpperCase() + role.slice(1);
 
   const emailTemplate = getStaffInviteEmailTemplate({
-    staffName: fullname,
+    staffName: eligibility.kind === "guest" ? newStaff.fullname : fullname,
     managerName: managerName,
     propertyName: property.name,
     role: roleCapitalized,
@@ -855,254 +867,219 @@ export const inviteStaff = asyncHandler(async (req, res) => {
       email: newStaff.email,
       role: role,
       propertyName: property.name,
-      accountStatus: newStaff.accountStatus,
-      invitedAt: newStaff.invitedAt,
+      accountStatus: "invited",
+      invitedAt: newStaff.staffInvite?.invitedAt || newStaff.invitedAt,
+      existingAccount: eligibility.kind === "guest",
     },
   });
 });
 
+const sendInviteError = (res, error) =>
+  res.status(error.status).json({ success: false, code: error.code, expired: error.expired === true, message: error.message });
+
+// Re-read the accepted account the way the staff login needs it.
+const loadForLogin = (id) => User.findById(id).populate("role").populate("company").populate("assignedProperties");
+
+// Shown on the invitation page: what the invitation is for, and who (if anyone)
+// is signed in on this device, so the page can offer one-click accept.
 export const verifyInviteToken = asyncHandler(async (req, res) => {
-  // get token from url params
-  const { token } = req.params;
-
-  // validate if token is provided or not
-  if (!token) {
-    return res.status(400).json({
-      success: false,
-      message: "Invite token missing!",
-    });
-  }
-
-  // hash the token to compare with db
-  const hashedToken = hashToken(token);
-
-  // find user with matching token and 'invited' status
-  const user = await User.findOne({
-    inviteToken: hashedToken,
-    accountStatus: "invited",
-  })
-    .populate("role", "name") // get role name
-    .populate("company", "name") // get company name
-    .populate("assignedProperties", "name"); // get Property name
-
-  // check if user found
-  if (!user) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid or already used invite link",
-    });
-  }
-  // check if token has been expired or not
-  if (user.inviteTokenExpireAt < new Date()) {
-    return res.status(400).json({
-      success: false,
-      message:
-        "Invite link has been expired. please ask your manager for a new one",
-      expired: true, // frontend can show "Request new invite" button
-    });
-  }
-
-  // token is valid now it can return info for onboarding form
+  const invite = await findInvite(req.params.token);
+  if (invite.error) return sendInviteError(res, invite.error);
+  const viewer = await sessionUser(req);
   return res.status(200).json({
     success: true,
-    message: "Invite token is valid",
-    user: {
-      fullname: user.fullname,
-      email: user.email,
-      role: user.role?.name || user.companyRole,
-      company: user.company?.name,
-      assignedProperties:
-        user.assignedProperties?.map((prop) => ({
-          _id: prop._id,
-          name: prop.name,
-        })) || [],
-    },
+    invite: describeInvite(invite),
+    viewer: viewer
+      ? { email: viewer.email, fullname: viewer.fullname, isInvitee: String(viewer._id) === String(invite.user._id) }
+      : null,
   });
 });
 
+// A new person accepts with a password (and may correct their name).
 export const completeOnBoarding = asyncHandler(async (req, res) => {
-  // extract data from body
-  const { token, password, username } = req.body;
-
-  // validate required fields
-  if (!token || !password) {
-    return res.status(400).json({
-      success: false,
-      message: "Token and password are required",
-    });
+  const { token, password } = req.body;
+  if (typeof password !== "string" || !password) {
+    return res.status(400).json({ success: false, message: "Choose a password for your account" });
   }
-
-  // Validate password strength
+  const invite = await findInvite(token);
+  if (invite.error) return sendInviteError(res, invite.error);
+  if (invite.kind !== "new") {
+    return res.status(409).json({ success: false, code: "EXISTING_ACCOUNT", message: "This email already has a StayHaven account. Sign in with it to accept." });
+  }
   const passwordErrors = validatePasswordStrength(password);
-
-  // return all errors at once if exists
   if (passwordErrors.length > 0) {
-    return res.status(400).json({
-      success: false,
-      message: "Password does not meet strength requirement",
-      errors: passwordErrors,
-    });
+    return res.status(400).json({ success: false, message: passwordErrors[0] || "Password does not meet strength requirement", errors: passwordErrors });
   }
-
-  // find user by hashed Token
-  const hashedToken = hashToken(token);
-
-  const user = await User.findOne({
-    inviteToken: hashedToken,
-    accountStatus: "invited",
-  })
-    .populate("role", "name")
-    .populate("company", "name")
-    .populate("assignedProperties", "name");
-
-  if (!user) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid or already used invite link",
-    });
+  const user = invite.user;
+  const fullname = typeof req.body.fullname === "string" ? req.body.fullname.trim() : "";
+  if (fullname) {
+    if (fullname.length < 2 || fullname.length > 120) return res.status(400).json({ success: false, message: "Enter your full name (2 to 120 characters)" });
+    user.fullname = fullname;
   }
-
-  // check token expiration
-  if (user.inviteTokenExpireAt < new Date()) {
-    return res.status(400).json({
-      success: false,
-      message:
-        "Invite link has been expired. please ask your manager for a new one",
-      expired: true,
-    });
-  }
-
-  // check if username is taken
-  if (username) {
-    const existingUsername = await User.findOne({
-      username: username.toLowerCase(),
-      _id: { $ne: user._id }, // exclude this user
-    });
-
-    if (existingUsername) {
-      return res.status(400).json({
-        success: false,
-        message: "Username is already taken",
-      });
-    }
-
-    user.username = username.toLowerCase();
-  }
-
-  // activate this account
   user.password = password;
-
-  // clear the invite token- single use only
-  user.inviteToken = null;
-  user.inviteTokenExpireAt = null;
-
-  // Change status from 'invited' to 'active'
-  user.accountStatus = "active";
-
-  // Enable login
-  user.isActive = true;
-  user.isEmailVerified = true;
-
-  user.onboardedAt = new Date(); // record when onboarding was completed
-
-  await user.save(); // save all changes to db
-
-  res.status(200).json({
-    success: true,
-    message: "Onboarding completed successfully",
-    user: {
-      _id: user._id,
-      fullname: user.fullname,
-      email: user.email,
-      username: user.username,
-      role: user.role?.name || user.companyRole,
-      company: user.company?.name,
-      assignedProperties:
-        user.assignedProperties?.map((prop) => ({
-          _id: prop._id,
-          name: prop.name,
-        })) || [],
-    },
-  });
+  markAccepted(user);
+  await user.save();
+  req.audit?.loginSuccess?.(user._id, user.email);
+  return finishStaffLogin(req, res, await loadForLogin(user._id));
 });
 
-//  Resend invite email to staff with expired token
-export const resendInvite = asyncHandler(async (req, res) => {
-  // Get staff ID from URL parameter
-  const { staffId } = req.params;
-
-  // Only managers/admins/owners can resend invites
-  const allowedRoles = ["manager", "hoteladmin", "owner"];
-  if (!req.user.role || !allowedRoles.includes(req.user.role.name)) {
-    return res.status(403).json({
-      success: false,
-      message: "Not authorized to resend invites",
-    });
+// Accept with Google: the Google account must be the invited email.
+export const completeOnBoardingWithGoogle = asyncHandler(async (req, res) => {
+  const { token, credential } = req.body;
+  if (typeof credential !== "string" || !credential) return res.status(400).json({ success: false, message: "Google sign-in did not complete. Please try again." });
+  if (!process.env.GOOGLE_CLIENT_ID) return res.status(503).json({ success: false, message: "Google sign-in is not set up on this server." });
+  const invite = await findInvite(token);
+  if (invite.error) return sendInviteError(res, invite.error);
+  let payload;
+  try {
+    payload = (await googleClient.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID })).getPayload();
+  } catch {
+    return res.status(401).json({ success: false, message: "Google sign-in failed. Please try again." });
   }
+  if (!payload?.email || payload.email_verified !== true) return res.status(400).json({ success: false, message: "Google did not confirm this email address." });
+  const user = invite.user;
+  if (payload.email.toLowerCase() !== user.email) {
+    return res.status(403).json({ success: false, code: "WRONG_GOOGLE_ACCOUNT", message: `This invitation is for ${user.email}. Choose that Google account, or set a password instead.` });
+  }
+  if (invite.kind === "guest") {
+    const blocked = await convertGuestToStaff(user);
+    if (blocked) return sendInviteError(res, blocked);
+  }
+  user.googleId = payload.sub;
+  user.isGoogleUser = true;
+  if (payload.picture && !user.profilePicture) user.profilePicture = payload.picture;
+  markAccepted(user);
+  await user.save();
+  return finishStaffLogin(req, res, await loadForLogin(user._id));
+});
 
-  //  Find the staff member (query-scoped by company for security)
-  const staff = await User.findOne({
+// An existing guest accepts: signed in on this device as that account, or
+// with that account's password.
+export const acceptInviteAsExistingUser = asyncHandler(async (req, res) => {
+  const invite = await findInvite(req.body?.token);
+  if (invite.error) return sendInviteError(res, invite.error);
+  if (invite.kind !== "guest") {
+    return res.status(409).json({ success: false, code: "NEW_ACCOUNT", message: "Set a password or use Google to set up this account." });
+  }
+  const user = await User.findById(invite.user._id).populate("staffInvite.invitedBy", "_id");
+  const viewer = await sessionUser(req);
+  const signedInAsInvitee = viewer && String(viewer._id) === String(user._id);
+  if (!signedInAsInvitee) {
+    if (viewer) {
+      return res.status(403).json({ success: false, code: "WRONG_ACCOUNT", message: `You're signed in as ${viewer.email}, but this invitation is for ${user.email}. Sign out first.` });
+    }
+    const password = typeof req.body.password === "string" ? req.body.password : "";
+    if (!password) return res.status(400).json({ success: false, message: "Enter your StayHaven password" });
+    if (user.isLocked) {
+      return res.status(423).json({ success: false, message: "Too many wrong passwords. Try again later or reset your password." });
+    }
+    if (!(await user.matchPassword(password))) {
+      await user.incrementLoginAttempts?.();
+      return res.status(401).json({ success: false, message: "That password is not right for this account." });
+    }
+    if (user.loginAttempts > 0) await user.resetLoginAttempts?.();
+  }
+  const blocked = await convertGuestToStaff(user);
+  if (blocked) return sendInviteError(res, blocked);
+  markAccepted(user);
+  await user.save();
+  return finishStaffLogin(req, res, await loadForLogin(user._id));
+});
+
+// Staff sign-in with Google (for staff who accepted with Google).
+export const staffGoogleLogin = asyncHandler(async (req, res) => {
+  const { credential } = req.body;
+  if (typeof credential !== "string" || !credential) return res.status(400).json({ success: false, message: "Google sign-in did not complete. Please try again." });
+  if (!process.env.GOOGLE_CLIENT_ID) return res.status(503).json({ success: false, message: "Google sign-in is not set up on this server." });
+  let payload;
+  try {
+    payload = (await googleClient.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID })).getPayload();
+  } catch {
+    return res.status(401).json({ success: false, message: "Google sign-in failed. Please try again." });
+  }
+  if (!payload?.email || payload.email_verified !== true) return res.status(400).json({ success: false, message: "Google did not confirm this email address." });
+  const user = await loadForLogin((await User.findOne({ email: payload.email.toLowerCase() }).select("_id"))?._id);
+  if (!user) {
+    return res.status(404).json({ success: false, code: "NO_STAFF_ACCOUNT", message: "There's no staff account for this Google email. Staff accounts are created from an invitation email." });
+  }
+  if (user.isLocked) {
+    const minutes = Math.ceil((user.lockUntil - Date.now()) / 60000);
+    return res.status(423).json({ success: false, message: `Account is temporarily locked. Try again in ${minutes} minute(s).` });
+  }
+  if (!user.googleId) { user.googleId = payload.sub; user.isGoogleUser = true; }
+  return finishStaffLogin(req, res, user);
+});
+
+const INVITE_MANAGERS = ["manager", "hoteladmin", "owner"];
+const WORKER_ROLES = ["chief", "waiter", "receptionist", "housekeeping", "maintenance"];
+const companyIdOf = (user) => user.company?._id || user.company;
+
+// A pending invitation this person may manage: an invited staff account of
+// their company, or an invitation from their company to a guest account.
+// Returns { invite, kind, property, role } or sends the error and returns null.
+async function managedInvite(req, res) {
+  const { staffId } = req.params;
+  if (!/^[a-f\d]{24}$/i.test(String(staffId || ""))) {
+    res.status(400).json({ success: false, message: "Invalid invitation" });
+    return null;
+  }
+  const company = companyIdOf(req.user);
+  const invite = await User.findOne({
     _id: staffId,
-    company: req.user.company,
-    staffRemovedAt: null,
+    $or: [{ company, staffRemovedAt: null }, { "staffInvite.company": company }],
   })
     .populate("assignedProperties", "name contact")
-    .populate("company", "name");
-
-  if (!staff) {
-    return res.status(404).json({
-      success: false,
-      message: "Staff member not found or access denied",
-    });
+    .populate("staffInvite.property", "name contact")
+    .populate("role", "name");
+  const kind = isPendingNewStaff(invite) ? "new" : hasGuestInvite(invite) && String(invite.staffInvite.company) === String(company) ? "guest" : null;
+  if (!invite || !kind) {
+    if (invite && !kind) res.status(400).json({ success: false, message: "This person has already accepted their invitation" });
+    else res.status(404).json({ success: false, message: "Invitation not found or access denied" });
+    return null;
   }
-
-  if (["manager", "hoteladmin"].includes(req.user.role.name) && !staff.assignedProperties?.some((property) => req.user.assignedProperties?.some((assigned) => String(assigned?._id || assigned) === String(property?._id || property)))) {
-    return res.status(403).json({ success: false, message: 'You are not assigned to this property' });
+  const property = kind === "new" ? invite.assignedProperties?.[0] : invite.staffInvite.property;
+  const role = kind === "new" ? invite.companyRole : invite.staffInvite.role;
+  if (req.user.role.name === "manager" && (role === "manager" || !isAssignedToProperty(req.user, property?._id || property))) {
+    res.status(403).json({ success: false, message: "You are not assigned to this property" });
+    return null;
   }
+  return { invite, kind, property, role };
+}
 
-  //  Check status - can only resend for 'invited' accounts
-  // If status is 'active', they already onboarded - no need to resend
-  if (staff.accountStatus !== "invited") {
-    return res.status(400).json({
-      success: false,
-      message: "Can only resend invites for pending invitations",
-    });
+//  Resend an invitation (a new link; the old one stops working)
+export const resendInvite = asyncHandler(async (req, res) => {
+  if (!req.user.role || !INVITE_MANAGERS.includes(req.user.role.name)) {
+    return res.status(403).json({ success: false, message: "Not authorized to resend invites" });
   }
+  const found = await managedInvite(req, res);
+  if (!found) return;
+  const { invite: staff, kind, property, role } = found;
 
-  // Generate NEW token (old one is invalidated)
   const newToken = generateSecureToken();
-  const hashedToken = hashToken(newToken);
-  const newExpires = new Date(Date.now() + 48 * 60 * 60 * 1000); // 48 hours
-
-  //  Update staff with new token
-  staff.inviteToken = hashedToken;
-  staff.inviteTokenExpireAt = newExpires;
-  staff.invitedAt = new Date();
+  staff.inviteToken = hashToken(newToken);
+  staff.inviteTokenExpireAt = new Date(Date.now() + INVITE_TTL_MS);
+  if (kind === "guest") staff.staffInvite.invitedAt = new Date();
+  else staff.invitedAt = new Date();
   await staff.save();
 
-  // Build invite link and send email
-  const frontendUrl = getFrontendUrl();
-  const inviteLink = `${frontendUrl}/staff/onboard?token=${newToken}`;
-
-  const property = staff.assignedProperties[0];
+  const inviteLink = `${getFrontendUrl()}/staff/onboard?token=${newToken}`;
+  const roleLabel = role ? role.charAt(0).toUpperCase() + role.slice(1) : "Staff";
   const emailTemplate = getStaffInviteEmailTemplate({
     staffName: staff.fullname,
     managerName: req.user.fullname || "Your Manager",
     propertyName: property?.name || "Property",
-    role:
-      staff.companyRole?.charAt(0).toUpperCase() + staff.companyRole?.slice(1),
-    inviteLink: inviteLink,
+    role: roleLabel,
+    inviteLink,
     expiresIn: "48 hours",
   });
 
   let emailDelivered = true;
   try {
     await transporter.sendMail({
-      from: `"${property?.name || "StayHaven"} via StayHaven" <${process.env.SENDER_EMAIL
-        }>`,
-      replyTo: property?.contact?.email,
+      from: `"${property?.name || "StayHaven"} via StayHaven" <${process.env.SENDER_EMAIL}>`,
+      replyTo: property?.contact?.email || process.env.SENDER_EMAIL,
       to: staff.email,
-      subject: `[Reminder] You're invited to join as ${staff.companyRole}`,
+      subject: `[Reminder] You're invited to join ${property?.name || "the team"} as ${roleLabel}`,
       html: emailTemplate,
     });
   } catch (emailError) {
@@ -1110,53 +1087,48 @@ export const resendInvite = asyncHandler(async (req, res) => {
     console.error("Failed to resend invite email:", emailError);
   }
 
-  //  Return success
   return res.status(200).json({
     success: true,
     message: emailDelivered ? `New invite sent to ${staff.email}` : 'Invitation refreshed, but email delivery failed. Fix email configuration and resend again.',
     emailDelivered,
-    staff: {
-      _id: staff._id,
-      fullname: staff.fullname,
-      email: staff.email,
-      invitedAt: staff.invitedAt,
-    },
+    staff: { _id: staff._id, fullname: staff.fullname, email: staff.email, invitedAt: kind === "guest" ? staff.staffInvite.invitedAt : staff.invitedAt },
   });
 });
 
-//  Get all pending invitations for manager's company
+//  Get all pending invitations for the manager's company
 export const getPendingInvites = asyncHandler(async (req, res) => {
-  //  Authorization check
-  const allowedRoles = ["manager", "hoteladmin", "owner"];
-  if (!req.user.role || !allowedRoles.includes(req.user.role.name)) {
-    return res.status(403).json({
-      success: false,
-      message: "Not authorized",
-    });
+  if (!req.user.role || !INVITE_MANAGERS.includes(req.user.role.name)) {
+    return res.status(403).json({ success: false, message: "Not authorized" });
   }
-
-  //Get all pending invites for this company
-  const pendingInvites = await User.find({
-    company: req.user.company,
-    accountStatus: "invited",
-    staffRemovedAt: null,
-    ...(req.user.role.name === "manager" ? {
-      assignedProperties: { $in: req.user.assignedProperties || [] },
-      companyRole: { $in: ["chief", "waiter", "receptionist", "housekeeping", "maintenance"] },
-    } : {}),
-  })
-    .populate("assignedProperties", "name")
-    .populate("createdBy", "fullname") // Who invited them
-    .select(
-      "fullname email companyRole assignedProperties invitedAt inviteTokenExpireAt createdBy"
-    )
-    .sort({ invitedAt: -1 }); // Newest first
-
-  //  Format and return response
-  return res.status(200).json({
-    success: true,
-    count: pendingInvites.length,
-    invites: pendingInvites.map((invite) => ({
+  const company = companyIdOf(req.user);
+  const isManager = req.user.role.name === "manager";
+  const mine = req.user.assignedProperties || [];
+  const [newInvites, guestInvites] = await Promise.all([
+    User.find({
+      company,
+      accountStatus: "invited",
+      isActive: false,
+      onboardedAt: null,
+      staffRemovedAt: null,
+      ...(isManager ? { assignedProperties: { $in: mine }, companyRole: { $in: WORKER_ROLES } } : {}),
+    })
+      .populate("assignedProperties", "name")
+      .populate("createdBy", "fullname")
+      .select("fullname email companyRole assignedProperties invitedAt inviteTokenExpireAt createdBy")
+      .lean(),
+    User.find({
+      "staffInvite.company": company,
+      inviteToken: { $type: "string" },
+      ...(isManager ? { "staffInvite.property": { $in: mine }, "staffInvite.role": { $in: WORKER_ROLES } } : {}),
+    })
+      .populate("staffInvite.property", "name")
+      .populate("staffInvite.invitedBy", "fullname")
+      .select("fullname email staffInvite inviteTokenExpireAt")
+      .lean(),
+  ]);
+  const now = new Date();
+  const invites = [
+    ...newInvites.map((invite) => ({
       _id: invite._id,
       fullname: invite.fullname,
       email: invite.email,
@@ -1164,56 +1136,48 @@ export const getPendingInvites = asyncHandler(async (req, res) => {
       assignedProperties: invite.assignedProperties,
       invitedAt: invite.invitedAt,
       expiresAt: invite.inviteTokenExpireAt,
-      isExpired: invite.inviteTokenExpireAt < new Date(), // true/false
+      isExpired: !invite.inviteTokenExpireAt || invite.inviteTokenExpireAt < now,
       invitedBy: invite.createdBy?.fullname || "Unknown",
+      existingAccount: false,
     })),
-  });
+    ...guestInvites.map((invite) => ({
+      _id: invite._id,
+      fullname: invite.fullname,
+      email: invite.email,
+      role: invite.staffInvite.role,
+      assignedProperties: invite.staffInvite.property ? [invite.staffInvite.property] : [],
+      invitedAt: invite.staffInvite.invitedAt,
+      expiresAt: invite.inviteTokenExpireAt,
+      isExpired: !invite.inviteTokenExpireAt || invite.inviteTokenExpireAt < now,
+      invitedBy: invite.staffInvite.invitedBy?.fullname || "Unknown",
+      existingAccount: true,
+    })),
+  ].sort((a, b) => new Date(b.invitedAt || 0) - new Date(a.invitedAt || 0));
+  return res.status(200).json({ success: true, count: invites.length, invites });
 });
 
-// delete/cancel a pending staff invite
+// Cancel a pending invitation. An invited staff account is deleted; a guest
+// account just loses the invitation.
 export const deleteInvite = asyncHandler(async (req, res) => {
-  const { staffId } = req.params;
-
-  // Check permissions - consistent with other functions
-  const allowedRoles = ["manager", "hoteladmin", "owner"];
-  if (!req.user.role || !allowedRoles.includes(req.user.role.name)) {
-    return res.status(403).json({
-      success: false,
-      message: "Not authorized to delete invite",
-    });
+  if (!req.user.role || !INVITE_MANAGERS.includes(req.user.role.name)) {
+    return res.status(403).json({ success: false, message: "Not authorized to delete invite" });
   }
-
-  // Find staff with company scoping (query-scoped for security)
-  const staff = await User.findOne({
-    _id: staffId,
-    company: req.user.company,
-    staffRemovedAt: null,
-  });
-  if (!staff) {
-    return res.status(404).json({
-      success: false,
-      message: "Staff invite not found or access denied",
-    });
+  const found = await managedInvite(req, res);
+  if (!found) return;
+  if (found.kind === "guest") {
+    await cancelGuestInvite(found.invite);
+  } else {
+    await User.findByIdAndDelete(found.invite._id);
   }
-
-  // Verify it's a pending invite (not yet onboarded)
-  if (staff.accountStatus !== "invited") {
-    return res.status(400).json({
-      success: false,
-      message: "Cannot delete invite for staff who have been already onboarded",
-    });
-  }
-  if (req.user.role.name === "manager" &&
-      (staff.companyRole === "manager" || !staff.assignedProperties?.some((property) => isAssignedToProperty(req.user, property)))) {
-    return res.status(403).json({ success: false, message: "You cannot cancel this property invitation" });
-  }
-
-  await User.findByIdAndDelete(staffId);
-  res.status(200).json({
-    success: true,
-    message: "Invite deleted successfully",
-  });
+  res.status(200).json({ success: true, message: "Invite deleted successfully" });
 });
+
+export const cancelGuestInvite = async (user) => {
+  user.inviteToken = null;
+  user.inviteTokenExpireAt = null;
+  user.staffInvite = undefined;
+  await user.save();
+};
 
 export const changePassword = asyncHandler(async (req, res) => {
   // extracting currentpassword and password from frontend request body
