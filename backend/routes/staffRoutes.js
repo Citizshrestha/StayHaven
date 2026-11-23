@@ -15,6 +15,9 @@ import {
   inviteStaff,
   verifyInviteToken,
   completeOnBoarding,
+  completeOnBoardingWithGoogle,
+  acceptInviteAsExistingUser,
+  staffGoogleLogin,
   resendInvite,
   getPendingInvites,
   deleteInvite,
@@ -105,6 +108,9 @@ router.post("/login", authLimiter, staffLogin);
 router.post("/refresh-token", authLimiter, refreshAccessToken);
 router.get("/verify-invite/:token", verifyInviteToken);
 router.post("/complete-onboard", authLimiter, completeOnBoarding);
+router.post("/complete-onboard/google", authLimiter, completeOnBoardingWithGoogle);
+router.post("/accept-invite", authLimiter, acceptInviteAsExistingUser);
+router.post("/google-login", authLimiter, staffGoogleLogin);
 router.post("/forgot-password", passwordResetLimiter, forgotPassword);
 router.post("/reset-password/check", passwordResetVerifyLimiter, checkResetToken);
 router.post("/reset-password", passwordResetVerifyLimiter, resetPassword);

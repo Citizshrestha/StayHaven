@@ -4,6 +4,7 @@ import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 import GuestLoginRedirect from "../core/routes/GuestLoginRedirect";
+import GuestRegisterRedirect from "../core/routes/GuestRegisterRedirect";
 import { fetchCsrfToken } from "../core/utils/csrf";
 
 // ============================================
@@ -56,7 +57,7 @@ import Navbar from "../shared/layout/Navbar";
 // ============================================
 // FEATURES - Public Auth (Guest)
 // ============================================
-const AuthPage = lazy(() => import("../features/public/auth/guest/AuthPage"));
+const GuestRegister = lazy(() => import("../features/public/auth/guest/GuestRegister"));
 const ForgotPassword = lazy(() => import("../features/public/auth/guest/ForgotPassword"));
 const ResetPassword = lazy(() => import("../features/public/auth/guest/ResetPassword"));
 const GuestDashboardLogin = lazy(() => import("../features/public/auth/guest/GuestDashboardLogin"));
@@ -65,6 +66,7 @@ const GuestDashboardLogin = lazy(() => import("../features/public/auth/guest/Gue
 // FEATURES - Public Auth (Staff)
 // ============================================
 const StaffLogin = lazy(() => import("../features/public/auth/staff/StaffLogin"));
+const StaffOnboard = lazy(() => import("../features/public/auth/staff/StaffOnboard"));
 const StaffForgotPassword = lazy(() => import("../features/public/auth/staff/StaffForgotPassword"));
 const StaffResetPassword = lazy(() => import("../features/public/auth/staff/StaffResetPassword"));
 
@@ -153,6 +155,7 @@ const Layout = ({ children }) => {
     '/forgot-password',
     '/reset-password',
     '/guest/login',
+    '/guest/register',
     '/staff',
     '/payment-callback',
   ];
@@ -249,15 +252,17 @@ const App = () => {
 
                       {/* Auth - Guest */}
                       <Route path="/login" element={<GuestLoginRedirect />} />
-                      <Route path="/register" element={<AuthPage />} />
+                      <Route path="/register" element={<GuestRegisterRedirect />} />
                       <Route path="/forgot-password" element={<ForgotPassword />} />
                       <Route path="/reset-password" element={<ResetPassword />} />
                       
                       {/* Guest Dashboard Login - Separate from public login */}
                       <Route path="/guest/login" element={<GuestDashboardLogin />} />
+                      <Route path="/guest/register" element={<GuestRegister />} />
 
                       {/* Auth - Staff */}
                       <Route path="/staff/login" element={<StaffLogin />} />
+                      <Route path="/staff/onboard" element={<StaffOnboard />} />
                       <Route path="/account-unavailable" element={<AccountUnavailable />} />
                       <Route path="/staff/forgot-password" element={<StaffForgotPassword />} />
                       <Route path="/staff/reset-password/:token" element={<StaffResetPassword />} />

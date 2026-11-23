@@ -162,13 +162,17 @@ const StaffManagement = () => {
     try {
       const result = await inviteStaff({ ...inviteForm, propertyId: hotelId });
       if (result.data.emailDelivered === false) toast.warning(result.data.message);
+      else if (result.data.staff?.existingAccount) toast.success(`Invitation sent to ${inviteForm.email}. They already have a StayHaven account and accept by signing in with it.`);
       else toast.success(`Invitation sent to ${inviteForm.email}`);
       setShowInvite(false);
       setInviteForm({ fullname: '', email: '', role: 'waiter' });
       setInviteErrors({});
       fetchStaff({ silent: true });
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to send invitation');
+      const message = err.response?.data?.message || 'Failed to send invitation';
+      // Why this email can't be invited (already on a team, a stay booked, ...) sits under the field.
+      if (err.response?.status === 409) setInviteErrors((p) => ({ ...p, email: message }));
+      toast.error(message);
     } finally {
       setAct('invite', false);
     }
@@ -216,7 +220,7 @@ const StaffManagement = () => {
     setAct('remove', true);
     try {
       await removeStaff(hotelId, removeTarget._id);
-      toast.success('Staff access removed; historical records were kept');
+      toast.success(removeTarget.accountStatus === 'invited' ? 'Invitation cancelled' : 'Staff access removed; historical records were kept');
       setRemoveTarget(null);
       fetchStaff({ silent: true });
     } catch (error) {
@@ -370,6 +374,7 @@ const StaffManagement = () => {
                   <RoleBadge role={member.role} />
                   {member.department && <Badge tone="neutral">{member.department}</Badge>}
                 </div>
+                {member.existingAccount && <div className="ha-small" style={{ color: 'var(--ha-text-subtle)' }}>Has a StayHaven account: accepts by signing in with it</div>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--ha-border)', paddingTop: 12 }}>
                   <Badge tone={member.accountStatus === 'invited' ? 'warning' : isActive ? 'success' : 'danger'}>{member.accountStatus === 'invited' ? 'Invited' : isActive ? 'Active' : 'Inactive'}</Badge>
                   {renderActions(member)}
@@ -501,9 +506,11 @@ const StaffManagement = () => {
         onClose={() => setRemoveTarget(null)}
         onConfirm={confirmRemove}
         variant="danger"
-        title="Remove staff access?"
-        message={`${removeTarget?.name || 'This staff member'} will lose access. Their historical orders and audit records will remain intact.`}
-        confirmText="Remove access"
+        title={removeTarget?.accountStatus === 'invited' ? 'Cancel this invitation?' : 'Remove staff access?'}
+        message={removeTarget?.accountStatus === 'invited'
+          ? `${removeTarget?.name || 'This person'}'s invitation link will stop working.${removeTarget?.existingAccount ? ' Their own StayHaven account is not affected.' : ''}`
+          : `${removeTarget?.name || 'This staff member'} will lose access. Their historical orders and audit records will remain intact.`}
+        confirmText={removeTarget?.accountStatus === 'invited' ? 'Cancel invitation' : 'Remove access'}
         loading={actionLoading.remove}
       />
 

@@ -9,6 +9,7 @@ const STAFF_AND_OPERATIONAL_PREFIXES = [
   '/staff',
   ...DASHBOARD_ROUTE_PREFIXES,
   '/guest/login',
+  '/guest/register',
   '/login',
   '/forgot-password',
   '/reset-password',
