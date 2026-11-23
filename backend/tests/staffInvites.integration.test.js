@@ -237,6 +237,30 @@ test('staff invitations', { timeout: 300000 }, async () => {
       assert.equal((await invite({ fullname: 'Some Person', email: otherOwner.email })).body.code, 'STAFF_ELSEWHERE');
       await User.create({ fullname: 'Sus', username: 'sus', email: 'sus@sh.test', password: 'isolated-tests-only', role: guestRole._id, isActive: false });
       assert.equal((await invite({ fullname: 'Some Person', email: 'sus@sh.test' })).body.code, 'ACCOUNT_SUSPENDED');
+
+      // ---- Receptionists invite the floor team for their own hotel ----
+      const recRole = await Role.findOne({ name: 'receptionist' }) || await Role.create({ name: 'receptionist' });
+      const rec = await User.create({ fullname: 'Rita Reception', username: 'rita', email: 'rita@sh.test', password: 'isolated-tests-only', role: recRole._id, companyRole: 'receptionist', company: company._id, assignedProperties: [hotel._id], accountStatus: 'active' });
+      const recActor = await User.findById(rec._id).populate('role').populate('assignedProperties', '_id name').populate('company', '_id name');
+      const recInvite = (body) => call(staff.inviteStaff, { user: recActor, body: { propertyId, ...body } });
+      for (const role of ['waiter', 'chief', 'housekeeping', 'maintenance']) {
+        const r = await recInvite({ fullname: `Floor ${role}`, email: `floor.${role}@sh.test`, role });
+        assert.equal(r.status, 200, `${role}: ${JSON.stringify(r.body)}`);
+      }
+      for (const role of ['manager', 'receptionist']) {
+        assert.equal((await recInvite({ fullname: 'Not Allowed', email: `no.${role}@sh.test`, role })).status, 400, `receptionist cannot invite ${role}`);
+      }
+      assert.equal((await recInvite({ fullname: 'Other Hotel', email: 'other.hotel@sh.test', role: 'waiter', propertyId: String(otherHotel._id) })).status, 403, 'only their own hotel');
+      const recPending = await call(staff.getPendingInvites, { user: recActor });
+      assert.ok(recPending.body.invites.some((i) => i.email === 'floor.waiter@sh.test'));
+      assert.ok(!recPending.body.invites.some((i) => i.role === 'manager' || i.role === 'receptionist'), 'no manager/receptionist invites in their list');
+      const floorWaiter = await User.findOne({ email: 'floor.waiter@sh.test' });
+      assert.equal((await call(staff.resendInvite, { user: recActor, params: { staffId: String(floorWaiter._id) } })).status, 200);
+      assert.equal((await call(staff.deleteInvite, { user: recActor, params: { staffId: String(floorWaiter._id) } })).status, 200);
+      await invite({ fullname: 'Manager Invite', email: 'mgr.invite@sh.test', role: 'manager' });
+      const mgrInvite = await User.findOne({ email: 'mgr.invite@sh.test' });
+      assert.equal((await call(staff.deleteInvite, { user: recActor, params: { staffId: String(mgrInvite._id) } })).status, 403, 'receptionist cannot cancel a manager invite');
+      assert.equal((await call(staff.resendInvite, { user: recActor, params: { staffId: String(mgrInvite._id) } })).status, 403);
     } finally {
       transporter.sendMail = sendMail;
     }
