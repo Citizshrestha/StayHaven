@@ -5,6 +5,7 @@ import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import { useNotifications } from '../../../../core/context/useNotifications';
 import ThemeToggle from '../../../../shared/ui/ThemeToggle';
 import MessagingPanel from '../../../../shared/components/MessagingPanel';
+import { isMessageNotification, resolveMessageChatTarget } from '../../../../shared/utils/notificationChatTarget';
 
 import '../styles/hotel-admin-tokens.css';
 import '../styles/shell.css';
@@ -101,6 +102,7 @@ const HoteladminDashboard = () => {
   );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isMessagingOpen, setIsMessagingOpen] = useState(false);
+  const [messagingTarget, setMessagingTarget] = useState(null);
 
   const handleNavigation = useCallback((sectionId) => {
     setActiveSection(sectionId);
@@ -229,7 +231,19 @@ const HoteladminDashboard = () => {
       case 'reports':
         return <ReportsAnalytics embedded />;
       case 'notifications':
-        return <NotificationsManagement embedded />;
+        return (
+          <NotificationsManagement
+            embedded
+            onNotificationClick={(notification) => {
+              if (isMessageNotification(notification)) {
+                setMessagingTarget({ ...resolveMessageChatTarget(notification), _reqId: Date.now() });
+                setIsMessagingOpen(true);
+              } else if (notification.orderId) {
+                handleNavigation('orders');
+              }
+            }}
+          />
+        );
       case 'listing':
         return <div className="ha-page"><HotelListing key={activeHotel?._id || 'none'} hotel={activeHotel} loaded={workspace.loaded} /></div>;
       case 'settings':
@@ -303,6 +317,7 @@ const HoteladminDashboard = () => {
       <MessagingPanel
         isOpen={isMessagingOpen}
         onToggle={() => setIsMessagingOpen((v) => !v)}
+        initialChat={messagingTarget}
         showFab={true}
       />
     </div>

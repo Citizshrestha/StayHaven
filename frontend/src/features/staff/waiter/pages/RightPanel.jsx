@@ -4,12 +4,26 @@ import { useNotifications } from "../../../../core/context/useNotifications";
 import { useTheme } from "../../../../core/hooks/useTheme";
 import OrderFormModal from "./OrderFormModal";
 import { formatNotificationContent } from "./notificationFormat";
+import { isMessageNotification, isWaiterCallNotification } from "../../../../shared/utils/notificationChatTarget";
 import "./RightPanel.css";
 
-const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications }) => {
+const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications, onNotificationClick }) => {
   const { isDark } = useTheme();
-  const { notifications: contextNotifications } = useNotifications();
+  const { notifications: contextNotifications, markRead } = useNotifications();
   const [showOrderModal, setShowOrderModal] = useState(false);
+
+  const handleRecentClick = (notification) => {
+    if (!notification.isRead) markRead?.(notification.id);
+    const isActionable =
+      Boolean(notification.orderId) ||
+      isMessageNotification(notification) ||
+      isWaiterCallNotification(notification);
+    if (isActionable && onNotificationClick) {
+      onNotificationClick(notification);
+      return;
+    }
+    onViewAllNotifications?.();
+  };
 
   // Calculate assigned areas dynamically from orders - sorted by latest order
   const assignedAreas = useMemo(() => {
@@ -166,17 +180,17 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications }) => 
                   return (
                     <div
                       key={notification.id}
-                      onClick={() => onViewAllNotifications?.()}
-                      role={onViewAllNotifications ? "button" : undefined}
-                      tabIndex={onViewAllNotifications ? 0 : undefined}
+                      onClick={() => handleRecentClick(notification)}
+                      role={onNotificationClick || onViewAllNotifications ? "button" : undefined}
+                      tabIndex={onNotificationClick || onViewAllNotifications ? 0 : undefined}
                       onKeyDown={(e) => {
-                        if (onViewAllNotifications && (e.key === "Enter" || e.key === " ")) {
+                        if ((onNotificationClick || onViewAllNotifications) && (e.key === "Enter" || e.key === " ")) {
                           e.preventDefault();
-                          onViewAllNotifications();
+                          handleRecentClick(notification);
                         }
                       }}
                       className={`flex items-start gap-2.5 py-3 first:pt-0 last:pb-0 transition-colors ${
-                        onViewAllNotifications ? "cursor-pointer" : ""
+                        onNotificationClick || onViewAllNotifications ? "cursor-pointer" : ""
                       }`}
                     >
                       <div

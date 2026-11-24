@@ -13,6 +13,7 @@ import { useTheme } from "../../../../core/hooks/useTheme";
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import { DASHBOARD_ROLES, staffHomeRoute } from "../../../../core/routes/staffRoleRoutes";
 import MessagingPanel from "../../../../shared/components/MessagingPanel";
+import { isMessageNotification, resolveMessageChatTarget } from "../../../../shared/utils/notificationChatTarget";
 import useNotificationSound from "../../../../core/hooks/useNotificationSound";
 import useSettingsAutoRefresh from "../../../../core/hooks/useSettingsAutoRefresh";
 
@@ -34,6 +35,7 @@ const KitchenDashboard = () => {
     navigate({ hash: next === "dashboard" ? "" : next });
   }, [navigate]);
   const [isMessagingOpen, setIsMessagingOpen] = useState(false);
+  const [messagingTarget, setMessagingTarget] = useState(null);
 
   // Use centralized theme context
   const { isDark: isDarkMode, toggleTheme: toggleDarkMode } = useTheme();
@@ -139,8 +141,14 @@ const KitchenDashboard = () => {
     setActiveView(view);
   };
 
-  // Handle notification click - navigate to that order in dashboard
+  // Handle notification click - navigate to respective chatbox or order card
   const handleNotificationClick = (notification) => {
+    if (isMessageNotification(notification)) {
+      setMessagingTarget({ ...resolveMessageChatTarget(notification), _reqId: Date.now() });
+      setIsMessagingOpen(true);
+      return;
+    }
+
     if (notification.orderId) {
       setActiveFilter("all");
       setActiveView("dashboard");
@@ -290,6 +298,7 @@ const KitchenDashboard = () => {
       <MessagingPanel
         isOpen={isMessagingOpen}
         onToggle={() => setIsMessagingOpen(prev => !prev)}
+        initialChat={messagingTarget}
         showFab={true}
       />
     </div>

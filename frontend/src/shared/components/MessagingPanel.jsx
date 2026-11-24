@@ -397,6 +397,7 @@ const MessagingPanel = ({
     isOpen,
     onToggle,
     defaultRecipient = null,
+    initialChat = null,
     showFab = true
 }) => {
     const [confirm, confirmDialog] = useConfirm();
@@ -579,6 +580,8 @@ const MessagingPanel = ({
         }
     }, [messages, activeChat, markRead, currentUserId]);
 
+    const lastHandledChatReqRef = useRef(null);
+
     // Default recipient handling (opens from guest/staff view)
     useEffect(() => {
         if (defaultRecipient && isOpen) {
@@ -588,6 +591,78 @@ const MessagingPanel = ({
             });
         }
     }, [defaultRecipient, isOpen]);
+
+    // Deep-link from a message notification straight into its chatbox
+    useEffect(() => {
+        if (!initialChat || !isOpen) return;
+        const reqKey = initialChat._reqId ?? initialChat;
+
+        if (initialChat.type === 'channel' && initialChat.channel) {
+            if (lastHandledChatReqRef.current === reqKey) return;
+            lastHandledChatReqRef.current = reqKey;
+            setActiveTab('channels');
+            setActiveChat({ type: 'channel', channel: initialChat.channel });
+            setMessages([]);
+            setTypingUsers([]);
+            return;
+        }
+
+        if (initialChat.type === 'direct' && initialChat.contact) {
+            const target = initialChat.contact;
+            const allContacts = Object.values(contacts || {}).flat();
+            const findPartner = () => {
+                if (target._id) {
+                    const fromConv = conversations.find((c) => String(c.partner?._id) === String(target._id))?.partner;
+                    const fromContact = allContacts.find((c) => String(c._id) === String(target._id));
+                    return fromConv || fromContact || null;
+                }
+                if (target.fullname) {
+                    const lower = target.fullname.trim().toLowerCase();
+                    const fromConv = conversations.find((c) => String(c.partner?.fullname || '').trim().toLowerCase() === lower)?.partner;
+                    const fromContact = allContacts.find((c) => String(c.fullname || '').trim().toLowerCase() === lower);
+                    return fromConv || fromContact || null;
+                }
+                return null;
+            };
+
+            const matched = findPartner();
+            const resolvedContact = matched
+                ? {
+                    ...matched,
+                    ...target,
+                    _id: target._id || matched._id,
+                    fullname: target.fullname || matched.fullname,
+                    profilePicture: target.profilePicture || matched.profilePicture || null,
+                    guestChannel: target.guestChannel || matched.guestChannel,
+                }
+                : target;
+
+            // If a legacy notification only had a name, wait for conversations/contacts to load
+            // and re-match once they arrive so we can open the real thread with its _id.
+            if (!resolvedContact._id) {
+                if (lastHandledChatReqRef.current !== reqKey) {
+                    setActiveTab('chats');
+                    setActiveChat(null);
+                }
+                return;
+            }
+
+            if (lastHandledChatReqRef.current === reqKey) return;
+            lastHandledChatReqRef.current = reqKey;
+            setActiveTab('chats');
+            setActiveChat({ type: 'direct', contact: resolvedContact });
+            setMessages([]);
+            setTypingUsers([]);
+            return;
+        }
+
+        if (initialChat.type === 'list') {
+            if (lastHandledChatReqRef.current === reqKey) return;
+            lastHandledChatReqRef.current = reqKey;
+            setActiveTab('chats');
+            setActiveChat(null);
+        }
+    }, [initialChat, isOpen, conversations, contacts]);
 
     // Scroll to bottom on new messages
     useEffect(() => {

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import useRelativeTime from "../../../../core/hooks/useRelativeTime";
 import { formatNotificationContent } from "./notificationFormat";
+import { isMessageNotification, isWaiterCallNotification } from "../../../../shared/utils/notificationChatTarget";
 
 // Strip leading decorative status emojis from legacy/persisted notification strings
 
@@ -44,6 +45,7 @@ const NotificationPanel = ({
   const filteredNotifications = useMemo(() => {
     if (activeTab === "unread") return notifications.filter((n) => !n.isRead);
     if (activeTab === "all") return notifications;
+    if (activeTab === "messages") return notifications.filter((n) => isMessageNotification(n));
     return notifications.filter((n) => n.status === activeTab);
   }, [activeTab, notifications]);
 
@@ -75,6 +77,7 @@ const NotificationPanel = ({
     () => ({
       all: notifications.length,
       unread: unreadCount,
+      messages: notifications.filter((n) => isMessageNotification(n)).length,
       ready: notifications.filter((n) => n.status === "ready").length,
       preparing: notifications.filter((n) => n.status === "preparing").length,
       delivered: notifications.filter((n) => n.status === "delivered").length,
@@ -85,6 +88,7 @@ const NotificationPanel = ({
   const tabs = [
     { key: "all", label: "All", badge: tabCounts.all },
     { key: "unread", label: "Unread", badge: tabCounts.unread },
+    { key: "messages", label: "Messages", badge: tabCounts.messages },
     { key: "ready", label: "Ready", badge: tabCounts.ready },
     { key: "preparing", label: "Cooking", badge: tabCounts.preparing },
     { key: "delivered", label: "Done", badge: tabCounts.delivered },
@@ -92,7 +96,10 @@ const NotificationPanel = ({
 
   const handleNotificationClick = (notification) => {
     if (onMarkRead && !notification.isRead) onMarkRead(notification.id);
-    if (onNotificationClick && notification.orderId) {
+    if (
+      onNotificationClick &&
+      (notification.orderId || isMessageNotification(notification) || isWaiterCallNotification(notification))
+    ) {
       onNotificationClick(notification);
     }
   };
@@ -329,21 +336,25 @@ const NotificationCard = ({
 }) => {
   const IconComponent = content.Icon;
   const hasOrder = !!notification.orderId;
+  const isMessage = content.kind === "message" || isMessageNotification(notification);
+  const isCall = content.kind === "call" || isWaiterCallNotification(notification);
+  const isActionable = hasOrder || isMessage || isCall;
+  const actionLabel = hasOrder ? "View Order" : isMessage ? "Open Chat" : isCall ? "View Calls" : null;
   const unread = !notification.isRead;
 
   return (
     <div
-      onClick={hasOrder ? onClick : undefined}
-      role={hasOrder ? "button" : undefined}
-      tabIndex={hasOrder ? 0 : undefined}
+      onClick={isActionable ? onClick : undefined}
+      role={isActionable ? "button" : undefined}
+      tabIndex={isActionable ? 0 : undefined}
       onKeyDown={(e) => {
-        if (hasOrder && (e.key === "Enter" || e.key === " ")) {
+        if (isActionable && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
           onClick();
         }
       }}
       className={`group relative rounded-xl p-4 sm:p-4.5 border transition-all ${
-        hasOrder ? "cursor-pointer" : "cursor-default"
+        isActionable ? "cursor-pointer" : "cursor-default"
       } ${
         isDarkMode
           ? unread
@@ -436,7 +447,7 @@ const NotificationCard = ({
               )}
             </div>
 
-            {(hasOrder || unread) && (
+            {(isActionable || unread) && (
               <div className="flex items-center gap-2 ml-auto">
                 {unread && (
                   <button
@@ -452,7 +463,7 @@ const NotificationCard = ({
                   </button>
                 )}
 
-                {hasOrder && (
+                {actionLabel && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -461,7 +472,7 @@ const NotificationCard = ({
                     }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[32px] rounded-lg text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-white shadow-2xs transition-colors cursor-pointer"
                   >
-                    <span>View Order</span>
+                    <span>{actionLabel}</span>
                     <ArrowRight size={13} />
                   </button>
                 )}

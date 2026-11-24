@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Bell, Check, CheckCheck, Trash2, ShoppingBag, BellRing, MessageSquare, Activity } from 'lucide-react';
 import { useNotifications, NOTIFICATION_TYPES } from '../../../../core/context/useNotifications';
+import { isMessageNotification } from '../../../../shared/utils/notificationChatTarget';
 import ConfirmDialog from '../components/ui/ConfirmModal';
 import {
   PageHeader,
@@ -38,10 +39,17 @@ const timeAgo = (date) => {
   return `${Math.floor(mins / 1440)}d ago`;
 };
 
-const NotificationsManagement = () => {
+const NotificationsManagement = ({ onNotificationClick }) => {
   const { notifications, unreadCount, isLoadingInitial, markRead, markAllRead, clearAll } = useNotifications();
   const [tab, setTab] = useState('all');
   const [confirmClear, setConfirmClear] = useState(false);
+
+  const handleCardClick = (n) => {
+    if (!n.isRead) markRead(n.id);
+    if (onNotificationClick && (isMessageNotification(n) || n.orderId)) {
+      onNotificationClick(n);
+    }
+  };
 
   const filtered = useMemo(() => {
     if (tab === 'all') return notifications;
@@ -95,17 +103,19 @@ const NotificationsManagement = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {filtered.map((n) => {
             const TIcon = TYPE_ICON[n.type] || Bell;
+            const isActionable = Boolean(onNotificationClick && (isMessageNotification(n) || n.orderId));
+            const isInteractive = !n.isRead || isActionable;
             return (
               <div
                 key={n.id}
                 className="ha-card"
-                role={!n.isRead ? 'button' : undefined}
-                tabIndex={!n.isRead ? 0 : undefined}
-                onClick={() => !n.isRead && markRead(n.id)}
+                role={isInteractive ? 'button' : undefined}
+                tabIndex={isInteractive ? 0 : undefined}
+                onClick={isInteractive ? () => handleCardClick(n) : undefined}
                 onKeyDown={(e) => {
-                  if (!n.isRead && (e.key === 'Enter' || e.key === ' ')) {
+                  if (isInteractive && (e.key === 'Enter' || e.key === ' ')) {
                     e.preventDefault();
-                    markRead(n.id);
+                    handleCardClick(n);
                   }
                 }}
                 style={{
@@ -113,7 +123,7 @@ const NotificationsManagement = () => {
                   alignItems: 'flex-start',
                   gap: 12,
                   padding: '14px 16px',
-                  cursor: n.isRead ? 'default' : 'pointer',
+                  cursor: isInteractive ? 'pointer' : 'default',
                   background: n.isRead ? 'var(--ha-surface)' : 'var(--ha-primary-soft)',
                   borderColor: n.isRead ? 'var(--ha-border)' : 'transparent',
                 }}

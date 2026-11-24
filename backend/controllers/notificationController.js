@@ -215,6 +215,7 @@ export const createNotificationInternal = async ({
                 priority: notification.priority,
                 actionUrl: notification.actionUrl,
                 payload: notification.payload,
+                senderId: senderId ? String(senderId) : undefined,
                 createdAt: notification.createdAt,
             });
         }

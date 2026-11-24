@@ -109,7 +109,12 @@ const notifyChannelRecipients = async ({ hotelId, senderId, senderName, channel,
                 title: `${senderName} in #${channelLabel}`,
                 message: preview,
                 priority: "medium",
-                payload: { channel, messageId: String(messageId) }
+                payload: {
+                    channel,
+                    messageId: String(messageId),
+                    senderId: senderId ? String(senderId) : undefined,
+                    senderName,
+                }
             })
         ));
     } catch (err) {
@@ -254,7 +259,14 @@ export const sendMessage = asyncHandler(async (req, res) => {
             title: `New message from ${message.sender.fullname}`,
             message: preview,
             priority: "medium",
-            payload: { channel: "direct", messageId: String(message._id) }
+            payload: {
+                channel: "direct",
+                messageId: String(message._id),
+                senderId: String(req.user._id),
+                senderName: message.sender.fullname,
+                senderProfilePicture: message.sender.profilePicture || null,
+                senderRole: message.sender.companyRole || "",
+            }
         });
     }
 

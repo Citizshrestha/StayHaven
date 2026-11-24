@@ -16,6 +16,7 @@ import { useTheme } from "../../../../core/hooks/useTheme";
 import { getActiveProperty } from "../../../../core/api/services/staffAccount.service";
 import axiosClient from "../../../../core/api/client";
 import MessagingPanel from "../../../../shared/components/MessagingPanel";
+import { isMessageNotification, isWaiterCallNotification, resolveMessageChatTarget } from "../../../../shared/utils/notificationChatTarget";
 import TableBillsPanel from "../../../../shared/components/dining/TableBillsPanel";
 import { Plus } from "lucide-react";
 import "./WaiterShell.css";
@@ -50,6 +51,7 @@ const WaiterDashboard = () => {
   useSettingsAutoRefresh("waiterSettings", fetchOrders);
   const [showOrderForm, setShowOrderForm] = useState(false);
   const [isMessagingOpen, setIsMessagingOpen] = useState(false);
+  const [messagingTarget, setMessagingTarget] = useState(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { isDark } = useTheme(); // Get theme state
 
@@ -154,8 +156,19 @@ const WaiterDashboard = () => {
     setActiveView("dashboard");
   };
 
-  // Handle notification click - navigate to that order in dashboard
+  // Handle notification click - navigate to order card, guest calls, or respective chatbox
   const handleNotificationClick = (notification) => {
+    if (isMessageNotification(notification)) {
+      setMessagingTarget({ ...resolveMessageChatTarget(notification), _reqId: Date.now() });
+      setIsMessagingOpen(true);
+      return;
+    }
+
+    if (isWaiterCallNotification(notification)) {
+      setActiveView("waiterCalls");
+      return;
+    }
+
     if (notification.orderId) {
       setActiveFilter("all"); // Show all orders to ensure the order is visible
       setActiveView("dashboard");
@@ -322,6 +335,7 @@ const WaiterDashboard = () => {
           orders={orders}
           onFilterByArea={handleFilterByArea}
           onViewAllNotifications={() => handleViewChange("notifications")}
+          onNotificationClick={handleNotificationClick}
         />
       </aside>
 
@@ -362,6 +376,7 @@ const WaiterDashboard = () => {
       <MessagingPanel
         isOpen={isMessagingOpen}
         onToggle={() => setIsMessagingOpen(prev => !prev)}
+        initialChat={messagingTarget}
         showFab={!isMobileMenuOpen}
       />
     </div>
