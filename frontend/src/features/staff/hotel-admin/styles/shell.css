@@ -6,6 +6,7 @@
 .ha-shell {
   display: flex;
   height: 100vh;          /* pin to viewport so only the content scrolls */
+  height: 100dvh;
   overflow: hidden;
   background: var(--ha-bg);
   color: var(--ha-text);
@@ -16,6 +17,7 @@
   flex-shrink: 0;
   width: 260px;
   height: 100vh;
+  height: 100dvh;
   transition: width 200ms ease-out, transform 200ms ease-out;
   z-index: 60;
 }
@@ -25,6 +27,7 @@
   flex: 1 1 auto;
   min-width: 0;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -81,6 +84,8 @@
     top: 0;
     bottom: 0;
     left: 0;
+    height: auto;
+    max-height: 100dvh;
     transform: translateX(-100%);
   }
   .ha-shell__sidebar[data-open='true'] { transform: translateX(0); }

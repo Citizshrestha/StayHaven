@@ -39,8 +39,9 @@
   font-family: 'Inter', sans-serif;
   background-color: var(--sa-bg-light);
   color: var(--sa-text-light);
-  min-height: 100vh;
+  min-height: 0;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   display: flex;
 }
@@ -52,7 +53,7 @@
 
 .sa-layout-wrapper {
   display: flex;
-  min-height: 100vh;
+  min-height: 100%;
   width: 100%;
 }
 
@@ -65,13 +66,14 @@
   border-right: 1px solid var(--sa-border-light);
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: 0;
   position: fixed;
   left: 0;
   top: 0;
+  bottom: 0;
   height: 100vh;
-  overflow-y: auto;
-  overflow-x: hidden;
+  height: 100dvh;
+  overflow: hidden;
   z-index: 10;
   padding-top: 0;
 }
@@ -97,6 +99,7 @@
   margin-top: 0;
   position: relative;
   z-index: 1;
+  flex-shrink: 0;
 }
 
 /* Hide any pseudo-elements in header */
@@ -170,22 +173,31 @@
 .sa-sidebar-content {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 1rem;
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
   gap: 0.5rem;
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .sa-nav-section {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  flex-shrink: 0;
 }
 
 .sa-nav-section.bottom {
-  margin-top: 0;
+  margin-top: auto;
   padding-top: 0.75rem;
+  padding-bottom: 0.5rem;
   border-top: 1px solid var(--sa-border-light);
+  flex-shrink: 0;
 }
 
 .sa-layout.dark .sa-nav-section.bottom {
@@ -293,6 +305,7 @@
   flex-direction: column;
   margin-left: 16rem;
   height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
 }
 
@@ -745,13 +758,15 @@
   display: flex;
   position: fixed;
   top: 0;
+  bottom: 0;
   left: 0;
-  height: 100vh;
-  height: 100dvh;
+  height: auto;
+  max-height: 100dvh;
+  min-height: 0;
   z-index: 50;
   width: min(16rem, 85vw);
   box-shadow: 0 16px 48px rgba(15, 23, 42, 0.35);
-  padding-bottom: env(safe-area-inset-bottom);
+  overflow: hidden;
 }
 
 .sa-sidebar-backdrop {

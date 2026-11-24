@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { X, Star, CheckCircle2, Receipt } from 'lucide-react';
 import { useSocket } from '../../../core/context/SocketContext';
 import { getGuestMenu, createGuestOrder, getGuestOrderStatus } from '../../../core/api/services/guestQr.service';
 import { openCounter, cancelCounterOrder } from '../../../core/api/services/counterOrders.service';
@@ -31,6 +32,8 @@ const stepOf = (order) => {
 };
 const FINISHED = ['delivered', 'cancelled'];
 const NUDGE_AFTER_MS = 15 * 60 * 1000;
+const RATING_LABELS = ['', 'Needs improvement', 'Fair', 'Good', 'Very good', 'Loved it!'];
+const FEEDBACK_TAGS = ['Delicious food', 'Quick service', 'Hot & fresh', 'Friendly staff'];
 
 const orderKey = (token) => `counterOrder_${token}`;
 const cartKey = (token) => `counterCart_${token}`;
@@ -91,6 +94,12 @@ export default function GuestCounterView() {
   const [order, setOrder] = useState(null);
   const [cancelling, setCancelling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [rating, setRating] = useState(0);
+  const [hoverRating, setHoverRating] = useState(0);
+  const [selectedTags, setSelectedTags] = useState([]);
+  const [feedbackComment, setFeedbackComment] = useState('');
+  const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
   const lastStep = useRef(null);
 
   // Open the counter QR, and pick up an order placed earlier on this phone.
@@ -271,9 +280,39 @@ export default function GuestCounterView() {
     }
   };
 
+  useEffect(() => {
+    if (!feedbackOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setFeedbackOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [feedbackOpen]);
+
+  const openFeedbackModal = () => {
+    setHoverRating(0);
+    setFeedbackOpen(true);
+  };
+
+  const toggleFeedbackTag = (tag) => {
+    setSelectedTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  };
+
+  const submitFeedback = (e) => {
+    e.preventDefault();
+    if (rating < 1) return;
+    setFeedbackSubmitted(true);
+  };
+
   const orderAgain = () => {
     writeJson(localStorage, orderKey(token), null);
     setOrder(null);
+    setFeedbackOpen(false);
+    setRating(0);
+    setHoverRating(0);
+    setSelectedTags([]);
+    setFeedbackComment('');
+    setFeedbackSubmitted(false);
     lastStep.current = null;
     setView('home');
   };
@@ -283,6 +322,7 @@ export default function GuestCounterView() {
   const closeOrder = () => {
     writeJson(localStorage, orderKey(token), null);
     setOrder(null);
+    setFeedbackOpen(false);
     lastStep.current = null;
     setView('closed');
   };
@@ -336,9 +376,22 @@ export default function GuestCounterView() {
     else if (step === 'ready') { headline = 'Ready! Collect it at the counter'; detail = 'Show this number at the counter.'; }
     else if (step === 'delivered') { headline = 'Enjoy your meal'; detail = 'Thank you for ordering.'; }
 
+    const activeStars = hoverRating || rating;
+
     return (
       <div className="guestPortal guest-container">
         <div className="guest-card guest-counter-track">
+          {(cancelled || step === 'delivered') && (
+            <button
+              type="button"
+              className="guest-track-close-btn"
+              onClick={closeOrder}
+              aria-label="Close"
+              title="Close"
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          )}
           <p className="guest-sr-only" role="status" aria-live="assertive">{headline}. Pickup number {order.orderNumber}.</p>
           <p className="guest-counter-hotel">{hotel?.name}</p>
           <div className={`guest-pickup ${step === 'ready' ? 'guest-pickup--ready' : ''} ${cancelled ? 'guest-pickup--cancelled' : ''}`}>
@@ -380,10 +433,166 @@ export default function GuestCounterView() {
           {(cancelled || step === 'delivered') && (
             <div className="guest-counter-end">
               <button type="button" className="guest-place-order-btn" onClick={orderAgain}>Order again</button>
-              <button type="button" className="guest-secondary-btn" onClick={closeOrder}>Close</button>
+              {!cancelled && (
+                <button
+                  type="button"
+                  className={`guest-pay-bill-btn${feedbackSubmitted ? ' guest-pay-bill-btn--done' : ''}`}
+                  onClick={openFeedbackModal}
+                >
+                  {feedbackSubmitted ? (
+                    <>
+                      <CheckCircle2 size={18} aria-hidden="true" />
+                      <span>Bill Settled · Thanks for Rating</span>
+                    </>
+                  ) : (
+                    <>
+                      <Receipt size={18} aria-hidden="true" />
+                      <span>{order.totalPrice ? `Pay Bill • ${formatMoney(order.totalPrice)}` : 'Pay Bill'}</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           )}
         </div>
+
+        {feedbackOpen && (
+          <div
+            className="guest-feedback-backdrop"
+            role="presentation"
+            onClick={() => setFeedbackOpen(false)}
+          >
+            <div
+              className="guest-feedback-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="guest-feedback-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="guest-feedback-close"
+                onClick={() => setFeedbackOpen(false)}
+                aria-label="Close feedback modal"
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+
+              {feedbackSubmitted ? (
+                <div className="guest-feedback-thanks">
+                  <div className="guest-feedback-thanks-icon" aria-hidden="true">
+                    <CheckCircle2 size={34} />
+                  </div>
+                  <h3 id="guest-feedback-title" className="guest-feedback-title">Thank you for your feedback!</h3>
+                  <div className="guest-feedback-summary-stars" aria-label={`You rated ${rating} out of 5 stars`}>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <Star
+                        key={n}
+                        size={22}
+                        className={n <= rating ? 'guest-star-filled' : 'guest-star-empty'}
+                        fill={n <= rating ? 'currentColor' : 'none'}
+                        aria-hidden="true"
+                      />
+                    ))}
+                  </div>
+                  <p className="guest-feedback-subtitle">
+                    We appreciate you dining with {hotel?.name || 'us'}. We hope to serve you again soon!
+                  </p>
+                  <button
+                    type="button"
+                    className="guest-place-order-btn guest-feedback-submit"
+                    onClick={() => setFeedbackOpen(false)}
+                  >
+                    Done
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={submitFeedback} className="guest-feedback-form">
+                  <span className="guest-feedback-badge">Payment Confirmed</span>
+                  <h3 id="guest-feedback-title" className="guest-feedback-title">Give your feedback</h3>
+                  <p className="guest-feedback-subtitle">
+                    How was your meal{hotel?.name ? ` at ${hotel.name}` : ''}? Tap a star to rate your experience.
+                  </p>
+
+                  <div
+                    className="guest-feedback-stars"
+                    role="group"
+                    aria-label="Star rating"
+                    onMouseLeave={() => setHoverRating(0)}
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const filled = star <= activeStars;
+                      return (
+                        <button
+                          key={star}
+                          type="button"
+                          className={`guest-star-btn${filled ? ' active' : ''}`}
+                          onClick={() => setRating(star)}
+                          onMouseEnter={() => setHoverRating(star)}
+                          aria-label={`Rate ${star} out of 5 stars`}
+                          aria-pressed={rating === star}
+                        >
+                          <Star
+                            size={32}
+                            fill={filled ? 'currentColor' : 'none'}
+                            strokeWidth={1.8}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <p className="guest-feedback-rating-label" aria-live="polite">
+                    {activeStars > 0 ? RATING_LABELS[activeStars] : 'Select a rating'}
+                  </p>
+
+                  <div className="guest-feedback-tags" role="group" aria-label="What stood out?">
+                    {FEEDBACK_TAGS.map((tag) => {
+                      const selected = selectedTags.includes(tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          className={`guest-feedback-tag${selected ? ' selected' : ''}`}
+                          onClick={() => toggleFeedbackTag(tag)}
+                          aria-pressed={selected}
+                        >
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <textarea
+                    className="guest-form-textarea guest-feedback-textarea"
+                    rows={3}
+                    maxLength={300}
+                    placeholder="Anything else you'd like to share? (optional)"
+                    value={feedbackComment}
+                    onChange={(e) => setFeedbackComment(e.target.value)}
+                    aria-label="Additional feedback"
+                  />
+
+                  <button
+                    type="submit"
+                    className="guest-place-order-btn guest-feedback-submit"
+                    disabled={rating < 1}
+                  >
+                    Submit Feedback
+                  </button>
+                  <button
+                    type="button"
+                    className="guest-feedback-skip"
+                    onClick={() => setFeedbackOpen(false)}
+                  >
+                    Skip for now
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }

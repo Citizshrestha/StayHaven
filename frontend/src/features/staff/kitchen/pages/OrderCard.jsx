@@ -248,28 +248,38 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
     return age / 60000 > 20;
   })();
 
-  const staleBg = isStalePreparing
-    ? (isDarkMode ? "rgba(220, 38, 38, 0.08)" : "#FEF2F2")
+  const isActiveOrder = order.status !== "delivered" && order.status !== "cancelled";
+  const accentColor = isStalePreparing
+    ? "#EF4444"
     : isStalePending
-      ? (isDarkMode ? "rgba(217, 119, 6, 0.08)" : "#FFFBEB")
-      : colors.card;
-  const staleBorder = isStalePreparing
-    ? "1px solid #DC2626"
+      ? "#F59E0B"
+      : order.status === "ready"
+        ? "#0D9488"
+        : isActiveOrder
+          ? "#10B981"
+          : null;
+
+  const cardSurfaceBg = colors.card;
+  const cardBorder = isStalePreparing
+    ? (isDarkMode ? "1px solid rgba(239, 68, 68, 0.45)" : "1px solid #FECACA")
     : isStalePending
-      ? "1px solid #F59E0B"
-      : `1px solid ${colors.cardBorder}`;
+      ? (isDarkMode ? "1px solid rgba(245, 158, 11, 0.4)" : "1px solid #E2E8F0")
+      : isActiveOrder
+        ? (isDarkMode ? "1px solid rgba(16, 185, 129, 0.3)" : "1px solid #D1FAE5")
+        : `1px solid ${colors.cardBorder}`;
 
   const cardStyle = {
-    backgroundColor: staleBg,
-    borderRadius: isMobile ? "16px" : "24px",
-    padding: isMobile ? "16px" : "24px",
+    backgroundColor: cardSurfaceBg,
+    borderRadius: isMobile ? "16px" : "20px",
+    padding: isMobile ? "16px" : "20px",
     display: "flex",
     flexDirection: isMobile ? "column" : "row",
-    gap: isMobile ? "16px" : "24px",
+    gap: isMobile ? "14px" : "18px",
     boxShadow: isDarkMode
-      ? "0 4px 6px -1px rgba(0, 0, 0, 0.3)"
-      : "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
-    border: staleBorder,
+      ? "0 4px 12px rgba(0, 0, 0, 0.28)"
+      : "0 2px 8px rgba(15, 23, 42, 0.05)",
+    border: cardBorder,
+    ...(accentColor ? { borderLeft: `4px solid ${accentColor}` } : {}),
     transition: "all 0.2s ease",
   };
 
@@ -277,7 +287,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
     display: "inline-flex",
     alignItems: "center",
     gap: "4px",
-    padding: "4px 12px",
+    padding: "4px 10px",
     borderRadius: "8px",
     fontSize: "12px",
     fontWeight: "700",
@@ -286,25 +296,74 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
   };
 
   const primaryButtonStyle = {
-    padding: isMobile ? "11px 22px" : "12px 32px",
-    width: isMobile ? "100%" : "auto",
+    padding: isMobile ? "10px 18px" : "10px 22px",
+    flex: isMobile ? "1" : "none",
     backgroundColor: "#10B981",
     color: "white",
     borderRadius: "9999px",
     fontWeight: "700",
-    fontSize: "14px",
+    fontSize: "13.5px",
     border: "none",
     cursor: "pointer",
+    boxShadow: "0 2px 6px rgba(16, 185, 129, 0.25)",
+  };
+
+  const secondaryActionStyle = {
+    padding: isMobile ? "10px 14px" : "10px 16px",
+    backgroundColor: isDarkMode ? "#334155" : "#F1F5F9",
+    color: isDarkMode ? "#E2E8F0" : "#334155",
+    borderRadius: "9999px",
+    fontWeight: "600",
+    fontSize: "13px",
+    border: `1px solid ${isDarkMode ? "#475569" : "#E2E8F0"}`,
+    cursor: "pointer",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "6px",
   };
 
   return (
     <div style={cardStyle} data-order-id={order._id}>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: isMobile ? "8px" : "12px", marginBottom: "12px" }}>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+        <div>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
           <span style={badgeStyle}>
             {statusStyle.showCheck && <Check size={14} />}
             {statusStyle.label}
           </span>
+          {isStalePreparing && (
+            <span style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "3px 9px",
+              borderRadius: "8px",
+              fontSize: "11px",
+              fontWeight: "700",
+              backgroundColor: isDarkMode ? "rgba(239, 68, 68, 0.2)" : "#FEE2E2",
+              color: isDarkMode ? "#FCA5A5" : "#DC2626",
+            }}>
+              <Clock size={12} />
+              Delayed
+            </span>
+          )}
+          {!isStalePreparing && isStalePending && (
+            <span style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "3px 9px",
+              borderRadius: "8px",
+              fontSize: "11px",
+              fontWeight: "700",
+              backgroundColor: isDarkMode ? "rgba(245, 158, 11, 0.18)" : "#FEF3C7",
+              color: isDarkMode ? "#FCD34D" : "#B45309",
+            }}>
+              <Clock size={12} />
+              Waiting 5m+
+            </span>
+          )}
           {/* Item count badge */}
           {Array.isArray(order.items) && order.items.length > 1 && (
             <span style={{
@@ -332,12 +391,12 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
               Urgent
             </span>
           ) : null}
-          <span style={{ color: colors.textSecondary, fontSize: isMobile ? "13px" : "14px", fontWeight: "500" }}>
+          <span style={{ color: colors.textSecondary, fontSize: "13px", fontWeight: "500" }}>
             {order.table} • {getStatusDuration(order)}
           </span>
         </div>
 
-        <h3 style={{ fontSize: isMobile ? "20px" : "24px", fontWeight: "800", color: colors.text, marginBottom: "8px" }}>
+        <h3 style={{ fontSize: isMobile ? "19px" : "21px", fontWeight: "800", color: colors.text, marginBottom: "6px", lineHeight: "1.2" }}>
           Order #{order.orderNumber || order.id?.slice?.(-5)?.toUpperCase() || order.id}
         </h3>
 
@@ -345,25 +404,25 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
           <div style={{
             display: "inline-flex",
             alignItems: "center",
-            gap: "10px",
-            marginBottom: "12px",
+            gap: "7px",
+            marginBottom: "8px",
           }}>
-            <User size={20} style={{ color: "#0284C7", flexShrink: 0 }} />
-            <span style={{ fontSize: "16px", fontWeight: "800", letterSpacing: "0.01em", color: "#0284C7" }}>
+            <User size={16} style={{ color: isDarkMode ? "#2DD4BF" : "#0F766E", flexShrink: 0 }} />
+            <span style={{ fontSize: "14.5px", fontWeight: "700", letterSpacing: "0.01em", color: isDarkMode ? "#2DD4BF" : "#0F766E" }}>
               {order.customerName}
             </span>
           </div>
         )}
 
-        <p style={{ color: colors.textSecondary, fontSize: "14px", lineHeight: "1.5", marginBottom: "24px" }}>
+        <p style={{ color: colors.textSecondary, fontSize: "14px", lineHeight: "1.45", marginBottom: "14px", fontWeight: "500" }}>
           {getItemsDisplay()}
         </p>
 
         {/* Show special notes if any items have notes */}
         {Array.isArray(order.items) && order.items.some(item => item.notes) && (
           <div style={{
-            marginBottom: "16px",
-            padding: "10px 14px",
+            marginBottom: "12px",
+            padding: "8px 12px",
             backgroundColor: colors.notesBg,
             borderRadius: "10px",
             borderLeft: `3px solid ${colors.notesBorder}`,
@@ -373,7 +432,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
               fontSize: "11px",
               fontWeight: "700",
               color: colors.notesText,
-              marginBottom: "6px",
+              marginBottom: "4px",
               textTransform: "uppercase",
               letterSpacing: "0.5px",
             }}>
@@ -383,7 +442,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
               <div key={item.id} style={{
                 fontSize: "12px",
                 color: colors.notesContent,
-                marginBottom: "3px",
+                marginBottom: "2px",
                 lineHeight: "1.4",
               }}>
                 <span style={{ fontWeight: "600" }}>{item.name}:</span>{" "}
@@ -392,7 +451,9 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
             ))}
           </div>
         )}
+        </div>
 
+        <div style={{ marginTop: "auto" }}>
         {order.status === "cancelled" ? (
           <div style={{
             padding: "10px 14px",
@@ -402,7 +463,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
             display: "flex",
             alignItems: "center",
             gap: "8px",
-            marginBottom: "12px",
+            marginBottom: "8px",
           }}>
             <AlertTriangle size={16} color={isDarkMode ? "#F87171" : "#DC2626"} />
             <div>
@@ -414,20 +475,20 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
         {order.status === "cancelled" ? (
           <div style={{ fontSize: "13px", color: colors.textSecondary, fontStyle: "italic" }}>This order was cancelled. No action needed.</div>
         ) : order.status === "delivered" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            {/* Image Section - Moved to top for completed orders */}
-            <div style={{ width: "100%", marginTop: "8px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            {/* Image Section - Compact for completed orders */}
+            <div style={{ width: "100%" }}>
               {Array.isArray(order.items) && order.items.length > 0 ? (
-                <ItemCarousel items={order.items} width="100%" height={isMobile ? 140 : 150} />
+                <ItemCarousel items={order.items} width="100%" height={isMobile ? 130 : 136} />
               ) : order.image ? (
                 <img
                   src={order.image}
                   alt="Food"
                   style={{
                     width: "100%",
-                    height: isMobile ? "180px" : "200px",
+                    height: isMobile ? "140px" : "150px",
                     objectFit: "cover",
-                    borderRadius: "14px",
+                    borderRadius: "12px",
                   }}
                 />
               ) : null}
@@ -436,26 +497,30 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
             {/* Completion Status */}
             <div
               style={{
-                padding: "14px 18px",
+                padding: "10px 14px",
                 backgroundColor: colors.completedBg,
                 borderRadius: "12px",
                 border: `1px solid ${colors.completedBorder}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                flexWrap: "wrap",
               }}
             >
               <div style={{ 
-                fontSize: "15px", 
+                fontSize: "14px", 
                 fontWeight: "800", 
                 color: colors.completedText, 
-                marginBottom: "4px",
                 display: "flex",
                 alignItems: "center",
                 gap: "6px",
               }}>
-                <CheckCircle2 size={16} />
+                <CheckCircle2 size={15} />
                 Order Completed
               </div>
               <div style={{ 
-                fontSize: "13px", 
+                fontSize: "12.5px", 
                 fontWeight: "600", 
                 color: colors.textSecondary,
               }}>
@@ -468,12 +533,12 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
               onClick={() => setShowDetailsModal(true)}
               style={{
                 width: "100%",
-                padding: "12px 24px",
+                padding: "10px 20px",
                 backgroundColor: isDarkMode ? "#059669" : "#10b981",
                 color: "#ffffff",
                 borderRadius: "12px",
                 fontWeight: "700",
-                fontSize: "14px",
+                fontSize: "13.5px",
                 border: "none",
                 cursor: "pointer",
                 transition: "all 0.2s ease",
@@ -483,21 +548,15 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
                 gap: "8px",
                 boxShadow: isDarkMode 
                   ? "0 4px 6px -1px rgba(5, 150, 105, 0.3)" 
-                  : "0 4px 6px -1px rgba(16, 185, 129, 0.3)",
+                  : "0 4px 6px -1px rgba(16, 185, 129, 0.25)",
               }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.backgroundColor = isDarkMode ? "#047857" : "#059669";
-                e.currentTarget.style.transform = "translateY(-2px)";
-                e.currentTarget.style.boxShadow = isDarkMode 
-                  ? "0 10px 15px -3px rgba(5, 150, 105, 0.4)" 
-                  : "0 10px 15px -3px rgba(16, 185, 129, 0.4)";
+                e.currentTarget.style.transform = "translateY(-1px)";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.backgroundColor = isDarkMode ? "#059669" : "#10b981";
                 e.currentTarget.style.transform = "translateY(0)";
-                e.currentTarget.style.boxShadow = isDarkMode 
-                  ? "0 4px 6px -1px rgba(5, 150, 105, 0.3)" 
-                  : "0 4px 6px -1px rgba(16, 185, 129, 0.3)";
               }}
             >
               <Eye size={16} />
@@ -505,49 +564,62 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
             </button>
           </div>
         ) : order.status !== "ready" ? (
-          <button onClick={handleUpdateStatus} style={primaryButtonStyle}>
-            {order.status === "new" ? "Accept & Start Cooking" : "Mark as Ready"}
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <button onClick={handleUpdateStatus} style={primaryButtonStyle}>
+              {order.status === "new" ? "Accept & Start Cooking" : "Mark as Ready"}
+            </button>
+            <button type="button" onClick={() => setShowDetailsModal(true)} style={secondaryActionStyle}>
+              <Eye size={14} />
+              Details
+            </button>
+          </div>
         ) : (
-          <div style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "10px 20px",
-            backgroundColor: isDarkMode ? "rgba(5, 150, 105, 0.15)" : "#D1FAE5",
-            borderRadius: "9999px",
-            border: `1px solid ${isDarkMode ? "rgba(5, 150, 105, 0.3)" : "#A7F3D0"}`,
-          }}>
-            <span style={{ fontSize: "14px", fontWeight: "700", color: isDarkMode ? "#6EE7B7" : "#059669" }}>
-              ✓ Ready for Pickup
-            </span>
-            <span style={{
-              fontSize: "12px",
-              color: isDarkMode ? "#94A3B8" : "#6B7280",
-              padding: "2px 8px",
-              backgroundColor: isDarkMode ? "#334155" : "white",
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <div style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "8px 14px",
+              backgroundColor: isDarkMode ? "rgba(5, 150, 105, 0.15)" : "#D1FAE5",
               borderRadius: "9999px",
+              border: `1px solid ${isDarkMode ? "rgba(5, 150, 105, 0.3)" : "#A7F3D0"}`,
             }}>
-              Awaiting waiter
-            </span>
+              <span style={{ fontSize: "13px", fontWeight: "700", color: isDarkMode ? "#6EE7B7" : "#059669" }}>
+                ✓ Ready for Pickup
+              </span>
+              <span style={{
+                fontSize: "11.5px",
+                color: isDarkMode ? "#94A3B8" : "#6B7280",
+                padding: "2px 8px",
+                backgroundColor: isDarkMode ? "#334155" : "white",
+                borderRadius: "9999px",
+              }}>
+                Awaiting waiter
+              </span>
+            </div>
+            <button type="button" onClick={() => setShowDetailsModal(true)} style={secondaryActionStyle}>
+              <Eye size={14} />
+              Details
+            </button>
           </div>
         )}
+        </div>
       </div>
 
-      {/* Right side - Image Carousel (only for non-completed orders); kept small so the ticket text and buttons get the room */}
+      {/* Right side - Image Carousel (only for non-completed orders); sized to align cleanly with card details */}
       {order.status !== "delivered" && (
-        <div style={{ width: isMobile ? "100%" : "180px", maxWidth: "100%", flexShrink: 0 }}>
+        <div style={{ width: isMobile ? "100%" : "164px", maxWidth: "100%", flexShrink: 0, alignSelf: isMobile ? "stretch" : "center" }}>
           {Array.isArray(order.items) && order.items.length > 0 ? (
-            <ItemCarousel items={order.items} width={isMobile ? "100%" : 180} height={isMobile ? 140 : 150} />
+            <ItemCarousel items={order.items} width={isMobile ? "100%" : 164} height={isMobile ? 136 : 140} />
           ) : order.image ? (
             <img
               src={order.image}
               alt="Food"
               style={{
                 width: "100%",
-                height: isMobile ? "180px" : "200px",
+                height: isMobile ? "140px" : "140px",
                 objectFit: "cover",
-                borderRadius: "16px",
+                borderRadius: "14px",
               }}
             />
           ) : null}
