@@ -157,11 +157,14 @@
 ───────────────────────────────────────────────────────────────── */
 .navBody {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 12px 12px 8px;
   scrollbar-width: thin;
   scrollbar-color: rgba(145, 190, 192, 0.2) transparent;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   position: relative;
   z-index: 1;
 }

@@ -238,8 +238,9 @@ const DashboardContent = ({
       {/* Order Cards Grid */}
       <div style={{
         display: "grid",
-        gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fill, minmax(min(440px, 100%), 1fr))",
+        gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fill, minmax(min(400px, 100%), 1fr))",
         gap: isMobile ? "12px" : "16px",
+        alignItems: "start",
       }}>
         {activeFilter === "cancelled" ? (
           filteredOrders.length === 0 ? (

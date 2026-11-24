@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (...segments) => fs.readFileSync(path.join(root, ...segments), 'utf8');
+
+test('Kitchen OrderCard uses StayHaven surface theme instead of full yellow background and avoids empty stretch space', () => {
+  const orderCard = read('src', 'features', 'staff', 'kitchen', 'pages', 'OrderCard.jsx');
+  const dashboardContent = read('src', 'features', 'staff', 'kitchen', 'pages', 'DashboardContent.jsx');
+  const takeawayPanelCss = read('src', 'shared', 'components', 'dining', 'TakeawayRequestsPanel.css');
+
+  // Card background stays on the clean StayHaven card surface (not full yellow staleBg)
+  assert.match(orderCard, /backgroundColor:\s*cardSurfaceBg/);
+  assert.match(orderCard, /const cardSurfaceBg = colors\.card;/);
+  assert.doesNotMatch(orderCard, /backgroundColor:\s*staleBg/);
+
+  // Uses a crisp left accent border and compact badges for active / waiting orders
+  assert.match(orderCard, /borderLeft:\s*`4px solid \$\{accentColor\}`/);
+  assert.match(orderCard, /Waiting 5m\+/);
+
+  // Grid prevents short cards from stretching vertically to match taller neighbor cards
+  assert.match(dashboardContent, /alignItems:\s*"start"/);
+
+  // TakeawayRequestsPanel matches StayHaven's teal/emerald theme instead of yellow
+  assert.match(takeawayPanelCss, /--trp-bg:\s*#f0fdfa;/);
+  assert.doesNotMatch(takeawayPanelCss, /--trp-bg:\s*#fff8eb;/);
+});
+
+test('GuestCounterView has top-right close icon, Pay Bill action after Order again, and star feedback modal', () => {
+  const counterView = read('src', 'features', 'guest', 'qr-access', 'GuestCounterView.jsx');
+  const guestQrCss = read('src', 'features', 'guest', 'qr-access', 'GuestQR.css');
+
+  // Top-right close icon button replaces the bottom text Close button
+  assert.match(counterView, /className="guest-track-close-btn"/);
+  assert.match(counterView, /aria-label="Close"/);
+  assert.doesNotMatch(counterView, /className="guest-secondary-btn"[^>]*>Close<\/button>/);
+
+  // Order again followed by Pay Bill button opening the star feedback modal
+  const orderAgainIdx = counterView.indexOf('>Order again</button>');
+  const payBillIdx = counterView.indexOf('Pay Bill');
+  assert.ok(orderAgainIdx > -1, 'Order again button exists');
+  assert.ok(payBillIdx > orderAgainIdx, 'Pay Bill button appears after Order again');
+  assert.match(counterView, /onClick=\{openFeedbackModal\}/);
+
+  // Interactive 5-star feedback modal (frontend-only UX)
+  assert.match(counterView, /role="dialog"/);
+  assert.match(counterView, /Give your feedback/);
+  assert.match(counterView, /Rate \$\{star\} out of 5 stars/);
+  assert.match(counterView, /Thank you for your feedback!/);
+
+  // Styles for close icon positioning and modal exist
+  assert.match(guestQrCss, /\.guest-track-close-btn\s*\{[\s\S]*position:\s*absolute;[\s\S]*top:\s*14px;[\s\S]*right:\s*14px;/);
+  assert.match(guestQrCss, /\.guest-feedback-modal\s*\{/);
+  assert.match(guestQrCss, /\.guest-star-btn\.active\s*\{/);
+});
+
+test('Mobile SuperAdmin and HotelAdmin sidebars constrain height to visible viewport so Logout is scrollable', () => {
+  const saCss = read('src', 'features', 'staff', 'superadmin', 'pages', 'SuperAdminLayout.css');
+  const haCss = read('src', 'features', 'staff', 'hotel-admin', 'styles', 'shell.css');
+  const haSidebarCss = read('src', 'features', 'staff', 'hotel-admin', 'components', 'Sidebar.module.css');
+
+  // .sa-sidebar must NOT enforce min-height: 100vh (which breaks 100dvh on mobile browsers)
+  const sidebarBlock = saCss.match(/\.sa-sidebar\s*\{[^}]*\}/)?.[0] || '';
+  assert.ok(sidebarBlock.length > 0, '.sa-sidebar rule exists');
+  assert.doesNotMatch(sidebarBlock, /min-height:\s*100vh/);
+  assert.match(sidebarBlock, /bottom:\s*0;/);
+  assert.match(sidebarBlock, /overflow:\s*hidden;/);
+
+  // .sa-sidebar-content is the single scrollable flex child with min-height: 0 and safe-area bottom padding
+  const contentBlock = saCss.match(/\.sa-sidebar-content\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(contentBlock, /min-height:\s*0;/);
+  assert.match(contentBlock, /overflow-y:\s*auto;/);
+  assert.match(contentBlock, /env\(safe-area-inset-bottom/);
+
+  // Mobile drawer pins top:0; bottom:0; with max-height: 100dvh so Logout is never trapped offscreen
+  const mobileOpenBlock = saCss.match(/\.sa-sidebar\.mobile-open\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(mobileOpenBlock, /top:\s*0;/);
+  assert.match(mobileOpenBlock, /bottom:\s*0;/);
+  assert.match(mobileOpenBlock, /max-height:\s*100dvh;/);
+  assert.match(mobileOpenBlock, /min-height:\s*0;/);
+
+  // HotelAdmin mobile drawer also uses dvh and scrollable navBody with min-height: 0
+  assert.match(haCss, /max-height:\s*100dvh;/);
+  assert.match(haSidebarCss, /\.navBody\s*\{[\s\S]*min-height:\s*0;[\s\S]*overflow-y:\s*auto;/);
+});
