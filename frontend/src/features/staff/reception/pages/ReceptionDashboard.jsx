@@ -18,6 +18,7 @@ import ReportsView from './ReportsView';
 import StaffView from './StaffView';
 import ReceptionSettings from './ReceptionSettings';
 import MessagingPanel from '../../../../shared/components/MessagingPanel';
+import { resolveMessageChatTarget } from '../../../../shared/utils/notificationChatTarget';
 import { useTheme } from '../../../../core/hooks/useTheme';
 import { useSocket } from '../../../../core/context/SocketContext';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
@@ -56,6 +57,7 @@ const ReceptionDashboard = () => {
     isMobile: false,
     isMessagingOpen: false,
     messageRecipient: null,
+    messageTarget: null,
   };
 
   const reducer = (state, action) => {
@@ -71,12 +73,21 @@ const ReceptionDashboard = () => {
           ...state,
           isMessagingOpen: true,
           messageRecipient: action.payload ?? state.messageRecipient,
+          messageTarget: null,
+        };
+      case 'OPEN_MESSAGE_TARGET':
+        return {
+          ...state,
+          isMessagingOpen: true,
+          messageRecipient: null,
+          messageTarget: action.payload,
         };
       case 'TOGGLE_MESSAGING':
         return {
           ...state,
           isMessagingOpen: !state.isMessagingOpen,
           messageRecipient: state.isMessagingOpen ? null : state.messageRecipient,
+          messageTarget: state.isMessagingOpen ? null : state.messageTarget,
         };
       default:
         return state;
@@ -217,13 +228,20 @@ const ReceptionDashboard = () => {
     dispatch({ type: 'OPEN_MESSAGING', payload: recipient });
   }, []);
 
+  const handleOpenMessageNotification = useCallback((notification) => {
+    dispatch({
+      type: 'OPEN_MESSAGE_TARGET',
+      payload: { ...resolveMessageChatTarget(notification), _reqId: Date.now() },
+    });
+  }, []);
+
   const handleToggleMessaging = useCallback(() => {
     dispatch({ type: 'TOGGLE_MESSAGING' });
   }, []);
 
   const renderContent = () => {
     switch (state.activeView) {
-      case 'dashboard': return <DashboardContent onNavigate={handleViewChange} />;
+      case 'dashboard': return <DashboardContent onNavigate={handleViewChange} onOpenMessageNotification={handleOpenMessageNotification} />;
       case 'bookings': return <BookingsView />;
       case 'checkinout': return <CheckInOutView />;
       case 'rooms': return <RoomsView />;
@@ -239,7 +257,7 @@ const ReceptionDashboard = () => {
       case 'reports': return <ReportsView />;
       case 'staff': return <StaffView onMessageStaff={handleOpenMessageFor} />;
       case 'settings': return <ReceptionSettings onClose={() => handleViewChange('dashboard')} />;
-      default: return <DashboardContent onNavigate={handleViewChange} />;
+      default: return <DashboardContent onNavigate={handleViewChange} onOpenMessageNotification={handleOpenMessageNotification} />;
     }
   };
 
@@ -267,6 +285,7 @@ const ReceptionDashboard = () => {
         isOpen={state.isMessagingOpen}
         onToggle={handleToggleMessaging}
         defaultRecipient={state.messageRecipient}
+        initialChat={state.messageTarget}
         showFab={true}
       />
     </div>

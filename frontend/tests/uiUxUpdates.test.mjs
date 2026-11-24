@@ -86,3 +86,11 @@ test('Mobile SuperAdmin and HotelAdmin sidebars constrain height to visible view
   assert.match(haCss, /max-height:\s*100dvh;/);
   assert.match(haSidebarCss, /\.navBody\s*\{[\s\S]*min-height:\s*0;[\s\S]*overflow-y:\s*auto;/);
 });
+
+test('TableBills .tb-chip aligns icons horizontally beside button labels', () => {
+  const tableBillsCss = read('src', 'shared', 'components', 'dining', 'TableBills.css');
+  const chipBlock = tableBillsCss.match(/\.tb-chip\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(chipBlock, /display:\s*inline-flex;/);
+  assert.match(chipBlock, /align-items:\s*center;/);
+  assert.match(chipBlock, /gap:\s*6px;/);
+});

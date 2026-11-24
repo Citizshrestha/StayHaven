@@ -203,7 +203,14 @@ export const sendGuestMessage = asyncHandler(async (req, res) => {
             title: `${message.sender.fullname} · ${label}`,
             message: preview,
             priority: channel === "room-service" ? "high" : "medium",
-            payload: { channel, messageId: String(message._id), guestUser: String(req.user._id) },
+            payload: {
+              channel,
+              messageId: String(message._id),
+              guestUser: String(req.user._id),
+              senderId: String(req.user._id),
+              senderName: message.sender.fullname,
+              senderProfilePicture: message.sender.profilePicture || null,
+            },
           })
         )
       );

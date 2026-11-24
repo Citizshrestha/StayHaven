@@ -1,6 +1,7 @@
 // Text helpers shared by the waiter and kitchen notification panels.
 
 import { Bell, CheckCircle, Package, ChefHat, Phone, MessageCircle, XCircle } from "lucide-react";
+import { isMessageNotification, isWaiterCallNotification } from "../../../../shared/utils/notificationChatTarget";
 
 export const cleanNotificationText = (text = "") =>
   String(text)
@@ -55,14 +56,23 @@ export const formatNotificationContent = (notification = {}) => {
     `${rawTitle} ${rawMessage}`.match(/Order\s*#(\w+)/i)?.[1] ||
     null;
 
-  // 1. Chat / Channel / Guest Messages
-  const isMessage =
-    status === "message" ||
-    (!notification.orderId &&
-      !notification.status &&
-      (rawTitle.includes(" in #") || rawTitle.includes("·") || !combinedLower.includes("order")));
+  // 1. Waiter / Guest Calls (check before messages so priority requests aren't mislabeled as chat)
+  if (isWaiterCallNotification(notification)) {
+    return {
+      Icon: Phone,
+      kind: "call",
+      label: "Guest Call",
+      title: location ? `Guest assistance requested • ${location}` : rawTitle || "Guest assistance requested",
+      description:
+        rawMessage && !rawMessage.toLowerCase().includes("→")
+          ? `${rawMessage.charAt(0).toUpperCase() + rawMessage.slice(1)}. Please attend to the guest's table or room when available.`
+          : `A guest${location ? ` at ${location}` : ""} has requested waiter assistance. Please check on them shortly.`,
+      location,
+    };
+  }
 
-  if (isMessage) {
+  // 2. Chat / Channel / Guest Messages
+  if (isMessageNotification(notification)) {
     const title = rawTitle || "New Message";
     let description = rawMessage;
 
@@ -84,6 +94,7 @@ export const formatNotificationContent = (notification = {}) => {
 
     return {
       Icon: MessageCircle,
+      kind: "message",
       label: "Message",
       title,
       description,
@@ -148,21 +159,7 @@ export const formatNotificationContent = (notification = {}) => {
     };
   }
 
-  // 6. Waiter / Guest Calls
-  if (status === "waiter_call" || status === "call" || combinedLower.includes("priority request")) {
-    return {
-      Icon: Phone,
-      label: "Guest Call",
-      title: location ? `Guest assistance requested • ${location}` : rawTitle || "Guest assistance requested",
-      description:
-        rawMessage && !rawMessage.toLowerCase().includes("→")
-          ? `${rawMessage.charAt(0).toUpperCase() + rawMessage.slice(1)}. Please attend to the guest's table or room when available.`
-          : `A guest${location ? ` at ${location}` : ""} has requested waiter assistance. Please check on them shortly.`,
-      location,
-    };
-  }
-
-  // 7. New / Confirmed / Pending / General Order Updates
+  // 6. New / Confirmed / Pending / General Order Updates
   const isNewOrder = status === "new" || status === "new_order" || status === "pending" || status === "confirmed";
   return {
     Icon: Bell,

@@ -211,6 +211,8 @@ export const NotificationProvider = ({ children }) => {
             // Needed by the waiter/kitchen panel's Ready / Preparing / Delivered tabs
             status: n.payload?.status,
             callId: n.payload?.callId,
+            sender: n.sender || null,
+            senderId: n.sender?._id || n.payload?.senderId || null,
             actionUrl: n.actionUrl,
             isRead: n.isRead,
             createdAt: new Date(n.createdAt),
@@ -581,6 +583,8 @@ export const NotificationProvider = ({ children }) => {
           title: data.title,
           message: data.message,
           priority: data.priority || 'medium',
+          sender: data.sender || null,
+          senderId: data.senderId || data.sender?._id || data.payload?.senderId || null,
           actionUrl: data.actionUrl,
           isRead: false,
           createdAt: new Date(data.createdAt || Date.now()),

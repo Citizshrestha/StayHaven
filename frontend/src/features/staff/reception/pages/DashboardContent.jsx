@@ -380,7 +380,7 @@ const LiveClock = () => {
 /* ══════════════════════════════════════════
    MAIN DASHBOARD CONTENT
    ══════════════════════════════════════════ */
-const DashboardContent = ({ onNavigate }) => {
+const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
   const { isDark, toggleTheme } = useTheme();
   let staffUser = null;
   try { const auth = useStaffAuth(); staffUser = auth?.staffUser; } catch { /* auth context unavailable */ }
@@ -777,6 +777,10 @@ const DashboardContent = ({ onNavigate }) => {
     }
     const view = notifTargetView(n);
     setShowNotifications(false);
+    if (view === 'messages' && onOpenMessageNotification) {
+      onOpenMessageNotification(n);
+      return;
+    }
     if (view && onNavigate) onNavigate(view);
   };
 

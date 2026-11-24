@@ -22,11 +22,13 @@
 .tb-head h1 { font-size: 22px; font-weight: 800; margin: 0; }
 .tb-head p { margin: 2px 0 0; color: var(--tb-muted); font-size: 13px; }
 
-.tb-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tb-tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .tb-chip {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
   min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--tb-border);
   background: var(--tb-surface); color: var(--tb-text); font-weight: 600; font-size: 13px; cursor: pointer;
 }
+.tb-chip svg { flex-shrink: 0; }
 .tb-chip[aria-selected="true"], .tb-chip[aria-pressed="true"] { background: var(--tb-primary); border-color: var(--tb-primary); color: #fff; }
 
 .tb-layout { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 16px; align-items: start; }
