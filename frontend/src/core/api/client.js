@@ -3,14 +3,25 @@ import { setupCsrfInterceptor, addCsrfHeader } from '../utils/csrf';
 import { getApiBaseUrl } from '../utils/apiConfig';
 
 // Timers and every API client share one rotation per identity, never across identities.
+// Both staff and guest sessions persist in localStorage for 24 hours under
+// strictly separate keys so closing the browser or restarting the device does
+// not force a re-login, while staff and guest identities remain isolated.
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const refreshes = new Map();
 const session = (scope) => scope === 'staff'
-  ? { storage: sessionStorage, key: 'staffAccessToken', endpoint: '/api/v1/staff/refresh-token' }
-  : { storage: localStorage, key: 'accessToken', endpoint: '/api/v1/auth/refresh' };
+  ? { storage: localStorage, key: 'staffAccessToken', expiresKey: 'staffSessionExpiresAt', endpoint: '/api/v1/staff/refresh-token' }
+  : { storage: localStorage, key: 'accessToken', expiresKey: 'guestSessionExpiresAt', endpoint: '/api/v1/auth/refresh' };
+
+const isExpiredWindow = (storage, expiresKey) => {
+  const raw = storage.getItem(expiresKey);
+  if (!raw) return false;
+  const exp = Number(raw);
+  return Number.isFinite(exp) && Date.now() >= exp;
+};
 
 export const refreshSession = (scope) => {
   if (refreshes.has(scope)) return refreshes.get(scope);
-  const { storage, key, endpoint } = session(scope);
+  const { storage, key, expiresKey, endpoint } = session(scope);
   const previousToken = storage.getItem(key);
   const promise = (async () => {
     const { data } = await axios.post(`${getApiBaseUrl()}${endpoint}`, {}, {
@@ -24,6 +35,7 @@ export const refreshSession = (scope) => {
       throw new Error('The session changed while refreshing.');
     }
     storage.setItem(key, data.accessToken);
+    storage.setItem(expiresKey, String(Date.now() + SESSION_TTL_MS));
     return data.accessToken;
   })().finally(() => refreshes.delete(scope));
   refreshes.set(scope, promise);
@@ -41,13 +53,15 @@ const requestPath = (config) => {
 };
 const clearSession = (scope) => {
   if (scope === 'staff') {
-    for (const key of ['staffAccessToken', 'staffUser', 'staffUserId', 'staffRole', 'activeProperty']) {
+    for (const key of ['staffAccessToken', 'staffUser', 'staffUserId', 'staffRole', 'activeProperty', 'staffSessionExpiresAt']) {
       sessionStorage.removeItem(key);
       localStorage.removeItem(key);
     }
     localStorage.removeItem('restaurant_orders');
   } else {
-    for (const key of ['accessToken', 'userId', 'role']) localStorage.removeItem(key);
+    for (const key of ['accessToken', 'userId', 'role', 'email', 'username', 'fullname', 'profilePicture', 'userRole', 'guestToken', 'guestSessionExpiresAt']) {
+      localStorage.removeItem(key);
+    }
   }
 };
 
@@ -72,13 +86,17 @@ export const createApiClient = ({ authScope, ...options } = {}) => {
   setupCsrfInterceptor(client);
   client.interceptors.request.use((config) => {
     const supplied = config.headers.Authorization || config.headers.authorization;
-    const staffToken = sessionStorage.getItem('staffAccessToken');
+    const staffToken = localStorage.getItem('staffAccessToken') || sessionStorage.getItem('staffAccessToken');
     const path = requestPath(config);
     const scope = config._authScope || authScope ||
       (staffPath.test(path) || isStaffContentRequest(config, path) || (staffToken && supplied === `Bearer ${staffToken}`) ? 'staff' : 'guest');
     config._authScope = scope;
-    const { storage, key } = session(scope);
-    const token = storage.getItem(key);
+    const { storage, key, expiresKey } = session(scope);
+    if (isExpiredWindow(storage, expiresKey)) {
+      clearSession(scope);
+      return config;
+    }
+    const token = storage.getItem(key) || (scope === 'staff' ? sessionStorage.getItem(key) : null);
     if (!supplied && token) config.headers.Authorization = `Bearer ${token}`;
     return config;
   });

@@ -1549,6 +1549,11 @@ export const getInvoices = async (req, res) => {
     const baseFilter = { ...filter };
 
     if (status && status !== "all") filter.status = String(status);
+    // One booking's invoice (Check-Out modal's Print Invoice); still inside the hotel scope above
+    if (req.query.booking !== undefined) {
+      if (!isId(req.query.booking)) return res.status(400).json({ success: false, message: "Invalid booking id" });
+      filter.booking = req.query.booking;
+    }
     const rx = searchRegex(search);
     if (rx) {
       filter.$or = [{ invoiceId: rx }, { guestName: rx }, { bookingRef: rx }];

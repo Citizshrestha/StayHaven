@@ -14,6 +14,7 @@ import { X, Printer, Send, CheckCircle, AlertCircle, Loader2, RefreshCw } from '
 import { toast } from 'react-toastify';
 import PropTypes from 'prop-types';
 import apiClient from '../../core/api/client';
+import { getActiveHotelId } from '../../core/utils/authSession';
 import useModalA11y from '../hooks/useModalA11y';
 import { esc, money, openPrintWindow } from './dining/diningFormat';
 
@@ -31,11 +32,7 @@ const resolveHotelId = (order, hotel) => {
   const fromOrder = order?.hotel?._id || (typeof order?.hotel === 'string' ? order.hotel : null) || order?.hotelId;
   if (fromOrder) return String(fromOrder);
   if (hotel?._id) return String(hotel._id);
-  try {
-    return JSON.parse(sessionStorage.getItem('activeProperty') || 'null')?._id || null;
-  } catch {
-    return null;
-  }
+  return getActiveHotelId();
 };
 
 // Same formula as backend/services/diningBilling.js computeTotals (no discount).

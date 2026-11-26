@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
+import { setActiveProperty } from '../../../../core/utils/authSession';
 import { useNotifications } from '../../../../core/context/useNotifications';
 import ThemeToggle from '../../../../shared/ui/ThemeToggle';
 import MessagingPanel from '../../../../shared/components/MessagingPanel';
@@ -50,6 +51,9 @@ const SECTION_TITLES = {
   settings: 'Hotel Settings',
 };
 
+// Owner / hoteladmin only sections (backend enforces authorize('owner', 'hoteladmin')).
+const OWNER_ADMIN_SECTIONS = new Set(['payments', 'stayhaven-bills']);
+
 // Old addresses that moved: "Loyalty Points" became "Guests".
 const RENAMED = { loyalty: 'guests' };
 const sectionFromHash = (hash) => {
@@ -60,6 +64,8 @@ const sectionFromHash = (hash) => {
 const HoteladminDashboard = () => {
   const navigate = useNavigate();
   const { staffUser, logout, updateUser } = useStaffAuth();
+  const actorRole = String(staffUser?.role?.name || staffUser?.role || staffUser?.companyRole || '').toLowerCase();
+  const canAccessOwnerAdminSections = !actorRole || actorRole === 'owner' || actorRole === 'hoteladmin' || actorRole === 'admin';
   const { unreadCount } = useNotifications();
 
   // The hotel(s) this person runs: name + logo for the sidebar. Owners who
@@ -79,7 +85,7 @@ const HoteladminDashboard = () => {
     if (!activeHotel || String(activeHotel._id) === String(activeId)) return;
     const property = { _id: activeHotel._id, name: activeHotel.name };
     updateUser({ activeProperty: property });
-    try { sessionStorage.setItem('activeProperty', JSON.stringify(property)); } catch { /* storage may be blocked */ }
+    setActiveProperty(property);
   }, [activeHotel, activeId, updateUser]);
   // Hotel Settings saved a new name or logo: show it in the sidebar right away.
   const onHotelChanged = useCallback((changed) => {
@@ -89,8 +95,17 @@ const HoteladminDashboard = () => {
 
   const [activeSection, setActiveSection] = useState(() => {
     const hash = typeof window !== 'undefined' ? sectionFromHash(window.location.hash) : '';
-    return SECTION_TITLES[hash] ? hash : 'dashboard';
+    if (!SECTION_TITLES[hash]) return 'dashboard';
+    if (!canAccessOwnerAdminSections && OWNER_ADMIN_SECTIONS.has(hash)) return 'dashboard';
+    return hash;
   });
+
+  useEffect(() => {
+    if (!canAccessOwnerAdminSections && OWNER_ADMIN_SECTIONS.has(activeSection)) {
+      setActiveSection('dashboard');
+      if (typeof window !== 'undefined') window.history.replaceState(null, '', '#dashboard');
+    }
+  }, [activeSection, canAccessOwnerAdminSections]);
 
   // Live counts for sidebar badges (populated by data-backed child pages).
   const [roomCount, setRoomCount] = useState(0);

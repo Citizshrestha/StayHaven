@@ -28,6 +28,7 @@ import './BillingView.css';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import BankTransferReview from './BankTransferReview';
 import { bookingRef } from '../../../../core/utils/bookingRef';
+import { getActiveProperty } from '../../../../core/utils/authSession';
 
 const BillingView = () => {
     const { isDark } = useTheme();
@@ -42,14 +43,8 @@ const BillingView = () => {
 
     // Get hotel info for invoice branding
     const hotelInfo = useMemo(() => {
-        try {
-            const stored = sessionStorage.getItem('activeProperty');
-            if (stored) {
-                const parsed = JSON.parse(stored);
-                if (typeof parsed === 'object' && parsed?.name) return parsed;
-            }
-        } catch { /* ignore */ }
-        return null;
+        const stored = getActiveProperty();
+        return typeof stored === 'object' && stored?.name ? stored : null;
     }, []);
 
     const loadInvoices = async () => {

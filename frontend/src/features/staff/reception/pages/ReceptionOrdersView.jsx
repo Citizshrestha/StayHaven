@@ -10,6 +10,7 @@ import {
   updateOrderStatus,
 } from '../../../../core/api/services/staff.service';
 import TakeawayRequestsPanel from '../../../../shared/components/dining/TakeawayRequestsPanel';
+import { getActiveHotelId } from '../../../../core/utils/authSession';
 import {
   Plus,
   RefreshCcw,
@@ -686,7 +687,8 @@ const OrderCard = ({
     : 'Takeaway';
   const locIcon  = o.orderType === 'roomService' ? '📍' : o.orderType === 'dineIn' ? '🍽️' : '🛍️';
 
-  const isPaid  = o.paymentStatus === 'paid' || o.status === 'delivered';
+  // Delivered is not paid: an order stays unpaid until its bill is settled
+  const isPaid  = o.paymentStatus === 'paid';
 
   return (
     <div
@@ -837,17 +839,7 @@ const ReceptionOrdersView = () => {
   const { staffUser } = useStaffAuth();
 
   /* ── Existing memos / callbacks (unchanged) ── */
-  const hotelId = useMemo(() => {
-    try {
-      const raw = sessionStorage.getItem('activeProperty');
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (typeof parsed === 'string') return parsed;
-      return parsed?._id || null;
-    } catch {
-      return null;
-    }
-  }, []);
+  const hotelId = useMemo(() => getActiveHotelId(), []);
 
   const loadOrders = useCallback(async () => {
     if (!hotelId) {

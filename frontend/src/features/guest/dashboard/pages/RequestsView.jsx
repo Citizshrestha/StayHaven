@@ -118,16 +118,30 @@ const RequestsView = () => {
   const { pull, refreshing } = usePullToRefresh(loadRequests);
 
   const handleRequestStatusUpdate = useCallback((data) => {
+    let matchedCategory = '';
     setRequests((prev) =>
-      prev.map((req) => (req._id === data.requestId ? { ...req, status: data.status, resolvedAt: data.resolvedAt } : req))
+      prev.map((req) => {
+        if (req._id === data.requestId) {
+          matchedCategory = req.category || '';
+          return { ...req, status: data.status, resolvedAt: data.resolvedAt };
+        }
+        return req;
+      })
     );
-    const label = `Request #${data.requestNumber || 'N/A'}`;
+    const label = data.requestNumber
+      ? `Request #${data.requestNumber}`
+      : matchedCategory
+        ? `Your ${matchedCategory.toLowerCase()} request`
+        : 'Your request';
     if (data.status === 'resolved') {
       toast.success(`${label} has been resolved`);
       setAnnouncement(`${label} has been resolved`);
-    } else if (data.status === 'in-progress') {
+    } else if (data.status === 'assigned' || data.status === 'in-progress') {
       toast.info(`${label} is being handled`);
       setAnnouncement(`${label} is being handled`);
+    } else if (data.status === 'denied' || data.status === 'ignored') {
+      toast.info(`${label} was closed by the front desk`);
+      setAnnouncement(`${label} was closed by the front desk`);
     }
   }, []);
 

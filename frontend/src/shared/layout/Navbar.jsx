@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Menu, X, Heart, ShoppingCart, Building2, Search } from 'lucide-react';
+import { Menu, X, Heart, Building2, Search } from 'lucide-react';
 import axiosClient from "../../core/api/client";
-import { getWishlist, getCart } from "../../core/api/services/user.service";
+import { getWishlist } from "../../core/api/services/user.service";
 import { Button } from "../ui/button";
 import NoBookingsModal from "../components/NoBookingsModal";
 import './Navbar.css';
@@ -10,6 +10,8 @@ import './Navbar.css';
 import { normalizeRole } from '../../core/utils/roles';
 import { staffHomeRoute } from '../../core/routes/staffRoleRoutes';
 import { useStaffAuth } from '../../core/context/StaffAuthContext';
+import { logout as guestLogout } from '../../core/api/services/auth.service';
+import { getGuestAccessToken } from '../../core/utils/authSession';
 const Navbar = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [guestUser, setUser] = useState(null);
@@ -29,7 +31,6 @@ const Navbar = () => {
   const displayName = (user?.fullname || user?.username || 'Guest').trim() || 'Guest';
   const firstName = displayName.split(/\s+/)[0];
   const [wishlistCount, setWishlistCount] = useState(0);
-  const [cartCount, setCartCount] = useState(0);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   const [showNoBookingsModal, setShowNoBookingsModal] = useState(false);
   const navigate = useNavigate();
@@ -53,24 +54,19 @@ const Navbar = () => {
     };
   }, [isProfileDropdownOpen]);
 
-  // Load wishlist and cart count from server when authenticated
+  // Load wishlist count from server when authenticated
   useEffect(() => {
     const init = async () => {
       const token = localStorage.getItem("accessToken");
       if (!token) {
         setWishlistCount(0);
-        setCartCount(0);
         return;
       }
       try {
         const { wishlist } = await getWishlist();
         setWishlistCount(wishlist.length);
-
-        const { cart } = await getCart();
-        setCartCount(cart.length);
       } catch {
         setWishlistCount(0);
-        setCartCount(0);
       }
     };
     init();
@@ -96,36 +92,18 @@ const Navbar = () => {
       window.removeEventListener("wishlistUpdated", handleWishlistUpdate);
   }, []);
 
-  // Listen for cart updates
-  useEffect(() => {
-    const handleCartUpdate = async () => {
-      const token = localStorage.getItem("accessToken");
-      if (!token) {
-        setCartCount(0);
-        return;
-      }
-      try {
-        const { cart } = await getCart();
-        setCartCount(cart.length);
-      } catch {
-        setCartCount(0);
-      }
-    };
-    window.addEventListener("cartUpdated", handleCartUpdate);
-    return () => window.removeEventListener("cartUpdated", handleCartUpdate);
-  }, []);
 
   const handleLogin = () => {
     navigate("/guest/login");
   };
 
   useEffect(() => {
-    const accessToken = localStorage.getItem("accessToken");
+    const accessToken = getGuestAccessToken();
     const userId = localStorage.getItem("userId");
     const username = localStorage.getItem("username");
     const fullname = localStorage.getItem("fullname");
     const profilePicture = localStorage.getItem("profilePicture");
-    const userRole = localStorage.getItem("userRole");
+    const userRole = localStorage.getItem("userRole") || localStorage.getItem("role");
 
     if (accessToken && userId && username) {
       setUser({ id: userId, username, fullname, profilePicture, role: userRole });
@@ -134,12 +112,6 @@ const Navbar = () => {
     }
 
     const fetchUserData = async () => {
-      // Don't fetch if this is a staff session (staff uses different auth)
-      const isStaffSession = !!(sessionStorage.getItem('staffAccessToken'));
-      if (isStaffSession) {
-        return;
-      }
-
       try {
         const res = await axiosClient.get("/api/v1/auth/me");
         // /auth/me returns role as a plain string ("superadmin"); other endpoints
@@ -170,11 +142,14 @@ const Navbar = () => {
           localStorage.setItem("userRole", role);
         }
       } catch (err) {
-        // Silently handle 401 errors (user not authenticated)
-        if (err.response?.status !== 401) {
+        // Only clear UI auth state on a genuine auth failure — never wipe a valid
+        // 24-hour login because of a transient network/cold-start timeout.
+        const status = err.response?.status;
+        if (status === 401 || status === 403) {
+          setUser(null);
+        } else {
           console.error("Error fetching user data:", err);
         }
-        setUser(null);
       }
     };
 
@@ -190,14 +165,12 @@ const Navbar = () => {
       return;
     }
     try {
-      await axiosClient.post("/api/v1/auth/logout");
-      localStorage.clear();
-      setUser(null);
-      window.location.href = "/";
+      await guestLogout();
     } catch (error) {
       console.error("Logout error:", error);
-      // Clear localStorage even if logout request fails
-      localStorage.clear();
+    } finally {
+      // Clear only guest keys (never localStorage.clear(), which wipes staff sessions,
+      // QR orders, and UI preferences).
       setUser(null);
       window.location.href = "/";
     }
@@ -335,17 +308,6 @@ const Navbar = () => {
                   {wishlistCount > 0 && (
                     <span className="absolute -top-2 -right-2 bg-red-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
                       {wishlistCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  className="relative transition-colors duration-300 hover:text-teal-600 text-gray-700"
-                  aria-label="View cart"
-                >
-                  <ShoppingCart className="w-6 h-6" />
-                  {cartCount > 0 && (
-                    <span className="absolute -top-2 -right-2 bg-teal-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                      {cartCount}
                     </span>
                   )}
                 </button>
@@ -581,14 +543,6 @@ const Navbar = () => {
                             {wishlistCount > 0 && <span className="absolute -top-1.5 -right-2.5 bg-red-500 text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">{wishlistCount}</span>}
                           </div>
                           <span className="text-[11px] font-bold tracking-wide">Wishlist</span>
-                       </button>
-                       <div className="w-px bg-gray-100 mx-1 my-2"></div>
-                       <button className="flex-1 flex flex-col items-center justify-center gap-1.5 py-2.5 text-gray-600 hover:text-teal-600 transition-colors rounded-lg hover:bg-teal-50/50">
-                          <div className="relative">
-                            <ShoppingCart className="w-5 h-5" />
-                            {cartCount > 0 && <span className="absolute -top-1.5 -right-2.5 bg-teal-500 text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">{cartCount}</span>}
-                          </div>
-                          <span className="text-[11px] font-bold tracking-wide">Cart</span>
                        </button>
                     </div>
                     )}

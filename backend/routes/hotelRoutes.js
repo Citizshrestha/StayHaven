@@ -109,7 +109,8 @@ const hotelPhotos = (req, res, next) => photoUpload.array('photos', PHOTOS_PER_U
   if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') message = `Upload up to ${PHOTOS_PER_UPLOAD} photos at a time`;
   return res.status(400).json({ success: false, message });
 });
-router.get('/:id/listing', ...paymentStaff, getHotelListing);
+const listingReaders = [protect, authorize('owner', 'hoteladmin', 'manager')];
+router.get('/:id/listing', ...listingReaders, getHotelListing);
 router.put('/:id/listing', ...paymentStaff, csrfProtection, writeOperationLimiter, updateHotelListing);
 router.post('/:id/photos', ...paymentStaff, csrfProtection, writeOperationLimiter, hotelPhotos, uploadHotelPhotos);
 router.put('/:id/photos', ...paymentStaff, csrfProtection, writeOperationLimiter, arrangeHotelPhotos);

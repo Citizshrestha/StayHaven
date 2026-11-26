@@ -24,8 +24,8 @@ const router = express.Router();
 router.use(sanitizeAll());
 router.use(protect);
 
-const CASHIERS = ["waiter", "receptionist", "manager", "owner"];
-const SUPERVISORS = ["manager", "owner"];
+const CASHIERS = ["waiter", "receptionist", "manager", "hoteladmin", "owner"];
+const SUPERVISORS = ["manager", "hoteladmin", "owner"];
 
 router.get("/sessions", authorize(...CASHIERS), getSessions);
 router.get("/sessions/:id", authorize(...CASHIERS), getSession);
@@ -39,7 +39,7 @@ router.delete("/sessions/:id/discount", authorize(...SUPERVISORS), writeOperatio
 router.post("/sessions/:id/void", authorize(...SUPERVISORS), writeOperationLimiter, postVoid);
 router.post("/sessions/:id/refunds", authorize(...SUPERVISORS), writeOperationLimiter, postRefund);
 
-router.get("/report", authorize("receptionist", "manager", "owner"), getReport);
+router.get("/report", authorize("receptionist", "manager", "hoteladmin", "owner"), getReport);
 router.get("/settings", authorize(...CASHIERS), getSettings);
 router.put("/settings", authorize(...SUPERVISORS), writeOperationLimiter, putSettings);
 

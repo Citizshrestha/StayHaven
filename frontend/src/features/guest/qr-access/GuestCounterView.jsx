@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { X, Star, CheckCircle2, Receipt } from 'lucide-react';
+import { X, Star, CheckCircle2 } from 'lucide-react';
 import { useSocket } from '../../../core/context/SocketContext';
 import { getGuestMenu, createGuestOrder, getGuestOrderStatus } from '../../../core/api/services/guestQr.service';
-import { openCounter, cancelCounterOrder } from '../../../core/api/services/counterOrders.service';
+import { openCounter, cancelCounterOrder, submitCounterFeedback } from '../../../core/api/services/counterOrders.service';
 import {
   clearActiveQrVisit,
   clearQrAutoResumePause,
@@ -112,6 +112,7 @@ export default function GuestCounterView() {
   const [selectedTags, setSelectedTags] = useState([]);
   const [feedbackComment, setFeedbackComment] = useState('');
   const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const lastStep = useRef(null);
 
   // Open the counter QR, and pick up an order placed earlier on this phone.
@@ -365,10 +366,23 @@ export default function GuestCounterView() {
     setSelectedTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   };
 
-  const submitFeedback = (e) => {
+  const submitFeedback = async (e) => {
     e.preventDefault();
-    if (rating < 1) return;
-    setFeedbackSubmitted(true);
+    if (rating < 1 || submittingFeedback || !order?._id) return;
+    setSubmittingFeedback(true);
+    try {
+      await submitCounterFeedback(order._id, {
+        guestSessionId,
+        rating,
+        tags: selectedTags,
+        comment: feedbackComment.trim(),
+      });
+      setFeedbackSubmitted(true);
+    } catch (err) {
+      toast.error(err?.message || 'Could not send feedback right now. Please try again.');
+    } finally {
+      setSubmittingFeedback(false);
+    }
   };
 
   const orderAgain = () => {
@@ -381,6 +395,7 @@ export default function GuestCounterView() {
     setSelectedTags([]);
     setFeedbackComment('');
     setFeedbackSubmitted(false);
+    setSubmittingFeedback(false);
     lastStep.current = null;
     setView('home');
   };
@@ -510,28 +525,37 @@ export default function GuestCounterView() {
             </button>
           )}
           {(cancelled || step === 'delivered') && (
-            <div className="guest-counter-end">
-              <button type="button" className="guest-place-order-btn" onClick={orderAgain}>Order again</button>
+            <>
               {!cancelled && (
-                <button
-                  type="button"
-                  className={`guest-pay-bill-btn${feedbackSubmitted ? ' guest-pay-bill-btn--done' : ''}`}
-                  onClick={openFeedbackModal}
-                >
-                  {feedbackSubmitted ? (
-                    <>
-                      <CheckCircle2 size={18} aria-hidden="true" />
-                      <span>Bill Settled · Thanks for Rating</span>
-                    </>
-                  ) : (
-                    <>
-                      <Receipt size={18} aria-hidden="true" />
-                      <span>{order.totalPrice ? `Pay Bill • ${formatMoney(order.totalPrice)}` : 'Pay Bill'}</span>
-                    </>
-                  )}
-                </button>
+                <p className="guest-counter-detail" style={{ marginTop: '10px', marginBottom: 0 }}>
+                  {order.paymentStatus === 'paid'
+                    ? 'Paid at the counter.'
+                    : 'Please settle your bill with staff at the counter when collecting.'}
+                </p>
               )}
-            </div>
+              <div className="guest-counter-end">
+                <button type="button" className="guest-place-order-btn" onClick={orderAgain}>Order again</button>
+                {!cancelled && (
+                  <button
+                    type="button"
+                    className={`guest-pay-bill-btn${feedbackSubmitted ? ' guest-pay-bill-btn--done' : ''}`}
+                    onClick={openFeedbackModal}
+                  >
+                    {feedbackSubmitted ? (
+                      <>
+                        <CheckCircle2 size={18} aria-hidden="true" />
+                        <span>Thanks for your rating!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Star size={18} aria-hidden="true" />
+                        <span>Rate your order</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            </>
           )}
         </div>
 
@@ -587,7 +611,9 @@ export default function GuestCounterView() {
                 </div>
               ) : (
                 <form onSubmit={submitFeedback} className="guest-feedback-form">
-                  <span className="guest-feedback-badge">Payment Confirmed</span>
+                  <span className="guest-feedback-badge">
+                    {order.paymentStatus === 'paid' ? 'Paid at Counter' : 'Order Collected'}
+                  </span>
                   <h3 id="guest-feedback-title" className="guest-feedback-title">Give your feedback</h3>
                   <p className="guest-feedback-subtitle">
                     How was your meal{hotel?.name ? ` at ${hotel.name}` : ''}? Tap a star to rate your experience.
@@ -656,9 +682,9 @@ export default function GuestCounterView() {
                   <button
                     type="submit"
                     className="guest-place-order-btn guest-feedback-submit"
-                    disabled={rating < 1}
+                    disabled={rating < 1 || submittingFeedback}
                   >
-                    Submit Feedback
+                    {submittingFeedback ? 'Sending…' : 'Submit Feedback'}
                   </button>
                   <button
                     type="button"

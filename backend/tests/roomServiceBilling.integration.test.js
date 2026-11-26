@@ -166,6 +166,43 @@ test('room-service bills against an owned ephemeral replica set', { timeout: 600
         });
       }
 
+      await scenario('khalti: room-service bill (Rs 282.50) pays and closes when guest profile has no phone number', async (f) => {
+        await Hotel.updateOne({ _id: f.hotel._id }, { $set: { 'restaurantBilling.serviceChargeRate': 0, 'restaurantBilling.taxRate': 13 } });
+        const burger = await MenuItem.create({ hotel: f.hotel._id, name: 'Crispy Chicken Burger', category: 'Snacks', price: 250 });
+        await User.updateOne({ _id: f.guestUser._id }, { $unset: { contact: '' } });
+        const guestWithoutPhone = await User.findById(f.guestUser._id);
+        assert.equal(guestWithoutPhone.contact, undefined);
+
+        const placed = await portalOrder(f, [{ menuItem: String(burger._id), quantity: 1 }], guestWithoutPhone);
+        assert.equal(placed.status, 201, placed.body.message);
+        await Order.updateOne({ _id: placed.body.data._id }, { $set: { status: 'delivered' } });
+        const tab = await DiningSession.findOne({ type: 'roomService' });
+        await dining.recalculateSession(tab._id);
+
+        const started = await wallet.initiateWalletTarget({
+          user: guestWithoutPhone,
+          targetId: String(tab._id),
+          gateway: 'khalti',
+          idempotencyKey: randomUUID(),
+        });
+        assert.equal(started.requiresRedirect, true, 'must redirect to Khalti, not get stuck in initiation_unconfirmed');
+        assert.equal(gateway.initiationCalls().length, 1);
+        assert.equal(gateway.initiationCalls()[0].body.amount, 28250);
+        assert.equal(gateway.initiationCalls()[0].body.customer_info?.phone, undefined);
+
+        const attempt = await Attempt.findById(started.paymentAttemptId);
+        assert.ok(attempt.providerReference, 'pidx must be persisted');
+        const settled = await wallet.reconcilePayment(attempt._id);
+        assert.equal(settled.status, 'succeeded', settled.reviewReason);
+
+        const after = await DiningSession.findById(tab._id).lean();
+        assert.equal(after.status, 'closed');
+        assert.equal(after.totals.balance, 0);
+        assert.equal(after.payments[0].amount, 282.5);
+        assert.equal(after.payments[0].method, 'khalti');
+        assert.ok(after.receiptNumber);
+      });
+
       await scenario('a bill that shrank after checkout started sends the charge to review, never overpaying', async (f) => {
         const a = await portalOrder(f, [{ menuItem: String(f.momo._id), quantity: 1 }]);
         await portalOrder(f, [{ menuItem: String(f.tea._id), quantity: 1 }]);

@@ -17,7 +17,13 @@ import { validatePasswordStrength } from "../utils/passwordValidation.js";
 import { transporter } from "../config/nodemailer.js";
 import { uploadToCloudinary } from "../middleware/upload.js";
 import { STAFF_ROLES, staffHomeRoute } from "../utils/staffRoleRoutes.js";
-import { authCookieBase } from "../utils/cookies.js";
+import {
+  authCookieBase,
+  ACCESS_COOKIE_MAX_AGE,
+  setScopedRefreshCookies,
+  readScopedRefreshCookie,
+  clearScopedRefreshCookies,
+} from "../utils/cookies.js";
 import { applyCanonicalRole, effectiveRole } from "../utils/roles.js";
 import { getFrontendUrl } from "../utils/frontendUrl.js";
 import { OAuth2Client } from "google-auth-library";
@@ -209,17 +215,14 @@ const finishStaffLogin = async (req, res, user) => {
   // Cookie options for cross-origin compatibility
   const cookieOptions = authCookieBase();
 
-  // Set access token cookie (1 hour for better UX)
+  // Set access token cookie (24 hours for persistent sessions)
   res.cookie("accessToken", accessToken, {
     ...cookieOptions,
-    maxAge: 60 * 60 * 1000, // 1 hour
+    maxAge: ACCESS_COOKIE_MAX_AGE,
   });
 
-  // Set refresh token cookie
-  res.cookie("refreshToken", refreshToken, {
-    ...cookieOptions,
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-  });
+  // Set scoped staff refresh cookie (+ legacy fallback)
+  setScopedRefreshCookies(res, "staff", refreshToken);
 
   // Save refresh token to database (for rotation)
   user.refreshToken = refreshToken;
@@ -591,7 +594,7 @@ const identifyLogoutUser = (req) => {
   const bearer = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : null;
   const candidates = [
     [bearer || req.cookies?.accessToken, getAccessTokenSecret(), "access"],
-    [req.cookies?.refreshToken, getRefreshTokenSecret(), "refresh"],
+    [readScopedRefreshCookie(req, "staff"), getRefreshTokenSecret(), "refresh"],
   ];
   for (const [token, secret, type] of candidates) {
     if (!token || !secret) continue;
@@ -619,7 +622,7 @@ export const staffLogout = asyncHandler(async (req, res) => {
   // Cookie options matching login for proper clearing
   const cookieOptions = { ...authCookieBase(), expires: new Date(0) };
 
-  res.cookie("refreshToken", "", cookieOptions);
+  clearScopedRefreshCookies(res, req, "staff");
   res.cookie("accessToken", "", cookieOptions);
 
   return res.status(200).json({
@@ -629,7 +632,7 @@ export const staffLogout = asyncHandler(async (req, res) => {
 });
 
 export const refreshAccessToken = asyncHandler(async (req, res) => {
-  const { refreshToken } = req.cookies;
+  const refreshToken = readScopedRefreshCookie(req, "staff");
 
   if (!refreshToken) {
     return res.status(401).json({
@@ -711,13 +714,10 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
   // set new cookies
   res.cookie("accessToken", newAccessToken, {
     ...cookieOptions,
-    maxAge: 60 * 60 * 1000, // 1 hour
+    maxAge: ACCESS_COOKIE_MAX_AGE,
   });
 
-  res.cookie("refreshToken", newRefreshToken, {
-    ...cookieOptions,
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-  });
+  setScopedRefreshCookies(res, "staff", newRefreshToken);
 
   // return success response with new accessToken
   return res.status(200).json({

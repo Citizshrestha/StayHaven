@@ -401,7 +401,7 @@ const UserManagement = () => {
                   // Loading skeleton
                   Array.from({ length: 5 }).map((_, i) => (
                     <tr key={i} className="um-skeleton-row">
-                      <td colSpan="7">
+                      <td colSpan="8">
                         <div className="um-skeleton-shimmer"></div>
                       </td>
                     </tr>
@@ -409,7 +409,7 @@ const UserManagement = () => {
                 ) : users.length === 0 ? (
                   // Empty state
                   <tr>
-                    <td colSpan="7" className="um-empty-cell">
+                    <td colSpan="8" className="um-empty-cell">
                       <div className="um-empty-state">
                         <span className="material-symbols-outlined um-empty-icon">group_off</span>
                         <h3>{showingDeleted ? USER_COPY.deletedEmpty : 'No users found'}</h3>

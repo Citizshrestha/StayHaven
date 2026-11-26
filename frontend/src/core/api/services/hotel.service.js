@@ -1,10 +1,11 @@
 import axiosClient from '../client';
+import { getGuestAccessToken, getStaffAccessToken } from '../../utils/authSession';
 
 const BASE = '/api/v1/hotels';
 
 const getAuthToken = () =>
-  sessionStorage.getItem('staffAccessToken') ||
-  localStorage.getItem('accessToken');
+  getStaffAccessToken() ||
+  getGuestAccessToken();
 
 const getAuthHeaders = () => {
   const token = getAuthToken();

@@ -2,8 +2,9 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import { OrderContext } from "./OrderContextDef";
 import { getActiveProperty, getOrders, createOrder, updateOrder as updateOrderApi, updateOrderStatus as updateOrderStatusApi, getStaffProfile } from "../api/services/staff.service";
+import { getStaffAccessToken, setActiveProperty } from "../utils/authSession";
 
-// Login only snapshots activeProperty into sessionStorage once, at sign-in
+// Login snapshots activeProperty into persistent storage once, at sign-in
 // time. If a staff member's property assignment is granted/changed after
 // that (or the cached session predates the assignment), the snapshot goes
 // stale and every order fetch fails silently forever, even though the
@@ -20,7 +21,7 @@ const resolveActiveProperty = async () => {
     const profile = await getStaffProfile();
     const property = profile?.user?.assignedProperties?.[0];
     if (property?._id) {
-      sessionStorage.setItem("activeProperty", JSON.stringify(property));
+      setActiveProperty(property);
       return property;
     }
   } catch {
@@ -282,7 +283,7 @@ export const OrderProvider = ({ children }) => {
     }
 
     const fetchRealOrders = async () => {
-      const staffToken = sessionStorage.getItem("staffAccessToken");
+      const staffToken = getStaffAccessToken();
       if (staffToken) {
         await fetchOrders({ silent: true });
       }

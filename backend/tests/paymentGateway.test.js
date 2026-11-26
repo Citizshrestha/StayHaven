@@ -209,6 +209,38 @@ test('Khalti rejects mismatches, malformed success and unsafe checkout URLs', as
   }
 });
 
+test('Khalti omits blank optional customer fields and accepts underscore references', async () => {
+  let sentBody;
+  respond({
+    pidx: 'pidx_test_123',
+    payment_url: 'https://test-pay.khalti.com/?pidx=pidx_test_123',
+    expires_at: '2030-01-01T00:00:00Z',
+    expires_in: 1800,
+  }, 200, (_url, options) => {
+    sentBody = JSON.parse(options.body);
+  });
+  const init = await initiateKhaltiPayment({
+    amount: 282.5,
+    orderId: uuid,
+    orderName: 'StayHaven tab',
+    customer: { name: 'Cyclone Shrestha', email: 'cyclone@example.test', phone: '' },
+  });
+  assert.equal(init.pidx, 'pidx_test_123');
+  assert.equal(sentBody.amount, 28250);
+  assert.deepEqual(sentBody.customer_info, { name: 'Cyclone Shrestha', email: 'cyclone@example.test' });
+
+  respond(khalti({ pidx: 'pidx_test_123', total_amount: 28250, transaction_id: 'txn_khalti_999', fee: 0 }));
+  const lookup = await verifyKhaltiPayment('pidx_test_123', { amount: 282.5 });
+  assert.equal(lookup.status, 'Completed');
+  assert.equal(lookup.totalAmount, 282.5);
+  assert.equal(lookup.transactionId, 'txn_khalti_999');
+
+  await assert.rejects(
+    initiateKhaltiPayment({ amount: 100, orderId: uuid, customer: { name: 'Bad\nName' } }),
+    (err) => err.message === 'Invalid customer' && err.definitive === true,
+  );
+});
+
 test('signed eSewa callbacks normalize and bind all expected payment details', () => {
   assert.deepEqual(verifyEsewaCallback(encode(callback()), { transactionUuid: uuid, amount: 100.25 }), {
     verified: true, requiresLookup: true, data: { transactionCode: '000AWEO', status: 'COMPLETE',

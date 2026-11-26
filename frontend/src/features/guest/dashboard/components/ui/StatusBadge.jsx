@@ -48,8 +48,11 @@ const STATUS_MAP = {
   },
   request: {
     open: { label: 'Open', tone: 'warning', icon: CircleDot },
+    assigned: { label: 'In progress', tone: 'info', icon: Loader },
     'in-progress': { label: 'In progress', tone: 'info', icon: Loader },
     resolved: { label: 'Resolved', tone: 'success', icon: CheckCircle2 },
+    ignored: { label: 'Closed', tone: 'neutral', icon: CheckCircle2 },
+    denied: { label: 'Declined', tone: 'danger', icon: XCircle },
     closed: { label: 'Closed', tone: 'neutral', icon: CheckCircle2 },
     cancelled: { label: 'Cancelled', tone: 'danger', icon: XCircle },
   },

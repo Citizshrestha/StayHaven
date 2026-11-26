@@ -1,20 +1,18 @@
 import axiosClient, { refreshSession } from "../client";
+import {
+  clearGuestSession,
+  clearStaffSession,
+  getActiveProperty as readActiveProperty,
+  getGuestAccessToken,
+  getStaffAccessToken,
+  getStaffRole as readStaffRole,
+  getStaffUser,
+  storeStaffSession as persistStaffSession,
+} from "../../utils/authSession";
 
-// Keep a staff session for this tab (sessionStorage only — a localStorage copy
-// would survive tab close and browser restart, widening the window an XSS
-// could steal a staff session in).
-export const storeStaffSession = (data) => {
-  if (!data?.success || !data.user) return;
-  if (data.accessToken) sessionStorage.setItem("staffAccessToken", data.accessToken);
-  sessionStorage.setItem("staffUserId", data.user._id);
-  sessionStorage.setItem("staffUser", JSON.stringify(data.user));
-  sessionStorage.setItem("staffRole", data.user.role);
-  if (data.user.activeProperty) {
-    sessionStorage.setItem("activeProperty", JSON.stringify(data.user.activeProperty));
-  } else {
-    sessionStorage.removeItem("activeProperty");
-  }
-};
+// Persist the staff session for 24 hours in localStorage so closing Chrome or
+// restarting the laptop keeps staff signed in without affecting guest sessions.
+export const storeStaffSession = (data) => persistStaffSession(data);
 
 // Staff Login
 export const staffLogin = async (email, password) => {
@@ -37,7 +35,7 @@ export const staffGoogleLogin = async (credential) => {
 // accept: the guest session (refreshed first if it has expired).
 const guestBearer = async () => {
   if (!localStorage.getItem("userId")) return {};
-  const stored = localStorage.getItem("accessToken");
+  const stored = getGuestAccessToken();
   try {
     const exp = stored ? JSON.parse(atob(stored.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).exp : 0;
     if (exp * 1000 > Date.now() + 30000) return { Authorization: `Bearer ${stored}` };
@@ -51,9 +49,7 @@ const guestBearer = async () => {
 };
 
 // Guest keys end with the guest session: the account is now a staff account.
-const dropGuestSession = () => {
-  for (const key of ["accessToken", "userId", "role", "username", "fullname", "email", "profilePicture", "userRole"]) localStorage.removeItem(key);
-};
+const dropGuestSession = () => clearGuestSession();
 
 export const verifyStaffInvite = async (token) => {
   const headers = await guestBearer();
@@ -90,20 +86,7 @@ export const staffLogout = async () => {
   } catch (error) {
     console.error("Logout error:", error);
   } finally {
-    // Clear all staff data
-    sessionStorage.removeItem("staffAccessToken");
-    localStorage.removeItem("staffAccessToken");
-    sessionStorage.removeItem("staffUser");
-    sessionStorage.removeItem("staffUserId");
-    sessionStorage.removeItem("staffRole");
-    sessionStorage.removeItem("activeProperty");
-    // Defensive: purge any pre-existing localStorage copies from before
-    // these moved to sessionStorage.
-    localStorage.removeItem("staffUser");
-    localStorage.removeItem("staffUserId");
-    localStorage.removeItem("staffRole");
-    localStorage.removeItem("activeProperty");
-    localStorage.removeItem("restaurant_orders");
+    clearStaffSession();
   }
 };
 
@@ -115,24 +98,22 @@ export const getStaffProfile = async () => {
 
 // Check if staff is authenticated
 export const isStaffAuthenticated = () => {
-  return !!(sessionStorage.getItem("staffAccessToken"));
+  return !!getStaffAccessToken();
 };
 
 // Get current staff user
 export const getCurrentStaffUser = () => {
-  const user = sessionStorage.getItem("staffUser");
-  return user ? JSON.parse(user) : null;
+  return getStaffUser();
 };
 
 // Get staff role
 export const getStaffRole = () => {
-  return sessionStorage.getItem("staffRole");
+  return readStaffRole();
 };
 
 // Get active property
 export const getActiveProperty = () => {
-  const property = sessionStorage.getItem("activeProperty");
-  return property ? JSON.parse(property) : null;
+  return readActiveProperty();
 };
 
 // Update order status (for cross-dashboard sync)

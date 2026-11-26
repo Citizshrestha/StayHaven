@@ -16,11 +16,13 @@ import { Hotel } from "../models/hotel.schema.js";
 import { MenuItem } from "../models/menuItem.schema.js";
 import { Order, Counter } from "../models/order.schema.js";
 import { WaiterCall } from "../models/waitercall.schema.js";
+import Feedback from "../models/feedback.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { priceMenuLines, sendPricingError } from "../services/orderPricing.js";
 import { Booking } from "../models/booking.schema.js";
 import { emitToHotelStaff, emitToGuestSession } from "../config/socket.js";
 import { announceGuestOrder, announceTakeawayRequest, announceGuestCancellation } from "../services/guestOrderAlerts.js";
+import { notifySuperadmins } from "./notificationController.js";
 
 // Anonymous QR guests order smaller batches than staff.
 const QR_ORDER_LIMITS = { maxLines: 30, maxQuantity: 20 };
@@ -685,7 +687,7 @@ export const getGuestOrderStatus = asyncHandler(async (req, res) => {
   }
 
   const order = await Order.findOne(query)
-    .select('orderNumber status items totalPrice orderType tableNumber roomNumber createdAt updatedAt readyAt hotel guestSessionId isGuestOrder awaitingCounter pickupMode cancellationReason');
+    .select('orderNumber status paymentStatus items totalPrice orderType tableNumber roomNumber createdAt updatedAt readyAt hotel guestSessionId isGuestOrder awaitingCounter pickupMode cancellationReason');
 
   // This public endpoint only serves anonymous QR orders, and only to the
   // session that placed them. Staff/portal orders are never readable here —
@@ -1035,4 +1037,96 @@ export const cancelGuestCounterOrder = asyncHandler(async (req, res) => {
   announceGuestCancellation({ order, reason: 'Cancelled by the customer before it was confirmed' }).catch(() => {});
   emitToGuestSession(order.guestSessionId, 'order-status-update', { orderId: order._id, orderNumber: order.orderNumber, status: 'cancelled' });
   res.json({ success: true, message: "Order cancelled", order: { _id: order._id, status: order.status } });
+});
+
+// @desc    Submit rating & feedback for a collected counter QR order
+// @route   POST /api/v1/guest/order/:orderId/feedback
+// @access  Public (only the phone session that placed the order)
+export const submitGuestCounterFeedback = asyncHandler(async (req, res) => {
+  const { orderId } = req.params;
+  const { guestSessionId, rating, tags, comment } = req.body || {};
+
+  if (
+    !mongoose.isValidObjectId(orderId) ||
+    typeof guestSessionId !== "string" ||
+    !GUEST_SESSION_PATTERN.test(guestSessionId)
+  ) {
+    return res.status(404).json({ success: false, message: "Order not found" });
+  }
+
+  const parsedRating = Number(rating);
+  if (!Number.isInteger(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+    return res.status(400).json({ success: false, message: "Please select a star rating from 1 to 5" });
+  }
+
+  if (comment != null && (typeof comment !== "string" || comment.length > 300)) {
+    return res.status(400).json({ success: false, message: "Keep feedback under 300 characters" });
+  }
+
+  const cleanTags = Array.isArray(tags)
+    ? tags
+        .filter((t) => typeof t === "string" && t.trim().length > 0 && t.trim().length <= 40)
+        .slice(0, 6)
+        .map((t) => t.trim())
+    : [];
+
+  const order = await Order.findOne({ _id: orderId, guestSessionId, isGuestOrder: true })
+    .select("orderNumber status hotel customerName customerPhone")
+    .lean();
+
+  if (!order) {
+    return res.status(404).json({ success: false, message: "Order not found" });
+  }
+  if (order.status !== "delivered") {
+    return res.status(409).json({ success: false, message: "You can rate this order once it has been collected" });
+  }
+
+  const hotelDoc = await Hotel.findById(order.hotel).select("name").lean();
+  const hotelLabel = hotelDoc?.name || "Hotel Counter";
+  const subjectKey = `Counter QR · Pickup #${order.orderNumber} (${hotelLabel})`.slice(0, 150);
+
+  // Idempotent per order so double-submits do not create duplicate inbox rows
+  const existing = await Feedback.findOne({
+    source: "feedback",
+    subject: subjectKey,
+    createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+  }).select("_id").lean();
+
+  if (existing) {
+    return res.status(200).json({
+      success: true,
+      message: "Thank you for your feedback!",
+      data: { id: existing._id, alreadySubmitted: true },
+    });
+  }
+
+  const cleanComment = typeof comment === "string" ? comment.trim() : "";
+  const lines = [`Rating: ${parsedRating}/5 stars (${hotelLabel}, Pickup #${order.orderNumber})`];
+  if (cleanTags.length > 0) lines.push(`Highlights: ${cleanTags.join(", ")}`);
+  if (cleanComment) lines.push(`Comment: ${cleanComment}`);
+
+  const created = await Feedback.create({
+    fullName: (order.customerName || "Counter Guest").trim().slice(0, 100),
+    phoneNo: (order.customerPhone || "Counter QR").trim().slice(0, 30),
+    address: hotelLabel.slice(0, 300),
+    subject: subjectKey,
+    feedback: lines.join("\n"),
+    source: "feedback",
+    ipAddress: req.ip || req.connection?.remoteAddress,
+  });
+
+  notifySuperadmins({
+    type: "message",
+    title: "New Counter QR feedback",
+    message: `${created.fullName} rated ${parsedRating}/5 ★ at ${hotelLabel}`,
+    priority: "medium",
+    actionUrl: "/messages",
+    payload: { messageId: String(created._id), source: "feedback" },
+  }).catch(() => {});
+
+  return res.status(201).json({
+    success: true,
+    message: "Thank you for your feedback!",
+    data: { id: created._id },
+  });
 });

@@ -8,6 +8,7 @@ import {
   generateAccessToken,
   generateRefreshToken,
   generateOTP,
+  getAccessTokenSecret,
   getRefreshTokenSecret,
   generateSecureToken,
   hashToken,
@@ -16,7 +17,12 @@ import { validatePasswordStrength } from "../utils/passwordValidation.js";
 import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import mongoose from "mongoose";
-import { authCookieBase } from "../utils/cookies.js";
+import {
+  authCookieBase,
+  setScopedRefreshCookies,
+  readScopedRefreshCookie,
+  clearScopedRefreshCookies,
+} from "../utils/cookies.js";
 import { currentLegalVersions } from "./content/pages.controller.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { Company } from "../models/company.schema.js";
@@ -105,10 +111,7 @@ export const loginUser = asyncHandler(async (req, res) => {
     user.lastLoginAt = new Date(); // shown as "signed in" on superadmin screens
     await user.save();
 
-  res.cookie("refreshToken", refreshToken, {
-    ...authCookieBase(),
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-  });
+  setScopedRefreshCookies(res, "guest", refreshToken);
 
   return res.status(200).json({
     success: true,
@@ -216,10 +219,7 @@ export const googleLogin = asyncHandler(async (req, res) => {
     user.lastLoginAt = new Date(); // shown as "signed in" on superadmin screens
     await user.save();
 
-    res.cookie("refreshToken", refreshToken, {
-      ...authCookieBase(),
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    });
+    setScopedRefreshCookies(res, "guest", refreshToken);
 
     return res.status(200).json({
       success: true,
@@ -337,7 +337,7 @@ The StayHaven Team 🌱
     user.lastLoginAt = new Date(); // shown as "signed in" on superadmin screens
     await user.save();
 
-    res.cookie("refreshToken", refreshToken, { ...authCookieBase(), maxAge: 7 * 24 * 60 * 60 * 1000 });
+    setScopedRefreshCookies(res, "guest", refreshToken);
     return res.status(201).json({
       success: true,
       message: "User registered successfully",
@@ -873,15 +873,36 @@ export const isAuthenticated = asyncHandler(async (req, res) => {
   }
 });
 
+// Identify the guest during logout even when the access token has already
+// expired (valid-signature access token or scoped refresh cookie is enough).
+const identifyGuestLogoutUser = (req) => {
+  const header = req.headers?.authorization;
+  const bearer = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : null;
+  const candidates = [
+    [bearer, getAccessTokenSecret(), "access"],
+    [readScopedRefreshCookie(req, "guest"), getRefreshTokenSecret(), "refresh"],
+  ];
+  for (const [token, secret, type] of candidates) {
+    if (!token || !secret) continue;
+    try {
+      const decoded = jwt.verify(token, secret, { algorithms: ["HS256"], ignoreExpiration: type === "access" });
+      if (decoded.type === type && typeof decoded.id === "string") return decoded.id;
+    } catch {
+      // Try next credential.
+    }
+  }
+  return null;
+};
+
 // @route POST /api/auth/logout
 export const logoutUser = asyncHandler(async (req, res) => {
   try {
-    await User.updateOne({ _id: req.user._id }, { $set: { refreshToken: null } });
-    // Clear refresh token cookie if it exists
-    res.cookie("refreshToken", "", {
-      ...authCookieBase(),
-      expires: new Date(0),
-    });
+    const userId = req.user?._id || identifyGuestLogoutUser(req);
+    if (userId) {
+      await User.updateOne({ _id: userId }, { $set: { refreshToken: null } });
+    }
+    // Clear guest refresh cookie without disrupting a concurrent staff session
+    clearScopedRefreshCookies(res, req, "guest");
 
     return res.status(200).json({
       success: true,
@@ -889,7 +910,7 @@ export const logoutUser = asyncHandler(async (req, res) => {
     });
   } catch (error) {
     console.error("Error during logout:", error);
-    
+    clearScopedRefreshCookies(res, req, "guest");
     // Still return success even if status update fails
     return res.status(200).json({
       success: true,
@@ -900,7 +921,7 @@ export const logoutUser = asyncHandler(async (req, res) => {
 
 // @route POST /api/auth/refresh
 export const refreshAccessToken = asyncHandler(async (req, res) => {
-  const token = req.cookies?.refreshToken;
+  const token = readScopedRefreshCookie(req, "guest");
 
   if (!token) {
     return res.status(401).json({
@@ -934,9 +955,9 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
     const block = accountBlock(user);
     if (block) return sendAccountBlock(res, block);
     if (unavailable(user) || user.refreshToken !== token) {
-      return res.status(404).json({
+      return res.status(401).json({
         success: false,
-        message: "User not found.",
+        message: "Invalid or expired refresh token. Please sign in again.",
       });
     }
 
@@ -948,7 +969,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
     if (rotated.modifiedCount !== 1) {
       return res.status(401).json({ success: false, message: 'Refresh token already used. Please sign in again.' });
     }
-    res.cookie("refreshToken", nextRefreshToken, { ...authCookieBase(), maxAge: 7 * 24 * 60 * 60 * 1000 });
+    setScopedRefreshCookies(res, "guest", nextRefreshToken);
     const newAccessToken = generateAccessToken(user._id);
 
     return res.status(200).json({
@@ -1126,10 +1147,7 @@ The StayHaven Team 🌱
     user.lastLoginAt = new Date(); // shown as "signed in" on superadmin screens
     await user.save();
 
-    res.cookie("refreshToken", refreshToken, {
-      ...authCookieBase(),
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    });
+    setScopedRefreshCookies(res, "guest", refreshToken);
 
     return res.status(201).json({
       success: true,
@@ -1205,6 +1223,10 @@ export const deleteMyAccount = asyncHandler(async (req, res) => {
   await user.save();
   await logAudit(user._id, "delete_own_account", "user", user._id, before, { ...before, isActive: false, isDeleted: true }, req);
 
-  res.cookie("refreshToken", "", { ...authCookieBase(), expires: new Date(0) });
+  const expired = { ...authCookieBase(), expires: new Date(0) };
+  res.cookie("refreshToken", "", expired);
+  res.cookie("guestRefreshToken", "", expired);
+  res.cookie("staffRefreshToken", "", expired);
+  res.cookie("accessToken", "", expired);
   return res.status(200).json({ success: true, message: "Your account has been deleted." });
 });

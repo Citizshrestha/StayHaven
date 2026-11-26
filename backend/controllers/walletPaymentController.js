@@ -4,6 +4,9 @@ import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { createWalletBooking, initiateWalletTarget, getOwnedAttempt, publicAttempt, reconcilePayment, objectId } from '../services/walletPaymentService.js';
 import { deliverWalletNotification } from '../services/walletReconciliation.js';
 import { getPaymentGatewayConfig, verifyEsewaCallback } from '../services/paymentGatewayService.js';
+import { createLogger } from '../utils/logger.js';
+
+const logger = createLogger('WalletPaymentController');
 
 const dispatchNotificationSoon = (attempt) => {
   if (attempt?.notificationPending) {
@@ -26,7 +29,9 @@ export const verifyWalletStatus = asyncHandler(async (req, res) => {
   const attempt = await getOwnedAttempt(req.params.id, req.user._id);
   let result = attempt;
   try { result = await reconcilePayment(String(attempt._id)); dispatchNotificationSoon(result); }
-  catch { /* An outage is unknown, not a confirmed failure. The worker also retries. */ }
+  catch (err) {
+    logger.warn('Wallet status verification deferred', { attemptId: String(attempt._id), reason: err?.message });
+  }
   res.set('Cache-Control', 'no-store');
   res.json({ success: true, data: publicAttempt(result) });
 });
@@ -54,7 +59,9 @@ async function callback(req, res, gateway) {
       const reconciled = await reconcilePayment(String(attempt._id));
       dispatchNotificationSoon(reconciled);
     }
-  } catch { /* A bad redirect cannot credit money. A timeout remains retryable. */ }
+  } catch (err) {
+    logger.warn('Wallet callback verification deferred', { gateway, attemptId: attempt ? String(attempt._id) : undefined, reason: err?.message });
+  }
   res.set('Cache-Control', 'no-store');
   res.set('Referrer-Policy', 'no-referrer');
   return res.redirect(303, redirectUrl(attempt?._id));

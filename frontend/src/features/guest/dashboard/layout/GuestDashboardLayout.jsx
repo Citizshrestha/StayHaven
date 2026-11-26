@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { logout } from '../../../../core/api/services/auth.service';
+import { clearGuestSession } from '../../../../core/utils/authSession';
 import { useTheme } from '../../../../core/hooks/useTheme';
 import NoBookingsModal from '../../../../shared/components/NoBookingsModal';
 import { cn } from '../../../../core/utils/cn';
@@ -43,8 +44,6 @@ const navItems = [
   { path: '/guest-dashboard/profile', icon: User, label: 'Profile', tone: 'g-tone-rose' },
   { path: '/guest-dashboard/settings', icon: Settings, label: 'Settings', tone: 'bg-(--g-neutral-bg) text-(--g-neutral-text)' },
 ];
-
-const AUTH_KEYS = ['accessToken', 'userId', 'email', 'username', 'role', 'guestToken'];
 
 const rowClass = 'w-full flex items-center gap-3 px-4 min-h-[44px] rounded-(--g-radius-sm) g-body transition-colors duration-150 ease-out';
 
@@ -85,8 +84,8 @@ const GuestDashboardLayout = () => {
     } catch {
       toast.error('Logout failed');
     } finally {
-      // Clear all auth state regardless of API result
-      AUTH_KEYS.forEach((key) => localStorage.removeItem(key));
+      // Clear all guest auth state regardless of API result (preserves staff session)
+      clearGuestSession();
       setAccountOpen(false);
       navigate('/guest/login', { replace: true });
     }
@@ -238,6 +237,22 @@ const GuestDashboardLayout = () => {
             >
               <Settings className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
               <span>Settings</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAccountOpen(false); navigate('/guest-dashboard/billing'); }}
+              className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
+            >
+              <Receipt className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
+              <span>Billing</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAccountOpen(false); navigate('/guest-dashboard/membership'); }}
+              className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
+            >
+              <Crown className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
+              <span>Membership</span>
             </button>
             <button
               type="button"

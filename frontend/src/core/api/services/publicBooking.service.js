@@ -129,11 +129,17 @@ export const redirectToWalletPayment = (result) => {
 };
 
 /**
- * Get authentication token from localStorage
+ * Get authentication token from localStorage (respecting 24h session window)
  */
 const getAuthToken = () => {
-  const token = localStorage.getItem('accessToken');
-  return token;
+  const exp = Number(localStorage.getItem('guestSessionExpiresAt') || 0);
+  if (exp > 0 && Date.now() >= exp) {
+    for (const key of ['accessToken', 'userId', 'email', 'username', 'fullname', 'role', 'userRole', 'profilePicture', 'guestToken', 'guestSessionExpiresAt']) {
+      localStorage.removeItem(key);
+    }
+    return null;
+  }
+  return localStorage.getItem('accessToken');
 };
 
 /**
@@ -172,10 +178,9 @@ export const createBookingWithPayment = async (bookingData, idempotencyKey) => {
     // Handle authentication errors
     if (error.response?.status === 401) {
       // Clear potentially invalid token
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('userId');
-      localStorage.removeItem('username');
-      localStorage.removeItem('fullname');
+      for (const key of ['accessToken', 'userId', 'email', 'username', 'fullname', 'role', 'userRole', 'profilePicture', 'guestToken', 'guestSessionExpiresAt']) {
+        localStorage.removeItem(key);
+      }
 
       if (error.response?.data?.message?.includes('Invalid token')) {
         throw new Error('Your session has expired. Please login again to continue.');

@@ -231,10 +231,12 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
       await scenario('Khalti booking with optional phone omitted can initiate checkout', async f => {
         const body = { ...f.body };
         delete body.guestPhone;
-        const result = await service.createWalletBooking({ user: f.user, body, idempotencyKey: randomUUID() });
+        const userWithoutPhone = Object.assign(f.user.toObject(), { contact: undefined, phone: undefined, phoneNumber: undefined });
+        const result = await service.createWalletBooking({ user: userWithoutPhone, body, idempotencyKey: randomUUID() });
         assert.equal(result.requiresRedirect, true,
           'Valid booking without optional phone must not become initiation_unconfirmed');
         assert.equal(gateway.initiationCalls().length, 1);
+        assert.equal(gateway.initiationCalls()[0].body.customer_info?.phone, undefined);
       });
 
       await scenario('a late database failure rolls back guest, invoice, target, capture, audit and attempt', async (f, st) => {

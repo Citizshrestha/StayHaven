@@ -244,6 +244,8 @@ export const sendMessage = asyncHandler(async (req, res) => {
                 title: `${message.sender.fullname} · ${channel === "reception" ? "Front Desk" : "Room Service"}`,
                 message: preview,
                 priority: "medium",
+                // The guest's bell opens this; without it a click only marked the reply read
+                actionUrl: "/guest-dashboard/chat",
                 payload: { channel, messageId: String(message._id) },
             }).catch(() => {});
         }

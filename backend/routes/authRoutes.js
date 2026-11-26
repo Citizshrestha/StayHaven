@@ -53,9 +53,12 @@ router.post("/verifySignupOtp", signupLimiter, verifySignupOtp);
 router.post('/verifyResetPasswordOtp', passwordResetVerifyLimiter, verifyResetPasswordOtp);
 router.post('/resetPassword', passwordResetVerifyLimiter, resetPassword);
 
+// Logout identifies the session itself (an expired access token or the refresh
+// cookie is enough) so the server-side refresh token is always revoked.
+router.post('/logout', logoutUser);
+
 // Protected routes
 router.get('/me', protect, getCurrentUser);
-router.post('/logout', protect, logoutUser); 
 router.post('/isAuth', protect, isAuthenticated); 
 router.post('/change-password', protect, changePassword);
 router.delete('/account', protect, sensitiveOpLimiter, deleteMyAccount);

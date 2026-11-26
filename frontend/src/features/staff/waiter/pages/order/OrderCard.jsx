@@ -218,56 +218,41 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
       // Status colours follow the shared contract: pending amber, confirmed blue,
       // preparing indigo, ready green, delivered teal, cancelled red. Always with a text label.
       case "new":
-        return {
-          backgroundColor: "#FEF3C7",
-          color: "#92400E",
-          label: "New",
-        };
+        return isDark
+          ? { backgroundColor: "rgba(245, 158, 11, 0.16)", color: "#FCD34D", borderColor: "rgba(251, 191, 36, 0.28)", label: "New" }
+          : { backgroundColor: "#FEF3C7", color: "#92400E", label: "New" };
       case "confirmed":
-        return {
-          backgroundColor: "#DBEAFE",
-          color: "#1D4ED8",
-          label: "Confirmed",
-        };
+        return isDark
+          ? { backgroundColor: "rgba(59, 130, 246, 0.16)", color: "#93C5FD", borderColor: "rgba(96, 165, 250, 0.28)", label: "Confirmed" }
+          : { backgroundColor: "#DBEAFE", color: "#1D4ED8", label: "Confirmed" };
       case "preparing":
-        return {
-          backgroundColor: "#E0E7FF",
-          color: "#4338CA",
-          label: "Preparing",
-        };
+        return isDark
+          ? { backgroundColor: "rgba(99, 102, 241, 0.18)", color: "#C7D2FE", borderColor: "rgba(129, 140, 248, 0.3)", label: "Preparing" }
+          : { backgroundColor: "#E0E7FF", color: "#4338CA", label: "Preparing" };
       case "ready":
-        return {
-          backgroundColor: "#D1FAE5",
-          color: "#047857",
-          label: "Ready for Pickup",
-        };
+        return isDark
+          ? { backgroundColor: "rgba(16, 185, 129, 0.18)", color: "#6EE7B7", borderColor: "rgba(52, 211, 153, 0.3)", label: "Ready for Pickup" }
+          : { backgroundColor: "#D1FAE5", color: "#047857", label: "Ready for Pickup" };
       case "delivered":
-        return {
-          backgroundColor: "#CCFBF1",
-          color: "#0F766E",
-          label: "Delivered ✓",
-          isDelivered: true,
-        };
+        return isDark
+          ? { backgroundColor: "rgba(20, 184, 166, 0.16)", color: "#5EEAD4", borderColor: "rgba(45, 212, 191, 0.28)", label: "Delivered ✓", isDelivered: true }
+          : { backgroundColor: "#CCFBF1", color: "#0F766E", label: "Delivered ✓", isDelivered: true };
       case "cancelled":
-        return {
-          backgroundColor: "#FEE2E2",
-          color: "#B91C1C",
-          label: "Cancelled",
-        };
+        return isDark
+          ? { backgroundColor: "rgba(239, 68, 68, 0.16)", color: "#FCA5A5", borderColor: "rgba(248, 113, 113, 0.28)", label: "Cancelled" }
+          : { backgroundColor: "#FEE2E2", color: "#B91C1C", label: "Cancelled" };
       default:
-        return {
-          backgroundColor: "#F3F4F6",
-          color: "#4B5563",
-          label: status,
-        };
+        return isDark
+          ? { backgroundColor: "rgba(148, 163, 184, 0.14)", color: "#CBD5E1", borderColor: "rgba(148, 163, 184, 0.22)", label: status }
+          : { backgroundColor: "#F3F4F6", color: "#4B5563", label: status };
     }
   };
 
   const statusStyle = getStatusStyles(order.status);
 
-  const cardBg = isDark ? "#0F172A" : "var(--card-bg)";
-  const cardBorder = isDark ? "#334155" : "var(--card-border)";
-  const cardShadow = isDark ? "0 10px 30px rgba(0,0,0,0.28)" : "var(--shadow-sm)";
+  const cardBg = "var(--card-bg)";
+  const cardBorder = isDark ? "var(--card-border)" : "var(--card-border)";
+  const cardShadow = isDark ? "0 6px 24px rgba(0,0,0,0.32)" : "var(--shadow-sm)";
   const primaryText = isDark ? "#F8FAFC" : "#111827";
   const secondaryText = isDark ? "#CBD5E1" : "#374151";
 
@@ -305,6 +290,7 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
     fontWeight: "700",
     backgroundColor: statusStyle.backgroundColor,
     color: statusStyle.color,
+    border: statusStyle.borderColor ? `1px solid ${statusStyle.borderColor}` : "none",
   };
 
   const metaStyle = {
@@ -488,8 +474,8 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
           style={{
             minWidth: "44px",
             minHeight: "44px",
-            background: isDark ? "#111827" : "var(--card-bg)",
-            border: `1px solid ${isDark ? "#334155" : "var(--border-color)"}`,
+            background: isDark ? "#1E293B" : "var(--card-bg)",
+            border: `1px solid ${isDark ? "rgba(148, 163, 184, 0.22)" : "var(--border-color)"}`,
             borderRadius: "8px",
             padding: "8px",
             cursor: "pointer",
@@ -511,10 +497,10 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
               top: "100%",
               right: 0,
               marginTop: "4px",
-              backgroundColor: isDark ? "#111827" : "var(--card-bg)",
+              backgroundColor: isDark ? "#1E293B" : "var(--card-bg)",
               borderRadius: "12px",
-              boxShadow: isDark ? "0 18px 30px rgba(0,0,0,0.4)" : "var(--shadow-lg)",
-              border: `1px solid ${isDark ? "#334155" : "var(--border-color)"}`,
+              boxShadow: isDark ? "0 18px 32px rgba(0,0,0,0.48)" : "var(--shadow-lg)",
+              border: `1px solid ${isDark ? "rgba(148, 163, 184, 0.22)" : "var(--border-color)"}`,
               minWidth: "220px",
               overflow: "hidden",
               zIndex: 100,
@@ -676,7 +662,8 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
               <div
                 style={{
                   padding: "12px",
-                  backgroundColor: isDark ? "rgba(16,185,129,0.12)" : "#D1FAE5",
+                  backgroundColor: isDark ? "rgba(16, 185, 129, 0.12)" : "#D1FAE5",
+                  border: isDark ? "1px solid rgba(52, 211, 153, 0.22)" : "none",
                   borderRadius: "12px",
                   textAlign: "center",
                   marginBottom: "12px",
@@ -748,7 +735,11 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
                   }}
                   >
                     <Receipt size={16} />
-                    Table bill
+                    {order.orderType === "roomService" || /^Room\b/i.test(order.table || "")
+                      ? "Room bill"
+                      : order.orderType === "takeaway" || /^(Takeaway|Pickup)\b/i.test(order.table || "")
+                        ? "Takeaway bill"
+                        : "Table bill"}
                   </button>
                 )}
               </div>
@@ -774,10 +765,17 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
               </button>
               <div style={{
                 padding: "10px 16px",
-                backgroundColor: order.status === "cancelled" ? "#FEE2E2" : order.status === "confirmed" ? "#DBEAFE" : "#FEF3C7",
+                backgroundColor: isDark
+                  ? (order.status === "cancelled" ? "rgba(239, 68, 68, 0.16)" : order.status === "confirmed" ? "rgba(59, 130, 246, 0.16)" : "rgba(245, 158, 11, 0.16)")
+                  : (order.status === "cancelled" ? "#FEE2E2" : order.status === "confirmed" ? "#DBEAFE" : "#FEF3C7"),
+                border: isDark
+                  ? `1px solid ${order.status === "cancelled" ? "rgba(248, 113, 113, 0.28)" : order.status === "confirmed" ? "rgba(96, 165, 250, 0.28)" : "rgba(251, 191, 36, 0.28)"}`
+                  : "none",
                 borderRadius: "10px",
                 fontSize: "14px",
-                color: order.status === "cancelled" ? "#B91C1C" : order.status === "confirmed" ? "#1D4ED8" : "#92400E",
+                color: isDark
+                  ? (order.status === "cancelled" ? "#FCA5A5" : order.status === "confirmed" ? "#93C5FD" : "#FCD34D")
+                  : (order.status === "cancelled" ? "#B91C1C" : order.status === "confirmed" ? "#1D4ED8" : "#92400E"),
                 fontWeight: "600",
                 display: "flex",
                 alignItems: "center",
@@ -830,7 +828,7 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
         <OrderDetailsModal
           order={order}
           onClose={() => setShowDetailsModal(false)}
-          isDarkMode={false}
+          isDarkMode={isDark}
           onMarkReady={() => {
             toast.info("Mark ready functionality");
           }}
@@ -866,6 +864,7 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
           <div
             style={{
               backgroundColor: "var(--card-bg)",
+              border: isDark ? "1px solid var(--card-border)" : "none",
               borderRadius: "24px",
               padding: "32px",
               maxWidth: "400px",
@@ -880,7 +879,7 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
               style={{
                 width: "64px",
                 height: "64px",
-                backgroundColor: "#FEE2E2",
+                backgroundColor: isDark ? "rgba(239, 68, 68, 0.16)" : "#FEE2E2",
                 borderRadius: "50%",
                 display: "flex",
                 alignItems: "center",
@@ -888,7 +887,7 @@ const OrderCard = ({ order, onMarkServed, onDelete, onUpdate, onOpenBill }) => {
                 margin: "0 auto 20px",
               }}
             >
-              <AlertTriangle size={32} color="#DC2626" />
+              <AlertTriangle size={32} color={isDark ? "#F87171" : "#DC2626"} />
             </div>
 
             {/* Title */}

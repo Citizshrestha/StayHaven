@@ -50,6 +50,12 @@ const KHALTI_PUBLIC_KEYS = new Set([
 ]);
 
 function fail(message) { throw new Error(message); }
+function failPreRequest(message) {
+  const error = new Error(message);
+  error.code = "INVALID_REQUEST";
+  error.definitive = true;
+  throw error;
+}
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -118,7 +124,7 @@ function nprText(paisa) {
   return String(Math.floor(paisa / 100)) + "." + String(paisa % 100).padStart(2, "0");
 }
 function reference(value) {
-  if (typeof value !== "string" || !/^[a-zA-Z0-9-]{1,200}$/.test(value)) {
+  if (typeof value !== "string" || !/^[a-zA-Z0-9_-]{1,200}$/.test(value)) {
     fail("Invalid payment reference");
   }
   return value;
@@ -233,16 +239,20 @@ export async function initiateKhaltiPayment({ amount, orderId, orderName, custom
     purchase_order_name: orderName || "Payment #" + ref,
   };
   if (customer !== undefined) {
-    if (!isRecord(customer)) fail("Invalid customer");
+    if (!isRecord(customer)) failPreRequest("Invalid customer");
     const info = {};
     for (const field of ["name", "email", "phone"]) {
-      if (customer[field] !== undefined) {
-        if (typeof customer[field] !== "string" || !customer[field].trim() ||
-            customer[field].length > 254 ||
-            // eslint-disable-next-line no-control-regex -- rejecting control characters is the point: they must never reach the gateway payload.
-            /[\u0000-\u001f]/.test(customer[field])) fail("Invalid customer");
-        info[field] = customer[field];
-      }
+      const raw = customer[field];
+      if (raw === undefined || raw === null) continue;
+      if (typeof raw !== "string") failPreRequest("Invalid customer");
+      const trimmed = raw.trim();
+      // Blank optional customer fields (e.g. a guest account without a phone number)
+      // must be omitted instead of aborting checkout before reaching Khalti.
+      if (!trimmed) continue;
+      if (trimmed.length > 254 ||
+          // eslint-disable-next-line no-control-regex -- rejecting control characters is the point: they must never reach the gateway payload.
+          /[\u0000-\u001f]/.test(trimmed)) failPreRequest("Invalid customer");
+      info[field] = trimmed;
     }
     if (Object.keys(info).length) payload.customer_info = info;
   }

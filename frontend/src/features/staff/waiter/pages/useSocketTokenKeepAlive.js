@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { refreshSession } from "../../../../core/api/client";
+import { getStaffAccessToken, tokenExpiresAt } from "../../../../core/utils/authSession";
 
 /**
  * Keeps the live connection working across access-token expiry.
@@ -14,26 +15,16 @@ import { refreshSession } from "../../../../core/api/client";
  * refreshing it first when it is about to expire, and (2) reconnects after a server-side
  * disconnect. Remove it once SocketContext does the same (REQ-waiter-16).
  */
-const TOKEN_KEY = "staffAccessToken";
 const REFRESH_MARGIN_MS = 30 * 1000;
 
-const expiryOf = (token) => {
-  try {
-    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return typeof payload.exp === "number" ? payload.exp * 1000 : null;
-  } catch {
-    return null;
-  }
-};
-
 const currentToken = async () => {
-  const stored = sessionStorage.getItem(TOKEN_KEY);
-  const exp = stored ? expiryOf(stored) : null;
+  const stored = getStaffAccessToken();
+  const exp = stored ? tokenExpiresAt(stored) : null;
   if (stored && exp && exp - Date.now() > REFRESH_MARGIN_MS) return stored;
   try {
     return await refreshSession("staff");
   } catch {
-    return sessionStorage.getItem(TOKEN_KEY) || stored || undefined;
+    return getStaffAccessToken() || stored || undefined;
   }
 };
 

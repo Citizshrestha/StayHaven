@@ -40,6 +40,19 @@ const findEditableHotel = (req, select) => {
   return select ? query.select(select) : query;
 };
 
+const findReadableListingHotel = (req) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return null;
+  const role = roleOf(req);
+  if (role === 'manager') {
+    const assigned = (req.user?.assignedProperties || []).map((p) => String(p?._id || p));
+    if (!assigned.includes(String(req.params.id))) return null;
+    const filter = { _id: req.params.id, deletedAt: null };
+    if (req.user?.company) filter.company = req.user.company;
+    return Hotel.findOne(filter);
+  }
+  return findEditableHotel(req);
+};
+
 const notFound = (res) => res.status(404).json({ success: false, message: 'Hotel not found or access denied' });
 
 const cloudinaryReady = () => Boolean(
@@ -219,7 +232,7 @@ const listFields = (keys) => {
 
 // @route GET /api/v1/hotels/:id/listing
 export const getHotelListing = asyncHandler(async (req, res) => {
-  const hotel = await findEditableHotel(req)?.lean();
+  const hotel = await findReadableListingHotel(req)?.lean();
   if (!hotel) return notFound(res);
   res.set('Cache-Control', 'no-store');
   res.json({ success: true, data: listingView(hotel) });

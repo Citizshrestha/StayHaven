@@ -1,19 +1,11 @@
 import axiosClient from "../client";
+import { getActiveHotelId } from "../../utils/authSession";
 
 // Housekeeping and maintenance phone screens, plus the hotel admin's
 // Maintenance page. All calls are scoped to the active hotel.
 const BASE = "/api/v1/reception";
 
-const activeHotelId = () => {
-  try {
-    const raw = sessionStorage.getItem("activeProperty");
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return typeof parsed === "string" ? parsed : parsed?._id || null;
-  } catch {
-    return null;
-  }
-};
+const activeHotelId = () => getActiveHotelId();
 const withHotel = (params = {}) => {
   const hotelId = activeHotelId();
   return hotelId ? { ...params, hotelId } : params;

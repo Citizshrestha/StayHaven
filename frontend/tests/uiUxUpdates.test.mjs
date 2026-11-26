@@ -29,7 +29,7 @@ test('Kitchen OrderCard uses StayHaven surface theme instead of full yellow back
   assert.doesNotMatch(takeawayPanelCss, /--trp-bg:\s*#fff8eb;/);
 });
 
-test('GuestCounterView has top-right close icon, Pay Bill action after Order again, and star feedback modal', () => {
+test('GuestCounterView has top-right close icon, honest Rate your order action after Order again, and persisted star feedback modal', () => {
   const counterView = read('src', 'features', 'guest', 'qr-access', 'GuestCounterView.jsx');
   const guestQrCss = read('src', 'features', 'guest', 'qr-access', 'GuestQR.css');
 
@@ -38,14 +38,17 @@ test('GuestCounterView has top-right close icon, Pay Bill action after Order aga
   assert.match(counterView, /aria-label="Close"/);
   assert.doesNotMatch(counterView, /className="guest-secondary-btn"[^>]*>Close<\/button>/);
 
-  // Order again followed by Pay Bill button opening the star feedback modal
+  // Order again followed by honest Rate your order button (no fake Pay Bill / Payment Confirmed claim)
   const orderAgainIdx = counterView.indexOf('>Order again</button>');
-  const payBillIdx = counterView.indexOf('Pay Bill');
+  const rateIdx = counterView.indexOf('Rate your order');
   assert.ok(orderAgainIdx > -1, 'Order again button exists');
-  assert.ok(payBillIdx > orderAgainIdx, 'Pay Bill button appears after Order again');
+  assert.ok(rateIdx > orderAgainIdx, 'Rate your order button appears after Order again');
+  assert.doesNotMatch(counterView, />Pay Bill/);
+  assert.doesNotMatch(counterView, />Payment Confirmed</);
   assert.match(counterView, /onClick=\{openFeedbackModal\}/);
+  assert.match(counterView, /submitCounterFeedback\(/);
 
-  // Interactive 5-star feedback modal (frontend-only UX)
+  // Interactive 5-star feedback modal persisted to backend
   assert.match(counterView, /role="dialog"/);
   assert.match(counterView, /Give your feedback/);
   assert.match(counterView, /Rate \$\{star\} out of 5 stars/);
@@ -113,4 +116,36 @@ test('TakeawayRequestsPanel includes Fake order cancel reason and guest portal h
 
   const manifest = read('public', 'manifest.webmanifest');
   assert.match(manifest, /"client_mode":\s*"navigate-existing"/);
+
+  const waiterCard = read('src', 'features', 'staff', 'waiter', 'pages', 'order', 'OrderCard.jsx');
+  assert.match(waiterCard, /"Room bill"/);
+  assert.match(waiterCard, /"Takeaway bill"/);
+  assert.match(waiterCard, /isDarkMode=\{isDark\}/);
+});
+
+test('Waiter dashboard uses Assigned Areas labels and unified dark theme surface hierarchy', () => {
+  const sidebar = read('src', 'features', 'staff', 'waiter', 'pages', 'Sidebar.jsx');
+  const mobileNav = read('src', 'features', 'staff', 'waiter', 'pages', 'MobileBottomNav.jsx');
+  const rightPanel = read('src', 'features', 'staff', 'waiter', 'pages', 'RightPanel.jsx');
+  const shellCss = read('src', 'features', 'staff', 'waiter', 'pages', 'WaiterShell.css');
+  const assignedAreas = read('src', 'features', 'staff', 'waiter', 'pages', 'AssignedAreas.jsx');
+  const takeawayCss = read('src', 'shared', 'components', 'dining', 'TakeawayRequestsPanel.css');
+  const tableBillsCss = read('src', 'shared', 'components', 'dining', 'TableBills.css');
+
+  assert.match(sidebar, />Assigned Areas</);
+  assert.doesNotMatch(sidebar, />Assigned Tables</);
+  assert.match(mobileNav, /label:\s*"Areas"/);
+  assert.match(rightPanel, />Active areas</);
+
+  // Unified Waiter dark palette (panels -> recessed canvas -> lifted cards)
+  assert.match(shellCss, /\.dark-theme\s+\.waiter-shell\s*\{[\s\S]*--bg-primary:\s*#0F172A;[\s\S]*--bg-secondary:\s*#0B1120;[\s\S]*--card-bg:\s*#151F32;/);
+
+  // AssignedAreas uses dark-mode aware Lucide icons (no hardcoded light pastel icon boxes)
+  assert.match(assignedAreas, /BedDouble/);
+  assert.match(assignedAreas, /ShoppingBag/);
+  assert.match(assignedAreas, /isDark\s*\?\s*'rgba\(16, 185, 129, 0\.15\)'/);
+
+  // Shared dining panels support .dark-theme cleanly
+  assert.match(takeawayCss, /\.dark-theme\s+\.trp/);
+  assert.match(tableBillsCss, /\.dark-theme\s+\.tb/);
 });

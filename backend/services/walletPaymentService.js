@@ -17,11 +17,20 @@ import { MembershipPurchase } from '../models/membershipPurchase.schema.js';
 import { getMemberDiscount, findPurchasableTier, openPurchase, activatePurchase, closePurchase, sendMembershipConfirmation } from './membershipService.js';
 import { findGuestRoomTab, liveTotals, applyTabPaymentInTransaction, settleTabAfterPayment } from './diningSessionService.js';
 import { initiateKhaltiPayment, generateEsewaPaymentData, verifyKhaltiPayment, checkEsewaTransactionStatus, getPaymentGatewayConfig } from './paymentGatewayService.js';
+import { createLogger } from '../utils/logger.js';
 
+const logger = createLogger('WalletPaymentService');
 const unresolved = ['initiated', 'pending'];
 const same = (a, b) => String(a) === String(b);
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const environment = gateway => getPaymentGatewayConfig()[gateway]?.testMode ? 'sandbox' : 'production';
+function walletCustomer({ name, email, phone } = {}) {
+  const info = {};
+  if (typeof name === 'string' && name.trim()) info.name = name.trim().slice(0, 254);
+  if (typeof email === 'string' && email.trim()) info.email = email.trim().slice(0, 254);
+  if (typeof phone === 'string' && phone.trim()) info.phone = phone.trim().slice(0, 254);
+  return Object.keys(info).length ? info : undefined;
+}
 export const isWallet = method => ['esewa', 'khalti'].includes(method);
 export function objectId(value) {
   if (typeof value !== 'string' || !/^[a-f\d]{24}$/i.test(value)) throw new AppError('Invalid payment resource identifier', 400);
@@ -120,7 +129,7 @@ export async function createWalletBooking({ user, body, idempotencyKey }) {
       if (!attempt) throw error;
     }
   }
-  return initiateAttempt(attempt, { name, email, phone });
+  return initiateAttempt(attempt, walletCustomer({ name, email, phone }));
 }
 
 export async function initiateWalletTarget({ user, targetId, gateway, idempotencyKey }) {
@@ -173,11 +182,11 @@ export async function initiateWalletTarget({ user, targetId, gateway, idempotenc
       }
     }
   }
-  return initiateAttempt(attempt, {
+  return initiateAttempt(attempt, walletCustomer({
     name: user.fullname || user.username,
     email: user.email,
     phone: user.phone || user.contact || user.phoneNumber || '',
-  });
+  }));
 }
 
 // A guest buys (or renews) a StayHaven membership with eSewa or Khalti. The
@@ -209,10 +218,10 @@ export async function initiateMembershipWallet({ user, tierId, gateway, idempote
       }
     }
   }
-  return initiateAttempt(attempt, {
+  return initiateAttempt(attempt, walletCustomer({
     name: user.fullname || user.username, email: user.email,
     phone: user.phone || user.contact || user.phoneNumber || '',
-  });
+  }));
 }
 
 async function checkoutResult(attempt) {
@@ -255,6 +264,9 @@ async function initiateAttempt(attempt, customer) {
       return { success: true, paymentAttemptId: String(claimed._id), requiresStatusCheck: true, status: 'failed', message: 'The payment provider rejected checkout. No payment was confirmed.' };
     }
     // No false "failed" if the request reached the wallet but its response was lost.
+    logger.warn('Wallet payment initiation unconfirmed', {
+      attemptId: String(claimed._id), gateway: claimed.gateway, targetType: claimed.targetType, reason: error?.message,
+    });
     await Attempt.updateOne({ _id: claimed._id, status: { $in: unresolved } }, { $set: { status: 'pending', reviewReason: 'initiation_unconfirmed', nextCheckAt: new Date(Date.now() + 60000) } });
     return { success: true, paymentAttemptId: String(claimed._id), requiresStatusCheck: true, status: 'pending', message: 'Payment initiation could not be confirmed. Check payment status before trying again.' };
   }
@@ -276,7 +288,18 @@ export async function reconcilePayment(attemptId) {
   if (!attempt) throw new AppError('Payment not found', 404);
   if (!unresolved.includes(attempt.status)) return attempt;
   if (environment(attempt.gateway) !== attempt.environment) throw new AppError('Payment environment changed; merchant reconciliation is required', 409);
-  if (!attempt.providerReference) return attempt;
+  if (!attempt.providerReference) {
+    // Once an uninitiated attempt's hold expires, release activeTarget so the guest can pay again.
+    if (attempt.expiresAt && attempt.expiresAt < new Date()) {
+      const expired = await Attempt.findOneAndUpdate(
+        { _id: attempt._id, status: { $in: unresolved }, providerReference: { $exists: false } },
+        { $set: { status: 'expired' }, $unset: { activeTarget: 1 } },
+        { new: true },
+      );
+      if (expired) return expired;
+    }
+    return attempt;
+  }
   const verified = attempt.gateway === 'khalti'
     ? await verifyKhaltiPayment(attempt.providerReference)
     : await checkEsewaTransactionStatus(attempt.providerReference, attempt.amountPaisa / 100);

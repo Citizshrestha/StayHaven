@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../../../../core/hooks/useTheme';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
+import { getActiveHotelId } from '../../../../core/utils/authSession';
 import { useSocket } from '../../../../core/context/SocketContext';
 import { toast } from 'react-toastify';
 import {
@@ -405,18 +406,8 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
     const fromCtx = staffUser?.activeProperty?._id || staffUser?.activeProperty;
     if (fromCtx) return typeof fromCtx === 'object' ? fromCtx.toString() : fromCtx;
 
-    // 2. Try sessionStorage (set during login by StaffAuthContext)
-    try {
-      const stored = sessionStorage.getItem('activeProperty');
-      if (!stored) return null;
-      const parsed = JSON.parse(stored);
-      if (typeof parsed === 'object' && parsed?._id) return parsed._id;
-      if (typeof parsed === 'string' && parsed.length > 0) return parsed;
-    } catch {
-      const raw = sessionStorage.getItem('activeProperty')?.replace(/"/g, '');
-      if (raw && raw.length > 0) return raw;
-    }
-    return null;
+    // 2. Fall back to persistent activeProperty
+    return getActiveHotelId();
   })();
   const isLoggedIn = !!staffUser;
 

@@ -738,11 +738,9 @@ const HousekeepingView = () => {
             </div>
 
             <div className="hk-modal-footer flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-700">
-              <button className="hk-modal-btn secondary px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200" onClick={() => setSelectedRoom(null)}>
-                Close
-              </button>
-              <button className="hk-modal-btn primary px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200">
-                Save Changes
+              {/* Status choices above save as soon as they're picked; nothing else here is editable */}
+              <button className="hk-modal-btn primary px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200" onClick={() => setSelectedRoom(null)}>
+                Done
               </button>
             </div>
           </div>

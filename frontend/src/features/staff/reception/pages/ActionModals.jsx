@@ -648,7 +648,7 @@ export const NewBookingModal = ({ isOpen, onClose, isDark, hotelId }) => {
 
   const roomOptions = rooms.map(room => ({
     value: room._id,
-    label: `Room ${room.roomNumber} - ${room.type} ($${room.price}/night)`
+    label: `Room ${room.roomNumber} - ${room.type} (NPR ${Number(room.price || 0).toLocaleString('en-IN')}/night)`
   }));
 
   const guestOptions = [
@@ -752,7 +752,7 @@ export const NewBookingModal = ({ isOpen, onClose, isDark, hotelId }) => {
               <Input
                 icon={Phone}
                 isDark={isDark}
-                placeholder="+1 (555) 000-0000"
+                placeholder="+977 98XXXXXXXX"
                 value={formData.phone}
                 onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                 disabled={loading}
@@ -953,7 +953,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
 
   const availableRoomOptions = rooms.map(room => ({
     value: room._id,
-    label: `Room ${room.roomNumber} - ${room.type} ($${room.price}/night)`
+    label: `Room ${room.roomNumber} - ${room.type} (NPR ${Number(room.price || 0).toLocaleString('en-IN')}/night)`
   }));
 
   const idTypes = [
@@ -1057,7 +1057,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
             <Input
               icon={Phone}
               isDark={isDark}
-              placeholder="+1 (555) 000-0000"
+              placeholder="+977 98XXXXXXXX"
               value={formData.guestPhone}
               onChange={(e) => setFormData({ ...formData, guestPhone: e.target.value })}
               disabled={loading}
@@ -1793,7 +1793,7 @@ export const RoomChangeModal = ({ isOpen, onClose, isDark, activeBookingId, hote
     .filter(r => r._id !== currentRoom?._id) // Exclude current room
     .map(room => ({
       value: room._id,
-      label: `Room ${room.roomNumber} - ${room.type} ($${room.price}/night)`,
+      label: `Room ${room.roomNumber} - ${room.type} (NPR ${Number(room.price || 0).toLocaleString('en-IN')}/night)`,
       room: room
     }));
 
@@ -1843,7 +1843,7 @@ export const RoomChangeModal = ({ isOpen, onClose, isDark, activeBookingId, hote
             <div style={{ marginTop: '12px' }}>
               <InfoCard
                 label="Room Type & Rate"
-                value={`${currentRoom?.type} - $${currentRate}/night`}
+                value={`${currentRoom?.type} - NPR ${Number(currentRate || 0).toLocaleString('en-IN')}/night`}
                 isDark={isDark}
                 icon={DollarSign}
               />
@@ -1903,7 +1903,7 @@ export const RoomChangeModal = ({ isOpen, onClose, isDark, activeBookingId, hote
                         : '#ef4444'
                   }}
                 >
-                  {priceDiff === 0 ? 'No change' : `${isDowngrade ? '-' : '+'}$${Math.abs(priceDiff).toFixed(2)}`}
+                  {priceDiff === 0 ? 'No change' : `${isDowngrade ? '-' : '+'}NPR ${Math.abs(priceDiff).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                 </span>
               </div>
             </div>

@@ -1,18 +1,7 @@
 import axiosClient from "../client";
+import { getActiveHotelId } from "../../utils/authSession";
 
 const BASE = "/api/v1/reception";
-
-const getActiveHotelId = () => {
-  try {
-    const raw = sessionStorage.getItem("activeProperty");
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (typeof parsed === "string") return parsed;
-    return parsed?._id || null;
-  } catch {
-    return null;
-  }
-};
 
 const withHotelParam = (params = {}) => {
   const hotelId = getActiveHotelId();
@@ -80,6 +69,8 @@ export const resolveGuestRequest = (requestId) =>
 /* ═══ Billing ═══ */
 export const getInvoices = (params = {}) =>
   axiosClient.get(`${BASE}/billing/invoices`, { params: withHotelParam(params) }).then(r => r.data);
+export const getInvoicePdf = (invoiceId) =>
+  axiosClient.get(`${BASE}/exports/invoices/${invoiceId}/pdf`, { params: withHotelParam(), responseType: 'blob' }).then(r => r.data);
 export const getBillingSummary = () =>
   axiosClient.get(`${BASE}/billing/summary`, { params: withHotelParam() }).then(r => r.data);
 export const getPendingBankTransfers = () =>

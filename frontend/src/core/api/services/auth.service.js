@@ -1,19 +1,12 @@
 import axiosClient from "../client";
 import axios from "axios";
+import { clearGuestSession, storeGuestSession } from "../../utils/authSession";
 
 export const login = async (email, password) => {
   try {
     const response = await axiosClient.post("/api/v1/auth/login", { email, password });
     if (response.data.accessToken) {
-      localStorage.setItem("accessToken", response.data.accessToken);
-      localStorage.setItem("userId", response.data._id);
-      localStorage.setItem("email", response.data.email);
-      localStorage.setItem("username", response.data.username);
-      if (response.data.fullname) localStorage.setItem("fullname", response.data.fullname);
-      localStorage.setItem("role", response.data.role || 'guest');
-      if (response.data.profilePicture) {
-        localStorage.setItem("profilePicture", response.data.profilePicture);
-      }
+      storeGuestSession(response.data);
     }
     return response.data;
   } catch (error) {
@@ -48,9 +41,7 @@ export const register = async (
       profilePicture,
     });
     if (response.data.tokens?.accessToken) {
-      localStorage.setItem("accessToken", response.data.tokens.accessToken);
-      localStorage.setItem("userId", response.data.user.id);
-      localStorage.setItem("username", response.data.user.username);
+      storeGuestSession(response.data);
     }
     return response.data;
   } catch (error) {
@@ -67,15 +58,7 @@ export const googleLogin = async (credential) => {
   try {
     const res = await axiosClient.post("/api/v1/auth/google-login", { credential });
     if (res.data.accessToken) {
-      localStorage.setItem("accessToken", res.data.accessToken);
-      localStorage.setItem("userId", res.data._id);
-      localStorage.setItem("username", res.data.username);
-      if (res.data.fullname) localStorage.setItem("fullname", res.data.fullname);
-      localStorage.setItem("email", res.data.email);
-      localStorage.setItem("role", res.data.role || 'guest');
-      if (res.data.profilePicture) {
-        localStorage.setItem("profilePicture", res.data.profilePicture);
-      }
+      storeGuestSession(res.data);
     }
     return res.data;
   } catch (error) {
@@ -92,15 +75,7 @@ export const googleRegister = async (credential, { acceptTerms = false } = {}) =
   try {
     const res = await axiosClient.post("/api/v1/auth/google-register", { credential, acceptTerms });
     if (res.data.accessToken) {
-      localStorage.setItem("accessToken", res.data.accessToken);
-      localStorage.setItem("userId", res.data._id);
-      localStorage.setItem("username", res.data.username);
-      if (res.data.fullname) localStorage.setItem("fullname", res.data.fullname);
-      localStorage.setItem("email", res.data.email);
-      localStorage.setItem("role", res.data.role || 'guest');
-      if (res.data.profilePicture) {
-        localStorage.setItem("profilePicture", res.data.profilePicture);
-      }
+      storeGuestSession(res.data);
     }
     return res.data;
   } catch (error) {
@@ -114,16 +89,7 @@ export const googleRegister = async (credential, { acceptTerms = false } = {}) =
 };
 
 // Helper to clear only user-specific keys (preserves staff session)
-const clearUserStorage = () => {
-  localStorage.removeItem("accessToken");
-  localStorage.removeItem("userId");
-  localStorage.removeItem("email");
-  localStorage.removeItem("username");
-  localStorage.removeItem("fullname");
-  localStorage.removeItem("role");
-  localStorage.removeItem("profilePicture");
-  localStorage.removeItem("signupUserId");
-};
+const clearUserStorage = () => clearGuestSession();
 
 export const logout = async () => {
   try {

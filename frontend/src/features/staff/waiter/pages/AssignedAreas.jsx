@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { MapPin, Users, Clock, ChefHat, CheckCircle, AlertCircle, X, Calendar } from "lucide-react";
+import { MapPin, Clock, ChefHat, CheckCircle, AlertCircle, X, Calendar, BedDouble, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import axiosClient from "../../../../core/api/client";
 import { useTheme } from "../../../../core/hooks/useTheme";
 
@@ -40,13 +40,15 @@ const AssignedAreas = ({ orders = [], onFilterByArea, onClose }) => {
 
     orders.forEach(order => {
       const areaName = order.table || 'Unknown';
-      const isRoom = areaName.toLowerCase().includes('room');
+      const lower = areaName.toLowerCase();
+      const isRoom = order.orderType === 'roomService' || lower.includes('room');
+      const isTakeaway = order.orderType === 'takeaway' || lower.includes('takeaway') || lower.includes('pickup');
 
       if (!areaMap.has(areaName)) {
         areaMap.set(areaName, {
           id: areaName,
           name: areaName,
-          type: isRoom ? 'room' : 'table',
+          type: isRoom ? 'room' : isTakeaway ? 'takeaway' : 'table',
           orders: [],
           totalOrders: 0,
           pendingOrders: 0,
@@ -88,11 +90,50 @@ const AssignedAreas = ({ orders = [], onFilterByArea, onClose }) => {
     });
   }, [orders]);
 
-  const getStatusColor = (area) => {
-    if (area.readyOrders > 0) return '#10B981'; // Green - ready to serve
-    if (area.preparingOrders > 0) return '#F59E0B'; // Yellow - preparing
-    if (area.pendingOrders > 0) return '#3B82F6'; // Blue - new orders
-    return '#9CA3AF'; // Gray - completed or no orders
+  const getStatusBadgeStyle = (area) => {
+    if (area.readyOrders > 0) {
+      return isDark
+        ? { bg: 'rgba(16, 185, 129, 0.16)', color: '#6EE7B7', border: 'rgba(52, 211, 153, 0.3)' }
+        : { bg: '#D1FAE5', color: '#047857', border: '#A7F3D0' };
+    }
+    if (area.preparingOrders > 0) {
+      return isDark
+        ? { bg: 'rgba(245, 158, 11, 0.16)', color: '#FCD34D', border: 'rgba(251, 191, 36, 0.3)' }
+        : { bg: '#FEF3C7', color: '#B45309', border: '#FDE68A' };
+    }
+    if (area.pendingOrders > 0) {
+      return isDark
+        ? { bg: 'rgba(59, 130, 246, 0.16)', color: '#93C5FD', border: 'rgba(96, 165, 250, 0.3)' }
+        : { bg: '#DBEAFE', color: '#1D4ED8', border: '#BFDBFE' };
+    }
+    return isDark
+      ? { bg: 'rgba(148, 163, 184, 0.12)', color: '#94A3B8', border: 'rgba(148, 163, 184, 0.2)' }
+      : { bg: '#F1F5F9', color: '#64748B', border: '#E2E8F0' };
+  };
+
+  const getAreaIconMeta = (type) => {
+    if (type === 'room') {
+      return {
+        Icon: BedDouble,
+        bg: isDark ? 'rgba(59, 130, 246, 0.15)' : '#DBEAFE',
+        color: isDark ? '#60A5FA' : '#1D4ED8',
+        border: isDark ? 'rgba(96, 165, 250, 0.28)' : '#BFDBFE',
+      };
+    }
+    if (type === 'takeaway') {
+      return {
+        Icon: ShoppingBag,
+        bg: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FEF3C7',
+        color: isDark ? '#FBBF24' : '#B45309',
+        border: isDark ? 'rgba(251, 191, 36, 0.28)' : '#FDE68A',
+      };
+    }
+    return {
+      Icon: UtensilsCrossed,
+      bg: isDark ? 'rgba(16, 185, 129, 0.15)' : '#D1FAE5',
+      color: isDark ? '#34D399' : '#047857',
+      border: isDark ? 'rgba(52, 211, 153, 0.28)' : '#A7F3D0',
+    };
   };
 
   const getStatusText = (area) => {
@@ -111,7 +152,7 @@ const AssignedAreas = ({ orders = [], onFilterByArea, onClose }) => {
   // Styles
   const containerStyle = {
     backgroundColor: 'var(--bg-secondary)',
-    minHeight: '100vh',
+    minHeight: '100%',
     padding: isMobile ? '16px' : '32px 48px',
     paddingBottom: isMobile ? 'calc(88px + env(safe-area-inset-bottom, 0px))' : '32px',
     fontFamily: "'Nunito', sans-serif",
@@ -121,20 +162,22 @@ const AssignedAreas = ({ orders = [], onFilterByArea, onClose }) => {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: '32px',
+    marginBottom: '28px',
   };
 
   const titleStyle = {
-    fontSize: isMobile ? '28px' : '36px',
+    fontSize: isMobile ? '26px' : '34px',
     fontWeight: '800',
-    color: isDark ? '#ffffff' : '#000000',
+    color: isDark ? '#F8FAFC' : '#0F172A',
+    letterSpacing: '-0.02em',
     margin: 0,
   };
 
   const subtitleStyle = {
-    fontSize: '16px',
-    color: isDark ? '#CBD5E1' : '#374151',
-    marginTop: '8px',
+    fontSize: '15px',
+    color: isDark ? '#94A3B8' : '#475569',
+    marginTop: '6px',
+    marginBottom: 0,
     fontWeight: '600',
   };
 
@@ -147,36 +190,40 @@ const AssignedAreas = ({ orders = [], onFilterByArea, onClose }) => {
   const cardStyle = {
     backgroundColor: 'var(--card-bg)',
     borderRadius: '16px',
-    padding: '24px',
-    border: '1px solid var(--border-color)',
+    padding: '22px 24px',
+    border: '1px solid var(--card-border, var(--border-color))',
     cursor: 'pointer',
-    transition: 'all 0.2s',
     boxShadow: 'var(--shadow-sm)',
   };
 
   const cardHeaderStyle = {
     display: 'flex',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: '16px',
+    alignItems: 'center',
+    gap: '12px',
+    marginBottom: '14px',
   };
 
   const areaNameStyle = {
-    fontSize: '20px',
-    fontWeight: '700',
+    fontSize: '19px',
+    fontWeight: '800',
     color: 'var(--text-primary)',
     display: 'flex',
     alignItems: 'center',
-    gap: '10px',
+    gap: '12px',
+    minWidth: 0,
   };
 
-  const badgeStyle = (color) => ({
-    padding: '4px 12px',
-    borderRadius: '20px',
+  const badgeStyle = (badge) => ({
+    padding: '4px 11px',
+    borderRadius: '999px',
     fontSize: '12px',
     fontWeight: '700',
-    backgroundColor: `${color}20`,
-    color: color,
+    backgroundColor: badge.bg,
+    color: badge.color,
+    border: `1px solid ${badge.border}`,
+    whiteSpace: 'nowrap',
+    flexShrink: 0,
   });
 
   const statsRowStyle = {
@@ -214,8 +261,8 @@ const AssignedAreas = ({ orders = [], onFilterByArea, onClose }) => {
             aria-label="Close"
             onClick={onClose}
             style={{
-              background: 'var(--bg-tertiary)',
-              border: 'none',
+              background: isDark ? 'var(--card-bg)' : 'var(--bg-tertiary)',
+              border: '1px solid var(--border-color)',
               borderRadius: '50%',
               width: '44px',
               height: '44px',
@@ -224,6 +271,7 @@ const AssignedAreas = ({ orders = [], onFilterByArea, onClose }) => {
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
+              transition: 'background-color 0.18s ease, border-color 0.18s ease',
             }}
           >
             <X size={20} color="var(--text-secondary)" />
@@ -300,53 +348,36 @@ const AssignedAreas = ({ orders = [], onFilterByArea, onClose }) => {
         <>
           <div style={gridStyle}>
             {assignedAreas.map((area) => {
-              const statusColor = getStatusColor(area);
+              const statusBadge = getStatusBadgeStyle(area);
+              const { Icon: AreaIcon, bg: iconBg, color: iconColor, border: iconBorder } = getAreaIconMeta(area.type);
               const activeOrders = area.pendingOrders + area.preparingOrders + area.readyOrders;
 
               return (
                 <div
                   key={area.id}
+                  className="waiter-area-card"
                   style={cardStyle}
                   onClick={() => handleAreaClick(area.name)}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.transform = 'translateY(-2px)';
-                    e.currentTarget.style.boxShadow = 'var(--shadow-md)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.transform = 'translateY(0)';
-                    e.currentTarget.style.boxShadow = 'var(--shadow-sm)';
-                  }}
                 >
                   <div style={cardHeaderStyle}>
                     <div style={areaNameStyle}>
-                      {area.type === 'room' ? (
-                        <div style={{
-                          width: '36px',
-                          height: '36px',
-                          borderRadius: '10px',
-                          backgroundColor: '#DBEAFE',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}>
-                          🛏️
-                        </div>
-                      ) : (
-                        <div style={{
-                          width: '36px',
-                          height: '36px',
-                          borderRadius: '10px',
-                          backgroundColor: '#D1FAE5',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}>
-                          🍽️
-                        </div>
-                      )}
-                      <span>{area.name}</span>
+                      <div style={{
+                        width: '38px',
+                        height: '38px',
+                        borderRadius: '11px',
+                        backgroundColor: iconBg,
+                        color: iconColor,
+                        border: `1px solid ${iconBorder}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}>
+                        <AreaIcon size={18} strokeWidth={2.2} aria-hidden="true" />
+                      </div>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{area.name}</span>
                     </div>
-                    <span style={badgeStyle(statusColor)}>
+                    <span style={badgeStyle(statusBadge)}>
                       {getStatusText(area)}
                     </span>
                   </div>

@@ -220,7 +220,7 @@ const WaiterDashboard = () => {
           />
         );
       case "bills":
-        return <TableBillsPanel key={billToOpen || "bills"} title="Table bills" initialSessionId={billToOpen} />;
+        return <TableBillsPanel key={billToOpen || "bills"} title="Bills" initialSessionId={billToOpen} />;
       /* Order history view removed */
       default:
         return (

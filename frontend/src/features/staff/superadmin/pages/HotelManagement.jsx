@@ -502,7 +502,7 @@ const HotelManagement = () => {
                     const manager = hotel.propertyManager || hotel.owner;
                     const displayStatus = getDisplayStatus(hotel);
                     const statusStyle = statusStyles[displayStatus] || statusStyles.rejected;
-                    const commission = hotel.commissionRate || 15;
+                    const commission = hotel.commissionRate ?? 10;
 
                     return (
                       <tr key={hotel._id} className="hm-table-row" style={{ animationDelay: `${index * 0.04}s` }}>
@@ -730,7 +730,7 @@ const HotelCardsGrid = ({ hotels, loading, onView, onEdit, onDelete, onApprove, 
       {hotels.map((hotel, index) => {
         const displayStatus = getDisplayStatus(hotel);
         const statusStyle = statusStyles[displayStatus] || statusStyles.rejected;
-        const commission = hotel.commissionRate || 15;
+        const commission = hotel.commissionRate ?? 10;
 
         return (
           <div key={hotel._id} className="hm-hotel-card" style={{ animationDelay: `${index * 0.05}s` }}>
@@ -1156,7 +1156,7 @@ const HotelActionLayer = ({ modalType, selectedHotel, onClose, onSuccess, onEdit
                       )}
                       <div className="hm-price-item">
                         <span className="hm-price-label">Commission</span>
-                        <span className="hm-price-value">{hotel.commissionRate || 15}%</span>
+                        <span className="hm-price-value">{hotel.commissionRate ?? 10}%</span>
                         <span className="hm-price-period">platform fee</span>
                       </div>
                     </div>

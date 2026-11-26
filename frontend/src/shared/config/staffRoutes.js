@@ -32,3 +32,35 @@ export const DASHBOARD_ROUTE_PREFIXES = [
 /** True when pathname is one of the prefixes or a sub-path of it (/finance/x, not /financeX). */
 export const matchesPrefix = (pathname, prefixes) =>
   prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+
+// Maintenance mode covers the public website only. Dashboards and the sign-in
+// pages stay reachable so staff can still work and sign in.
+const MAINTENANCE_EXEMPT_PREFIXES = [
+  '/staff',
+  ...DASHBOARD_ROUTE_PREFIXES,
+  '/guest/login',
+  '/guest/register',
+  '/login',
+  '/forgot-password',
+  '/reset-password',
+];
+
+const PUBLIC_WEBSITE_PREFIXES = [
+  '/about',
+  '/offers',
+  '/memberships',
+  '/membership',
+  '/destinations',
+  '/feedback',
+  '/contactus',
+  '/contact',
+  '/hotels',
+  '/saved-hotels',
+  '/booking-confirmed',
+  '/payment-callback',
+  '/register',
+];
+
+export const maintenanceBlocks = (pathname) =>
+  (pathname === '/' || matchesPrefix(pathname, PUBLIC_WEBSITE_PREFIXES)) &&
+  !matchesPrefix(pathname, MAINTENANCE_EXEMPT_PREFIXES);
