@@ -110,3 +110,16 @@ export const formatLocation = (location) => {
 /** Unwraps an axios error into a user-facing message. */
 export const errorMessage = (error, fallback) =>
   error?.response?.data?.message || fallback;
+
+/** "26–27 Nov", "30 Nov – 2 Dec" or "28 Dec 2026 – 2 Jan 2027" for a stay. */
+export const formatStayRange = (checkIn, checkOut) => {
+  const a = new Date(checkIn);
+  const b = new Date(checkOut);
+  if (!Number.isFinite(+a) || !Number.isFinite(+b)) return '';
+  const sameYear = a.getFullYear() === b.getFullYear();
+  const sameMonth = sameYear && a.getMonth() === b.getMonth();
+  const month = (d) => d.toLocaleDateString('en-GB', { month: 'short' });
+  if (sameMonth) return `${a.getDate()}–${b.getDate()} ${month(b)}`;
+  if (sameYear) return `${a.getDate()} ${month(a)} – ${b.getDate()} ${month(b)}`;
+  return `${a.getDate()} ${month(a)} ${a.getFullYear()} – ${b.getDate()} ${month(b)} ${b.getFullYear()}`;
+};

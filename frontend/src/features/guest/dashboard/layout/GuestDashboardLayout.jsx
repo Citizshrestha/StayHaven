@@ -17,7 +17,6 @@ import { toast } from 'react-toastify';
 import { logout } from '../../../../core/api/services/auth.service';
 import { clearGuestSession } from '../../../../core/utils/authSession';
 import { useTheme } from '../../../../core/hooks/useTheme';
-import NoBookingsModal from '../../../../shared/components/NoBookingsModal';
 import { cn } from '../../../../core/utils/cn';
 import useGuestOverview, { GuestOverviewContext } from '../hooks/useGuestOverview';
 import useChatUnread from '../hooks/useChatUnread';
@@ -53,6 +52,23 @@ const Brand = () => (
   </span>
 );
 
+// While a guest is checked in, the portal carries the hotel's name (and logo),
+// not the platform's: they are that hotel's guest for the stay.
+const StayBrand = ({ stay, compact = false }) => {
+  const hotel = stay?.hotel;
+  if (!hotel?.name) return <Brand />;
+  return (
+    <span className="flex items-center gap-2.5 min-w-0">
+      {hotel.logo ? (
+        <img src={hotel.logo} alt="" className={cn('shrink-0 rounded-[9px] object-cover bg-(--g-surface-sunken)', compact ? 'w-8 h-8' : 'w-9 h-9')} />
+      ) : null}
+      <span className={cn('font-bold text-(--g-text) min-w-0', compact ? 'g-body-strong truncate' : 'g-h3 line-clamp-2 break-words')}>
+        {hotel.name}
+      </span>
+    </span>
+  );
+};
+
 const GuestDashboardLayout = () => {
   const navigate = useNavigate();
   const { isDark, toggleTheme } = useTheme();
@@ -60,7 +76,6 @@ const GuestDashboardLayout = () => {
   const chatUnread = useChatUnread();
   // Chat is an app-style, full-bleed screen: no page padding around it.
   const isFullBleed = useLocation().pathname.startsWith('/guest-dashboard/chat');
-  const [noBookingsDismissed, setNoBookingsDismissed] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const profileState = useGuestProfile();
@@ -70,6 +85,8 @@ const GuestDashboardLayout = () => {
 
   const { profile, loading: profileLoading } = profileState;
   const activeBookingStatus = overviewState.overview?.activeBooking?.status || null;
+  const currentStay = activeBookingStatus === 'Checked-In' ? overviewState.overview.activeBooking : null;
+  const stayRoom = currentStay?.room?.roomNumber;
   const roomServicePreview = Boolean(activeBookingStatus && activeBookingStatus !== 'Checked-In');
   const displayName = profile?.fullname || profile?.username || localStorage.getItem('username') || 'Guest';
   const displayEmail = profile?.email || localStorage.getItem('email') || '';
@@ -105,8 +122,8 @@ const GuestDashboardLayout = () => {
         </a>
 
         {/* Mobile top bar */}
-        <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 h-14 bg-(--g-surface) border-b border-(--g-border)">
-          <Brand />
+        <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-3 px-4 h-14 bg-(--g-surface) border-b border-(--g-border)">
+          <StayBrand stay={currentStay} compact />
           <div className="flex items-center gap-1 -mr-1.5">
             {!isDesktop && <NotificationBell state={notificationState} />}
             <button
@@ -124,9 +141,11 @@ const GuestDashboardLayout = () => {
         {/* Desktop sidebar */}
         <aside className="hidden lg:flex flex-col fixed left-0 top-0 h-screen w-64 bg-(--g-surface) border-r border-(--g-border) z-20 overflow-y-auto">
           <div className="px-6 pt-6 pb-5 flex items-start justify-between gap-2">
-            <div>
-              <Brand />
-              <p className="g-small text-(--g-text-muted) mt-0.5">Guest Portal</p>
+            <div className="min-w-0">
+              <StayBrand stay={currentStay} />
+              <p className="g-small text-(--g-text-muted) mt-0.5">
+                {currentStay ? (stayRoom ? `Room ${stayRoom} · Guest portal` : 'Guest portal') : 'Guest Portal'}
+              </p>
             </div>
             {isDesktop && <NotificationBell state={notificationState} className="-mr-3 -mt-2" />}
           </div>
@@ -285,11 +304,6 @@ const GuestDashboardLayout = () => {
             </button>
           </div>
         </Sheet>
-
-        <NoBookingsModal
-          isOpen={overviewState.hasNoBookings && !noBookingsDismissed}
-          onClose={() => setNoBookingsDismissed(true)}
-        />
       </div>
     </GuestProfileContext.Provider>
     </GuestOverviewContext.Provider>

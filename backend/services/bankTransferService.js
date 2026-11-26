@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { ensureBookingGuest } from "./guestRecords.js";
 import { Booking } from "../models/booking.schema.js";
 import { Order } from "../models/order.schema.js";
 import { Invoice, generateInvoiceId } from "../models/invoice.schema.js";
@@ -283,6 +284,8 @@ async function fulfillBooking(txn, session) {
     }
     charges = { room: quote.subtotalPaisa / 100, discount: (quote.discountPaisa || 0) / 100, extras: 0, tax: quote.taxPaisa / 100, taxRate: quote.taxRate, total: totalPaisa / 100 };
   }
+  if (!claimed.guest) await ensureBookingGuest(claimed, { session });
+  booking.guest = claimed.guest;
   await Invoice.findOneAndUpdate(
     { booking: booking._id },
     {

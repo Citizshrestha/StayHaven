@@ -60,7 +60,7 @@ const IdentityCard = ({ profile }) => {
   const name = profile.fullname || profile.username || 'Guest';
   const isGoogle = Boolean(profile.isGoogleUser);
   return (
-    <section aria-label="Account summary" className={cn(CARD, 'overflow-hidden')}>
+    <section aria-label="Account summary" className={cn(CARD, 'overflow-hidden @container')}>
       <div className="h-24" style={{ background: 'var(--g-gradient)' }} aria-hidden="true" />
       <div className="px-6 pb-6 -mt-12 flex flex-col items-center text-center">
         <div className="relative">
@@ -88,7 +88,7 @@ const IdentityCard = ({ profile }) => {
           </span>
         </div>
 
-        <dl className="w-full mt-5 pt-5 border-t border-(--g-border) grid grid-cols-2 gap-3 text-left">
+        <dl className="w-full mt-5 pt-5 border-t border-(--g-border) grid grid-cols-1 @[16rem]:grid-cols-2 gap-3 text-left">
           <div className="min-w-0">
             <dt className="g-label text-(--g-text-muted)">Member since</dt>
             <dd className="g-body-strong text-(--g-text) mt-1 flex items-center gap-1.5">
@@ -184,16 +184,16 @@ const CurrentStayCard = ({ booking, loading }) => {
   if (loading) return <SkeletonCard lines={3} />;
 
   return (
-    <section aria-labelledby="profile-stay-title" className={cn(CARD, 'p-5 sm:p-6')}>
+    <section aria-labelledby="profile-stay-title" className={cn(CARD, 'p-5 sm:p-6 @container')}>
       <CardHeader id="profile-stay-title" title="Current stay" action={booking && <TextLink to="/guest-dashboard/bookings" label="View all bookings">Bookings</TextLink>} />
       {booking ? (
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+        <div className="flex flex-col @2xl:flex-row @2xl:items-center gap-4">
           <span className="w-12 h-12 shrink-0 rounded-(--g-radius-md) bg-(--g-primary-tint) text-(--g-primary-text) flex items-center justify-center">
             <BedDouble className="w-6 h-6" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="g-body-strong text-(--g-text) truncate">{booking.hotel?.name || 'Your hotel'}</p>
+              <p className="g-body-strong text-(--g-text) break-words">{booking.hotel?.name || 'Your hotel'}</p>
               <StatusBadge domain="booking" status={booking.status} />
             </div>
             <p className="g-small text-(--g-text-muted) mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -206,13 +206,13 @@ const CurrentStayCard = ({ booking, loading }) => {
               )}
             </p>
           </div>
-          <dl className="grid grid-cols-3 gap-2 sm:gap-4 sm:text-right shrink-0">
+          <dl className="grid grid-cols-3 gap-2 @2xl:gap-4 @2xl:text-right shrink-0">
             {[
               ['Check-in', shortDate(booking.checkIn)],
               ['Check-out', shortDate(booking.checkOut)],
               ['Nights left', booking.nightsLeft ?? '—'],
             ].map(([k, v]) => (
-              <div key={k} className="rounded-(--g-radius-sm) bg-(--g-surface-sunken) sm:bg-transparent p-2 sm:p-0">
+              <div key={k} className="rounded-(--g-radius-sm) bg-(--g-surface-sunken) @2xl:bg-transparent p-2 @2xl:p-0">
                 <dt className="g-label text-(--g-text-muted)">{k}</dt>
                 <dd className="g-body-strong text-(--g-text) mt-0.5 guestNum">{v}</dd>
               </div>
@@ -269,10 +269,17 @@ UpcomingCard.propTypes = { bookings: PropTypes.array.isRequired };
 
 /* ──────────────────────────── contact (read-only) ──────────────────────────── */
 
+const emailWithBreak = (email) => {
+  const at = email.indexOf('@');
+  if (at <= 0) return email;
+  return <>{email.slice(0, at)}<wbr />{email.slice(at)}</>;
+};
+
 const ContactCard = ({ profile }) => {
   const rows = [
     { icon: User, label: 'Full name', value: profile.fullname },
-    { icon: Mail, label: 'Email', value: profile.email, breakAll: true },
+    // Long addresses wrap at the @ rather than mid-word ("gmail.c / om").
+    { icon: Mail, label: 'Email', value: profile.email ? emailWithBreak(profile.email) : '', wide: true },
     {
       icon: Phone,
       label: 'Phone',
@@ -281,21 +288,22 @@ const ContactCard = ({ profile }) => {
     },
   ];
   return (
-    <section aria-labelledby="profile-contact-title" className={cn(CARD, 'p-5 sm:p-6')}>
+    <section aria-labelledby="profile-contact-title" className={cn(CARD, 'p-5 sm:p-6 @container')}>
       <CardHeader
         id="profile-contact-title"
         title="Contact details"
         action={<TextLink to={`${SETTINGS}#details`} label="Edit contact details in Settings">Edit</TextLink>}
       />
-      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {rows.map(({ icon: Icon, label, value, empty, breakAll }) => (
-          <div key={label} className="flex items-start gap-3 min-w-0">
+      {/* Sized by the card, not the window: the card is narrow beside the profile on laptops. */}
+      <dl className="grid grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)]">
+        {rows.map(({ icon: Icon, label, value, empty, wide }) => (
+          <div key={label} className={cn('flex items-start gap-3 min-w-0', wide && '@md:col-span-2 @md:order-last @3xl:col-span-1 @3xl:order-none')}>
             <span className="w-10 h-10 shrink-0 rounded-(--g-radius-sm) bg-(--g-surface-sunken) text-(--g-text-muted) flex items-center justify-center">
               <Icon className="w-4 h-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
               <dt className="g-label text-(--g-text-muted)">{label}</dt>
-              <dd className={cn('g-body-strong text-(--g-text) mt-1', breakAll ? 'break-all' : 'break-words')}>
+              <dd className="g-body-strong text-(--g-text) mt-1 break-words">
                 {value || empty || '—'}
               </dd>
             </div>
@@ -399,7 +407,7 @@ const ProfileView = () => {
             <StatCard
               icon={Award}
               label="Total stays"
-              value={<span className="guestNum">{stats?.totalBookings || 0}</span>}
+              value={<span className="guestNum">{stats?.totalStays ?? stats?.totalBookings ?? 0}</span>}
               onClick={() => navigate('/guest-dashboard/bookings')}
               className="sm:order-1"
             />

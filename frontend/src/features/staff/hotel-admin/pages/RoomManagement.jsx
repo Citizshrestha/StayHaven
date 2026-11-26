@@ -546,7 +546,7 @@ const RoomsManagement = ({ onCount }) => {
         onConfirm={confirmDelete}
         variant="danger"
         title={deleteTarget ? `Delete room ${deleteTarget.roomNumber}?` : ''}
-        message={deleteTarget ? `Room ${deleteTarget.roomNumber} and its QR code are removed permanently. Rooms with active bookings or open orders can't be deleted.` : ''}
+        message={deleteTarget ? `Room ${deleteTarget.roomNumber} and its QR code are removed permanently. A room can't be deleted while a guest is staying in it, has an upcoming booking, is mid-payment or has food orders in progress.` : ''}
         confirmText="Delete Room"
         loading={deleting}
       />
