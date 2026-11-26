@@ -63,5 +63,36 @@ test('superadmin pending actions and user counts are real', { timeout: 600000 },
     assert.equal(list.body.users.length, 10);
     // everyone except the signed-in superadmin: owner + 25
     assert.deepEqual(list.body.stats, { all: 26, active: 23, suspended: 3, new30d: 24, signedIn30d: 1, deleted: 0 });
+
+    // Sales chart: real points per Nepal calendar day, and the headline total
+    // equals the sum of the points. Booked 2 days ago (Rs 1,130) and today
+    // (Rs 2,260); a cancelled and an unpaid booking are left out.
+    const { getDashboardMetrics, periodBuckets } = await import('../controllers/superadminController.js');
+    await Booking.deleteMany({});
+    const npt = (d) => new Date(d.getTime() + (5 * 60 + 45) * 60000);
+    const make = (daysAgo, amount, extra = {}) => ({ hotel: hotel._id, company, room: new mongoose.Types.ObjectId(), guestInfo: { name: 'Chart' },
+      checkIn: new Date(Date.now() + 5 * day), checkOut: new Date(Date.now() + 6 * day), guests: { adults: 1, children: 0 },
+      totalAmount: amount, status: 'Confirmed', paymentStatus: 'paid', bookingSource: 'web', createdAt: new Date(Date.now() - daysAgo * day - 60000), ...extra });
+    await Booking.collection.insertMany([make(2, 1130), make(0, 2260), make(1, 999, { status: 'Cancelled' }), make(1, 777, { paymentStatus: 'unpaid' }), make(20, 5000)]);
+    const metrics = await call(getDashboardMetrics, { user: saUser, query: { period: '7d' } });
+    const { series, revenue, period } = metrics.body.data;
+    assert.equal(series.length, 7);
+    assert.equal(period.timezone, 'Asia/Kathmandu');
+    assert.equal(series.reduce((sum, p) => sum + p.revenue, 0), revenue.value, 'chart adds up to the headline');
+    assert.equal(revenue.value, 3390);
+    assert.equal(revenue.bookings, 2);
+    assert.equal(series.at(-1).bookings, 1, "today's booking lands on today");
+    assert.equal(revenue.hasPrevious, false, 'nothing paid in the 7 days before: no growth figure');
+    assert.ok(series[0].label.length > 0);
+    assert.ok(metrics.body.data.commission.effectiveRate > 0);
+
+    // Buckets start at Nepal midnight, end now, and do not overlap.
+    const at = new Date('2026-11-26T16:30:00Z'); // 22:15 in Kathmandu
+    const { buckets, startDate } = periodBuckets('7d', at);
+    assert.equal(npt(startDate).toISOString().slice(11, 16), '00:00');
+    assert.equal(buckets.at(-1).label, 'Thu 26 Nov');
+    for (let k = 1; k < buckets.length; k += 1) assert.equal(buckets[k].start.getTime(), buckets[k - 1].end.getTime());
+    assert.equal(periodBuckets('24h', at).buckets.length, 24);
+    assert.equal(periodBuckets('90d', at).buckets.length, 90);
   });
 });
