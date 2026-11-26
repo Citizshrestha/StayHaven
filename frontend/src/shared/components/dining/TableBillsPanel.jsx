@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useSocket } from "../../../core/context/SocketContext";
 import { getActiveProperty, getStaffProfile, getStaffRole } from "../../../core/api/services/staff.service";
+import { getActiveHotelId, setActiveProperty } from "../../../core/utils/authSession";
 import {
   applyDiningDiscount, closeDiningSession, getDiningReport, getDiningSession, getDiningSessions,
   getDiningSettings, getHotelTables, newIdempotencyKey, printDiningBill, recordDiningPayment,
@@ -27,8 +28,8 @@ import {
 } from "./diningFormat";
 import "./TableBills.css";
 
-const SUPERVISORS = ["manager", "owner"];
-const REPORTERS = ["receptionist", "manager", "owner"];
+const SUPERVISORS = ["manager", "hoteladmin", "owner"];
+const REPORTERS = ["receptionist", "manager", "hoteladmin", "owner"];
 const ORDER_STATUS_LABEL = {
   pending: "New", confirmed: "Confirmed", preparing: "Cooking", ready: "Ready", delivered: "Served", cancelled: "Cancelled",
 };
@@ -36,22 +37,13 @@ const ORDER_STATUS_LABEL = {
 const resolveHotelId = async () => {
   const cached = getActiveProperty();
   if (cached?._id) return cached._id;
-  try {
-    const rawUser = sessionStorage.getItem("staffUser");
-    if (rawUser) {
-      const parsed = JSON.parse(rawUser);
-      const prop = parsed?.activeProperty || parsed?.assignedProperties?.[0];
-      const propId = prop?._id || (typeof prop === "string" ? prop : null);
-      if (propId) return propId;
-    }
-  } catch {
-    /* ignore */
-  }
+  const fromSession = getActiveHotelId();
+  if (fromSession) return fromSession;
   try {
     const profile = await getStaffProfile();
     const property = profile?.user?.assignedProperties?.[0];
     if (property?._id) {
-      sessionStorage.setItem("activeProperty", JSON.stringify(property));
+      setActiveProperty(property);
       return property._id;
     }
   } catch {

@@ -1,5 +1,13 @@
 import axiosClient from "../client";
 import { createLogger } from "../../utils/logger.js";
+import {
+  clearStaffSession,
+  getActiveProperty as readActiveProperty,
+  getStaffAccessToken,
+  getStaffRole as readStaffRole,
+  getStaffUser,
+  storeStaffSession,
+} from "../../utils/authSession";
 
 const logger = createLogger('StaffAPI');
 
@@ -11,24 +19,7 @@ export const staffLogin = async (email, password) => {
   });
 
   if (response.data.success) {
-    if (response.data.accessToken) {
-      // sessionStorage only — see StaffAuthContext for why localStorage is
-      // avoided for the token itself. (Note: this staffLogin export isn't
-      // currently called anywhere — StaffLogin.jsx uses the one in
-      // core/api/services/staff.service.js — kept consistent regardless.)
-      sessionStorage.setItem("staffAccessToken", response.data.accessToken);
-    }
-    sessionStorage.setItem("staffUserId", response.data.user._id);
-    sessionStorage.setItem("staffUser", JSON.stringify(response.data.user));
-    sessionStorage.setItem("staffRole", response.data.user.role);
-    if (response.data.user.activeProperty) {
-      sessionStorage.setItem(
-        "activeProperty",
-        JSON.stringify(response.data.user.activeProperty)
-      );
-    } else {
-      sessionStorage.removeItem("activeProperty");
-    }
+    storeStaffSession(response.data);
   }
 
   return response.data;
@@ -41,21 +32,7 @@ export const staffLogout = async () => {
   } catch (error) {
     logger.error("Logout error:", error);
   } finally {
-    // Clear all staff data
-    sessionStorage.removeItem("staffAccessToken");
-    localStorage.removeItem("staffAccessToken");
-    sessionStorage.removeItem("staffUser");
-    sessionStorage.removeItem("staffUserId");
-    sessionStorage.removeItem("staffRole");
-    sessionStorage.removeItem("activeProperty");
-    // Defensive: purge any pre-existing localStorage copies from before
-    // these moved to sessionStorage, so a stale cross-tab value can't
-    // linger and get read by old cached JS still checking localStorage.
-    localStorage.removeItem("staffUser");
-    localStorage.removeItem("staffUserId");
-    localStorage.removeItem("staffRole");
-    localStorage.removeItem("activeProperty");
-    localStorage.removeItem("restaurant_orders");
+    clearStaffSession();
   }
 };
 
@@ -67,24 +44,22 @@ export const getStaffProfile = async () => {
 
 // Check if staff is authenticated
 export const isStaffAuthenticated = () => {
-  return !!sessionStorage.getItem("staffAccessToken");
+  return !!getStaffAccessToken();
 };
 
 // Get current staff user
 export const getCurrentStaffUser = () => {
-  const user = sessionStorage.getItem("staffUser");
-  return user ? JSON.parse(user) : null;
+  return getStaffUser();
 };
 
 // Get staff role
 export const getStaffRole = () => {
-  return sessionStorage.getItem("staffRole");
+  return readStaffRole();
 };
 
 // Get active property
 export const getActiveProperty = () => {
-  const property = sessionStorage.getItem("activeProperty");
-  return property ? JSON.parse(property) : null;
+  return readActiveProperty();
 };
 
 // Update order status (for cross-dashboard sync)

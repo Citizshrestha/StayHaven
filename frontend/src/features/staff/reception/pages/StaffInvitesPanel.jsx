@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
 import { UserPlus, Mail, X, Clock, RotateCcw, Trash2 } from 'lucide-react';
 import * as receptionApi from '../../../../core/api/services/reception.service';
+import { getActiveHotelId } from '../../../../core/utils/authSession';
 import './StaffInvitesPanel.css';
 
 // Receptionists invite the floor team. Managers, receptionists and hotel
@@ -15,15 +16,7 @@ const ROLES = [
 const ROLE_LABEL = Object.fromEntries(ROLES.map((r) => [r.value, r.label]));
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-const activeHotelId = () => {
-  try {
-    const raw = sessionStorage.getItem('activeProperty');
-    const parsed = raw ? JSON.parse(raw) : null;
-    return typeof parsed === 'string' ? parsed : parsed?._id || null;
-  } catch {
-    return null;
-  }
-};
+const activeHotelId = () => getActiveHotelId();
 
 const StaffInvitesPanel = ({ isDark }) => {
   const [invites, setInvites] = useState([]);

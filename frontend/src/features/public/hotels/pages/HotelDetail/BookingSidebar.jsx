@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Calendar, Users, ShieldCheck, Lock, Minus, Plus, Receipt } from 'lucide-react';
 import { toast } from 'react-toastify';
 import PropTypes from 'prop-types';
 import BookingPaymentModal from '../../components/BookingPaymentModal';
 import Sheet from '../../lib/Sheet';
 import { cancellationNote, formatRs, nightsBetween, quoteStay, toLocalISODate } from '../../lib/money';
+import { readPendingBooking, clearPendingBooking } from '../../lib/pendingBooking';
 
 const MAX_STAY_NIGHTS = 365;
 const dateInputClass = 'w-full min-h-[44px] text-base font-semibold text-[#263238] outline-none bg-transparent cursor-pointer';
@@ -49,34 +50,25 @@ Stepper.propTypes = {
   onChange: PropTypes.func.isRequired,
 };
 
-/** A booking the guest started before being sent to sign in; restored once, for this hotel only. */
-const takePendingBooking = (hotelId) => {
-  try {
-    const raw = sessionStorage.getItem('pendingBooking');
-    if (!raw) return null;
-    const pending = JSON.parse(raw);
-    if (!pending || String(pending.hotelId) !== String(hotelId)) return null;
-    return pending; // removed in an effect, so a StrictMode double-init cannot lose it
-  } catch {
-    return null;
-  }
-};
-
-const clearPendingBooking = () => {
-  try {
-    sessionStorage.removeItem('pendingBooking');
-  } catch {
-    return null;
-  }
-};
-
 const BookingSidebar = ({
   pricePerNight, hotelName, hotelAddress, hotelImage, hotelId, roomId, roomName,
   maxGuests = 2, soldOut = false, onDatesChange, taxRate = null, memberDiscount = null,
 }) => {
   const navigate = useNavigate();
-  const [pending] = useState(() => takePendingBooking(hotelId));
-  useEffect(() => { if (pending) clearPendingBooking(); }, [pending]);
+  const location = useLocation();
+  const resumeFromState = location.state?.resumeBooking;
+  const [pending] = useState(() => readPendingBooking(hotelId, resumeFromState));
+  useEffect(() => {
+    if (!pending) return;
+    clearPendingBooking();
+    if (resumeFromState) {
+      const { resumeBooking: _consumed, ...restState } = location.state || {};
+      navigate(`${location.pathname}${location.search}`, {
+        replace: true,
+        state: Object.keys(restState).length ? restState : null,
+      });
+    }
+  }, [pending, resumeFromState, location.pathname, location.search, location.state, navigate]);
   const today = toLocalISODate();
   const [checkIn, setCheckIn] = useState(pending?.checkIn && pending.checkIn >= today ? pending.checkIn : '');
   const [checkOut, setCheckOut] = useState(pending?.checkIn && pending.checkIn >= today ? pending.checkOut || '' : '');
@@ -84,7 +76,11 @@ const BookingSidebar = ({
   const [children, setChildren] = useState(Number.isInteger(pending?.guests?.children) ? pending.guests.children : 0);
   const [showGuestForm, setShowGuestForm] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [guestInfo, setGuestInfo] = useState({ name: '', email: '', phone: '' });
+  const [guestInfo, setGuestInfo] = useState({
+    name: pending?.guestName || '',
+    email: pending?.guestEmail || '',
+    phone: pending?.guestPhone || '',
+  });
 
   const capacity = Math.max(1, Number(maxGuests) || 2);
   // Keep the party inside the room's capacity when the guest switches rooms.

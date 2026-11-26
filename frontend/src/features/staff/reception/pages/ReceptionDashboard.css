@@ -440,12 +440,13 @@
 }
 
 .sh-sidebar.collapsed .sh-user-section {
+  flex-direction: column;
   justify-content: center;
+  gap: 8px;
   padding: 10px 6px;
 }
 
-.sh-sidebar.collapsed .sh-user-details,
-.sh-sidebar.collapsed .sh-user-logout {
+.sh-sidebar.collapsed .sh-user-details {
   display: none;
 }
 
@@ -1952,12 +1953,12 @@
     display: none;
   }
 
-  .sh-sidebar .sh-user-logout {
-    display: none;
-  }
-
+  /* Icon-only sidebar: the logout stacks under the avatar instead of
+     disappearing (tablets have no other way to sign out) */
   .sh-sidebar .sh-user-section {
+    flex-direction: column;
     justify-content: center;
+    gap: 8px;
   }
 
   .sh-sidebar .sh-sidebar-header {

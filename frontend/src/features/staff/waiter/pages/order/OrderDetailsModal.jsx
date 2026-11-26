@@ -697,92 +697,119 @@ const OrderDetailsModal = ({ order, onClose, isDarkMode = false, onPrintBill, on
             borderRadius: "0 0 24px 24px",
           }}
         >
-          <button
-            onClick={() => {
-              onClose();
-              setTimeout(() => onPrintBill(), 100);
-            }}
-            style={{
-              flex: 1,
-              padding: "12px",
-              border: "none",
-              borderRadius: "12px",
-              fontSize: "0.9rem",
-              fontWeight: "600",
-              color: "#ffffff",
-              background: isDarkMode ? "#059669" : "#10b981",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "6px",
-              transition: "all 0.2s",
-              fontFamily: "'Poppins', sans-serif",
-              boxShadow: isDarkMode 
-                ? "0 2px 4px rgba(5, 150, 105, 0.2)" 
-                : "0 2px 4px rgba(16, 185, 129, 0.2)",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = isDarkMode ? "#047857" : "#059669";
-              e.currentTarget.style.transform = "translateY(-1px)";
-              e.currentTarget.style.boxShadow = isDarkMode 
-                ? "0 6px 12px rgba(5, 150, 105, 0.3)" 
-                : "0 6px 12px rgba(16, 185, 129, 0.3)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = isDarkMode ? "#059669" : "#10b981";
-              e.currentTarget.style.transform = "translateY(0)";
-              e.currentTarget.style.boxShadow = isDarkMode 
-                ? "0 2px 4px rgba(5, 150, 105, 0.2)" 
-                : "0 2px 4px rgba(16, 185, 129, 0.2)";
-            }}
-          >
-            <Printer size={16} />
-            Print Bill
-          </button>
-          <button
-            onClick={() => {
-              onClose();
-              setTimeout(() => onSendBill(), 100);
-            }}
-            style={{
-              flex: 1,
-              padding: "12px",
-              border: "none",
-              borderRadius: "12px",
-              fontSize: "0.9rem",
-              fontWeight: "600",
-              color: "#ffffff",
-              background: isDarkMode ? "#0891b2" : "#06b6d4",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "6px",
-              transition: "all 0.2s",
-              fontFamily: "'Poppins', sans-serif",
-              boxShadow: isDarkMode 
-                ? "0 2px 4px rgba(8, 145, 178, 0.2)" 
-                : "0 2px 4px rgba(6, 182, 212, 0.2)",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = isDarkMode ? "#0e7490" : "#0891b2";
-              e.currentTarget.style.transform = "translateY(-1px)";
-              e.currentTarget.style.boxShadow = isDarkMode 
-                ? "0 6px 12px rgba(8, 145, 178, 0.3)" 
-                : "0 6px 12px rgba(6, 182, 212, 0.3)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = isDarkMode ? "#0891b2" : "#06b6d4";
-              e.currentTarget.style.transform = "translateY(0)";
-              e.currentTarget.style.boxShadow = isDarkMode 
-                ? "0 2px 4px rgba(8, 145, 178, 0.2)" 
-                : "0 2px 4px rgba(6, 182, 212, 0.2)";
-            }}
-          >
-            <Send size={16} />
-            Send Bill
-          </button>
+          {typeof onPrintBill === "function" || typeof onSendBill === "function" ? (
+            <>
+              {typeof onPrintBill === "function" && (
+                <button
+                  onClick={() => {
+                    onClose();
+                    setTimeout(() => onPrintBill(), 100);
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: "12px",
+                    border: "none",
+                    borderRadius: "12px",
+                    fontSize: "0.9rem",
+                    fontWeight: "600",
+                    color: "#ffffff",
+                    background: isDarkMode ? "#059669" : "#10b981",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "6px",
+                    transition: "all 0.2s",
+                    fontFamily: "'Poppins', sans-serif",
+                    boxShadow: isDarkMode 
+                      ? "0 2px 4px rgba(5, 150, 105, 0.2)" 
+                      : "0 2px 4px rgba(16, 185, 129, 0.2)",
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = isDarkMode ? "#047857" : "#059669";
+                    e.currentTarget.style.transform = "translateY(-1px)";
+                    e.currentTarget.style.boxShadow = isDarkMode 
+                      ? "0 6px 12px rgba(5, 150, 105, 0.3)" 
+                      : "0 6px 12px rgba(16, 185, 129, 0.3)";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = isDarkMode ? "#059669" : "#10b981";
+                    e.currentTarget.style.transform = "translateY(0)";
+                    e.currentTarget.style.boxShadow = isDarkMode 
+                      ? "0 2px 4px rgba(5, 150, 105, 0.2)" 
+                      : "0 2px 4px rgba(16, 185, 129, 0.2)";
+                  }}
+                >
+                  <Printer size={16} />
+                  Print Bill
+                </button>
+              )}
+              {typeof onSendBill === "function" && (
+                <button
+                  onClick={() => {
+                    onClose();
+                    setTimeout(() => onSendBill(), 100);
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: "12px",
+                    border: "none",
+                    borderRadius: "12px",
+                    fontSize: "0.9rem",
+                    fontWeight: "600",
+                    color: "#ffffff",
+                    background: isDarkMode ? "#0891b2" : "#06b6d4",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "6px",
+                    transition: "all 0.2s",
+                    fontFamily: "'Poppins', sans-serif",
+                    boxShadow: isDarkMode 
+                      ? "0 2px 4px rgba(8, 145, 178, 0.2)" 
+                      : "0 2px 4px rgba(6, 182, 212, 0.2)",
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = isDarkMode ? "#0e7490" : "#0891b2";
+                    e.currentTarget.style.transform = "translateY(-1px)";
+                    e.currentTarget.style.boxShadow = isDarkMode 
+                      ? "0 6px 12px rgba(8, 145, 178, 0.3)" 
+                      : "0 6px 12px rgba(6, 182, 212, 0.3)";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = isDarkMode ? "#0891b2" : "#06b6d4";
+                    e.currentTarget.style.transform = "translateY(0)";
+                    e.currentTarget.style.boxShadow = isDarkMode 
+                      ? "0 2px 4px rgba(8, 145, 178, 0.2)" 
+                      : "0 2px 4px rgba(6, 182, 212, 0.2)";
+                  }}
+                >
+                  <Send size={16} />
+                  Send Bill
+                </button>
+              )}
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              style={{
+                flex: 1,
+                padding: "12px",
+                border: `1px solid ${isDarkMode ? "#475569" : "#E0E7EB"}`,
+                borderRadius: "12px",
+                fontSize: "0.9rem",
+                fontWeight: "600",
+                color: isDarkMode ? "#F8FAFC" : "#334155",
+                background: isDarkMode ? "#334155" : "#F8FAFB",
+                cursor: "pointer",
+                fontFamily: "'Poppins', sans-serif",
+              }}
+            >
+              Close
+            </button>
+          )}
         </div>
       </div>
 

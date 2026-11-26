@@ -26,7 +26,7 @@ import {
   voidSession,
 } from "../services/diningSessionService.js";
 
-const OPERATIONAL_ROLES = ["waiter", "receptionist", "chief", "kitchen"];
+const OPERATIONAL_ROLES = ["waiter", "receptionist", "chief", "kitchen", "hoteladmin"];
 const MAX_REPORT_DAYS = 31;
 
 const roleOf = (req) => req.user?.role?.name || req.user?.companyRole;

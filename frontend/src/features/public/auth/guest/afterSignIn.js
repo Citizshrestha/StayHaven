@@ -5,6 +5,7 @@
 import { toast } from 'react-toastify';
 import { normalizeRole } from '../../../../core/utils/roles';
 import { staffHomeRoute } from '../../../../core/routes/staffRoleRoutes';
+import { storeStaffSession } from '../../../../core/utils/authSession';
 
 const ID = /^[a-f\d]{24}$/i;
 
@@ -50,10 +51,7 @@ export function finishSignIn({ response, navigate, location, staffLogin, fallbac
       role: response.role,
       profilePicture: response.profilePicture,
     };
-    // Tab-scoped on purpose (see StaffAuthContext).
-    sessionStorage.setItem('staffAccessToken', response.accessToken);
-    sessionStorage.setItem('staffUser', JSON.stringify(staffUser));
-    sessionStorage.setItem('staffRole', response.role);
+    storeStaffSession({ success: true, accessToken: response.accessToken, user: staffUser });
     staffLogin?.(staffUser);
     // Let React apply the staff session before the protected route checks it.
     setTimeout(() => navigate(staffHome, { replace: true }), 0);

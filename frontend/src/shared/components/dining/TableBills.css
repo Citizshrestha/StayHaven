@@ -1,7 +1,7 @@
 /* Restaurant bills (staff). Uses the shared staff theme variables from index.css. */
 .tb {
   --tb-bg: var(--bg-secondary, #f9fafb);
-  --tb-surface: var(--bg-primary, #fff);
+  --tb-surface: var(--card-bg, var(--bg-primary, #fff));
   --tb-text: var(--text-primary, #111827);
   --tb-muted: var(--text-tertiary, #6b7280);
   --tb-border: var(--border-color, #e5e7eb);
@@ -16,7 +16,14 @@
   min-height: 100%;
   font-variant-numeric: tabular-nums;
 }
-[data-theme="dark"] .tb, .dark .tb { --tb-primary: #34d399; --tb-danger: #f87171; --tb-warn: #fbbf24; }
+[data-theme="dark"] .tb, .dark .tb, .dark-theme .tb {
+  --tb-primary: #34d399;
+  --tb-primary-tint: rgba(16, 185, 129, 0.16);
+  --tb-danger: #f87171;
+  --tb-danger-tint: rgba(239, 68, 68, 0.16);
+  --tb-warn: #fbbf24;
+  --tb-warn-tint: rgba(245, 158, 11, 0.16);
+}
 
 .tb-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .tb-head h1 { font-size: 22px; font-weight: 800; margin: 0; }

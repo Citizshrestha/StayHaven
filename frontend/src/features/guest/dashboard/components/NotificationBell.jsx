@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck, ChefHat, Receipt, Wallet, MessageSquare, Info, RefreshCw } from 'lucide-react';
 import { cn } from '../../../../core/utils/cn';
 import { formatRelative } from '../utils/format';
+import { notificationTarget as targetOf } from '../utils/notificationTarget';
 import Sheet from './ui/Sheet';
 import Button from './ui/Button';
 import EmptyState from './ui/EmptyState';
@@ -18,8 +19,6 @@ const TYPE_ICON = {
   guest_request: MessageSquare,
 };
 
-// Only ever navigate inside the portal — actionUrl is server data.
-const safePortalPath = (url) => (typeof url === 'string' && /^\/guest-dashboard(\/[\w-]*)*$/.test(url) ? url : null);
 
 /** Bell button + notifications sheet. State comes from useGuestNotifications (owned by the layout). */
 const NotificationBell = ({ state, className }) => {
@@ -29,7 +28,7 @@ const NotificationBell = ({ state, className }) => {
 
   const openItem = (n) => {
     if (!n.isRead) markRead(n._id);
-    const path = safePortalPath(n.actionUrl);
+    const path = targetOf(n);
     if (path) {
       setOpen(false);
       navigate(path);
@@ -75,7 +74,7 @@ const NotificationBell = ({ state, className }) => {
           <ul className="space-y-2" aria-live="polite">
             {items.map((n) => {
               const Icon = TYPE_ICON[n.type] || Info;
-              const clickable = Boolean(safePortalPath(n.actionUrl)) || !n.isRead;
+              const clickable = Boolean(targetOf(n)) || !n.isRead;
               return (
                 <li key={n._id}>
                   <button

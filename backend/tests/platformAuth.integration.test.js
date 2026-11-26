@@ -80,6 +80,9 @@ test('staff session lifecycle and staff-only API gate', { timeout: 600000 }, asy
 
       // Concurrent refresh with one cookie: both succeed, the session survives.
       const login = await call(staff.staffLogin, { body: { email: 'waiter@platform.test', password: 'Platform@1234' } });
+      assert.equal(login.cookies.staffRefreshToken, login.cookies.refreshToken, 'staff login sets scoped staffRefreshToken cookie');
+      const decodedStaffAccess = jwt.verify(login.payload.accessToken, process.env.JWT_ACCESS_SECRET);
+      assert.ok(decodedStaffAccess.exp - decodedStaffAccess.iat >= 24 * 60 * 60, 'staff access token stays valid for at least 24 hours');
       const first = login.cookies.refreshToken;
       const [a, b] = await Promise.all([1, 2].map(() => call(staff.refreshAccessToken, { cookies: { refreshToken: first } })));
       assert.deepEqual([a.status, b.status], [200, 200], 'parallel tabs must not force a logout');

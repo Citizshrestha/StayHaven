@@ -1,4 +1,5 @@
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
+import { getActiveHotelId } from '../../../../core/utils/authSession';
 
 /**
  * Robustly resolve the active hotel id for hotel-admin pages.
@@ -7,7 +8,7 @@ import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
  *  1. staffUser.activeProperty (object or id) from auth context
  *  2. staffUser.assignedProperties[0] (object or id) — many admins have
  *     assigned properties but no explicit activeProperty selected
- *  3. sessionStorage 'activeProperty' (set during login)
+ *  3. persistent 'activeProperty' (set during login)
  *
  * Returns a string id or null. Mirrors the reception dashboard's resolver
  * so hotel-admin pages don't spuriously report "No hotel selected".
@@ -33,18 +34,6 @@ export default function useHotelId() {
     if (fromAssigned) return fromAssigned;
   }
 
-  // 3. sessionStorage
-  try {
-    const stored = sessionStorage.getItem('activeProperty');
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      const fromStore = idOf(parsed);
-      if (fromStore) return fromStore;
-    }
-  } catch {
-    const raw = sessionStorage.getItem('activeProperty')?.replace(/"/g, '');
-    if (raw) return raw;
-  }
-
-  return null;
+  // 3. persistent activeProperty
+  return getActiveHotelId();
 }

@@ -25,7 +25,7 @@ const MobileBottomNav = ({
   const isKitchen = role === "chief" || role === "kitchen";
   const tabs = [
     { id: "dashboard", label: "Orders", icon: LayoutDashboard },
-    { id: "assignedTables", label: "Tables", icon: UtensilsCrossed },
+    { id: "assignedTables", label: "Areas", icon: UtensilsCrossed },
     ...(isKitchen ? [] : [{ id: "bills", label: "Bills", icon: Receipt }]),
     { id: "waiterCalls", label: "Calls", icon: Phone, badge: waiterCallCount },
     { id: "notifications", label: "Alerts", icon: Bell, badge: notificationCount },

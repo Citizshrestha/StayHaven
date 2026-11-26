@@ -21,6 +21,7 @@ import * as receptionApi from '../../../../core/api/services/reception.service';
 import './BookingsView.css';
 import { bookingRef } from '../../../../core/utils/bookingRef';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
+import { getActiveHotelId } from '../../../../core/utils/authSession';
 import ReservationDetail from './ReservationDetail';
 import { NewBookingModalWrapped, ExpressCheckOutModalWrapped, RoomChangeModalWrapped } from './ActionModals';
 
@@ -104,10 +105,7 @@ const BookingsView = () => {
   const hotelId = (() => {
     const fromCtx = staffUser?.activeProperty?._id || staffUser?.activeProperty;
     if (fromCtx) return String(fromCtx);
-    try {
-      const stored = JSON.parse(sessionStorage.getItem('activeProperty') || 'null');
-      return stored?._id || (typeof stored === 'string' ? stored : null);
-    } catch { return null; }
+    return getActiveHotelId();
   })();
 
   const loadBookings = async () => {

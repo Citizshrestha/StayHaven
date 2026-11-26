@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, ClipboardList, BarChart3, Bell, UserRound, ArrowRight } from "lucide-react";
 import { toast } from "react-toastify";
 import { GoogleLogin } from "@react-oauth/google";
 import { staffLogin, staffGoogleLogin } from "../../../../core/api/services/staff.service";
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
-import { staffHomeRoute } from "../../../../core/routes/staffRoleRoutes";
+import { staffHomeOf } from "../../../../core/routes/staffRoleRoutes";
 import { usePageMeta } from "../../hotels/lib/pageMeta";
 import StaffAuthLayout from "./StaffAuthLayout";
 import { StaffOrders } from "./illustration/StaffOrders";
@@ -26,7 +26,7 @@ const LOGIN_POINTS = [
  */
 const StaffLogin = () => {
   const navigate = useNavigate();
-  const { login, staffUser, logout } = useStaffAuth();
+  const { login, staffUser, isLoading, logout } = useStaffAuth();
   usePageMeta({ title: "Staff sign in", description: "StayHaven staff portal sign in for hotel teams." });
 
   const [searchParams] = useSearchParams();
@@ -104,7 +104,16 @@ const StaffLogin = () => {
 
   const typedEmail = formData.email.trim();
   const forgotHref = `/staff/forgot-password${EMAIL_OK.test(typedEmail) ? `?email=${encodeURIComponent(typedEmail)}` : ""}`;
-  const signedInHome = staffUser ? staffHomeRoute(staffUser.role) : null;
+  const signedInHome = staffUser ? staffHomeOf(staffUser) : null;
+
+  // Already signed in within the 24-hour session window: go straight to the
+  // dashboard (unless the user explicitly followed a link for a different email).
+  const switchingEmail = Boolean(
+    emailFromLink && staffUser?.email && emailFromLink.toLowerCase() !== String(staffUser.email).toLowerCase()
+  );
+  if (!isLoading && staffUser && signedInHome && !switchingEmail) {
+    return <Navigate to={signedInHome} replace />;
+  }
 
   return (
     <StaffAuthLayout

@@ -98,9 +98,9 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications, onNot
         <span>New Order</span>
       </button>
 
-      {/* Tables and rooms with orders still open */}
+      {/* Tables, rooms and takeaway areas with orders still open */}
       <div className="rp-section">
-        <h2 className="rp-section-title">Active tables</h2>
+        <h2 className="rp-section-title">Active areas</h2>
         <div className="rp-card">
           {assignedAreas.length === 0 ? (
             <p
@@ -154,7 +154,7 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications, onNot
         <div
           className={`rounded-xl p-3.5 border ${
             isDark
-              ? "bg-slate-900/70 border-slate-800"
+              ? "bg-[#151F32] border-slate-700/50 shadow-[0_2px_10px_rgba(0,0,0,0.22)]"
               : "bg-white border-slate-200/90"
           }`}
         >
@@ -171,7 +171,7 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications, onNot
             <>
               <div
                 className={`divide-y ${
-                  isDark ? "divide-slate-800" : "divide-slate-100"
+                  isDark ? "divide-slate-700/50" : "divide-slate-100"
                 }`}
               >
                 {notifications.map((notification) => {
@@ -189,14 +189,16 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications, onNot
                           handleRecentClick(notification);
                         }
                       }}
-                      className={`flex items-start gap-2.5 py-3 first:pt-0 last:pb-0 transition-colors ${
-                        onNotificationClick || onViewAllNotifications ? "cursor-pointer" : ""
+                      className={`flex items-start gap-2.5 py-3 px-2 -mx-2 rounded-lg first:pt-2 last:pb-2 transition-colors ${
+                        onNotificationClick || onViewAllNotifications
+                          ? (isDark ? "cursor-pointer hover:bg-slate-800/70" : "cursor-pointer hover:bg-slate-50")
+                          : ""
                       }`}
                     >
                       <div
                         className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 border ${
                           isDark
-                            ? "bg-emerald-950/50 border-emerald-800/50 text-emerald-400"
+                            ? "bg-emerald-500/15 border-emerald-400/25 text-emerald-300"
                             : "bg-emerald-50 border-emerald-200/70 text-[#059669]"
                         }`}
                       >
@@ -208,7 +210,7 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications, onNot
                             className={`m-0 text-xs leading-snug break-words ${
                               unread
                                 ? isDark
-                                  ? "font-bold text-slate-100"
+                                  ? "font-bold text-slate-50"
                                   : "font-bold text-slate-900"
                                 : isDark
                                   ? "font-semibold text-slate-200"
@@ -218,13 +220,13 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications, onNot
                             {notification.title}
                           </p>
                           {unread && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0 mt-1.5" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#34D399] shrink-0 mt-1.5" />
                           )}
                         </div>
                         {notification.description && (
                           <p
                             className={`m-0 mt-0.5 text-[11.5px] leading-relaxed line-clamp-2 break-words ${
-                              isDark ? "text-slate-400" : "text-slate-600"
+                              isDark ? "text-slate-300/85" : "text-slate-600"
                             }`}
                           >
                             {notification.description}
@@ -232,7 +234,7 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications, onNot
                         )}
                         <p
                           className={`m-0 mt-1 text-[11px] font-medium ${
-                            isDark ? "text-slate-500" : "text-slate-400"
+                            isDark ? "text-slate-400" : "text-slate-400"
                           }`}
                         >
                           {notification.time}
@@ -246,9 +248,9 @@ const RightPanel = ({ orders = [], onFilterByArea, onViewAllNotifications, onNot
               <button
                 type="button"
                 onClick={() => onViewAllNotifications?.()}
-                className={`mt-3 pt-2.5 w-full inline-flex items-center justify-center gap-1 text-xs font-semibold border-t transition-colors cursor-pointer ${
+                className={`mt-2.5 pt-2.5 w-full inline-flex items-center justify-center gap-1 text-xs font-semibold border-t transition-colors cursor-pointer ${
                   isDark
-                    ? "border-slate-800 text-emerald-400 hover:text-emerald-300"
+                    ? "border-slate-700/60 text-emerald-400 hover:text-emerald-300"
                     : "border-slate-100 text-[#059669] hover:text-[#047857]"
                 }`}
               >

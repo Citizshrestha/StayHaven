@@ -1,4 +1,4 @@
-import { normalizeRole } from '../utils/roles.js';
+import { normalizeRole, roleOfUser } from '../utils/roles.js';
 
 // Single role → dashboard map. Mirrored verbatim in backend/utils/staffRoleRoutes.js
 // (the login redirectPath); frontend/tests/staffRoleRoutes.test.mjs fails if they drift.
@@ -26,3 +26,7 @@ export const DASHBOARD_ROLES = Object.freeze({
 });
 
 export const staffHomeRoute = (role) => STAFF_HOME_ROUTES[normalizeRole(role)] || null;
+
+// A signed-in staff user's own dashboard. The stored role may be a string or
+// a populated Role object; passing the object to staffHomeRoute missed the map.
+export const staffHomeOf = (user) => staffHomeRoute(roleOfUser(user));

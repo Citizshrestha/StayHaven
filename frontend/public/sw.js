@@ -10,7 +10,7 @@
  *    the background.
  *  - Cross-origin requests (REST API, Socket.io, Stripe): NEVER intercepted.
  */
-const CACHE_NAME = 'stayhaven-v2';
+const CACHE_NAME = 'stayhaven-v3';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/logo.png'];
 
 self.addEventListener('install', (event) => {
@@ -67,6 +67,16 @@ self.addEventListener('fetch', (event) => {
 
   // Never touch cross-origin traffic (backend API, socket.io, payments, etc.)
   if (url.origin !== self.location.origin) return;
+
+  // Never cache same-origin API, WebSocket, or health endpoints (e.g. Docker/Nginx reverse proxy)
+  if (
+    url.pathname === '/api' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/socket.io/') ||
+    url.pathname.startsWith('/health')
+  ) {
+    return;
+  }
 
   // Skip browser extensions and non-http(s)
   if (!url.protocol.startsWith('http')) return;

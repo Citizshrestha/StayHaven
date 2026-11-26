@@ -191,7 +191,7 @@ const NotificationPanel = ({
                     isActive
                       ? "bg-[#10B981] hover:bg-[#059669] text-white border-[#10B981] shadow-xs"
                       : isDarkMode
-                        ? "bg-slate-900/90 text-slate-300 border-slate-800 hover:border-emerald-500/50 hover:text-emerald-400"
+                        ? "bg-[#151F32] text-slate-300 border-slate-700/60 hover:border-emerald-400/50 hover:text-emerald-300"
                         : "bg-white text-slate-600 border-slate-200 hover:border-emerald-500/50 hover:text-emerald-700"
                   }`}
                 >
@@ -220,7 +220,7 @@ const NotificationPanel = ({
           <div
             className={`flex flex-col items-center justify-center py-16 sm:py-24 px-4 text-center rounded-2xl border ${
               isDarkMode
-                ? "bg-slate-900/40 border-slate-800/80"
+                ? "bg-[#151F32] border-slate-700/50"
                 : "bg-white border-slate-200/80"
             }`}
           >
@@ -358,8 +358,8 @@ const NotificationCard = ({
       } ${
         isDarkMode
           ? unread
-            ? "bg-slate-900 border-emerald-500/40 hover:border-emerald-500/70"
-            : "bg-slate-900/60 border-slate-800/90 hover:border-slate-700"
+            ? "bg-[#151F32] border-emerald-400/35 hover:border-emerald-400/60 shadow-[0_2px_10px_rgba(0,0,0,0.25)]"
+            : "bg-[#151F32]/85 border-slate-700/50 hover:border-slate-600"
           : unread
             ? "bg-emerald-50/25 border-emerald-500/35 shadow-2xs hover:border-emerald-500/60"
             : "bg-white border-slate-200/90 hover:border-emerald-500/40"

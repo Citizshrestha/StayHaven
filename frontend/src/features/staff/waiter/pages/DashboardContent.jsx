@@ -108,17 +108,17 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
   };
 
   const titleStyle = {
-    fontSize: isMobile ? "22px" : isTablet ? "32px" : "40px",
+    fontSize: isMobile ? "22px" : isTablet ? "32px" : "38px",
     fontWeight: "800",
-    color: isDark ? "#ffffff" : "#000000",
-    marginBottom: isMobile ? "2px" : "8px",
+    color: isDark ? "#F8FAFC" : "#0F172A",
+    marginBottom: isMobile ? "2px" : "6px",
     letterSpacing: "-0.025em",
     lineHeight: "1.1",
   };
 
   const subtitleStyle = {
-    fontSize: isMobile ? "14px" : "18px",
-    color: isDark ? "#D1D5DB" : "#000000",
+    fontSize: isMobile ? "14px" : "16px",
+    color: isDark ? "#94A3B8" : "#475569",
     fontWeight: "600",
   };
 
@@ -153,21 +153,22 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
   };
 
   const getFilterButtonStyle = (isActive) => ({
-    padding: isMobile ? "10px 14px" : "12px 24px",
+    padding: isMobile ? "10px 14px" : "11px 22px",
     minHeight: "44px",
     borderRadius: "12px",
     fontWeight: "700",
-    fontSize: isMobile ? "14px" : "14px",
+    fontSize: "14px",
     display: "flex",
     alignItems: "center",
     gap: isMobile ? "4px" : "8px",
     whiteSpace: "nowrap",
-    transition: "all 0.2s",
-    border: "none",
+    border: isActive
+      ? (isDark ? "1px solid rgba(52, 211, 153, 0.35)" : "1px solid rgba(16, 185, 129, 0.25)")
+      : (isDark ? "1px solid rgba(148, 163, 184, 0.16)" : "1px solid #E2E8F0"),
     cursor: "pointer",
-    backgroundColor: isActive ? "var(--color-accent-light)" : "var(--bg-primary)",
-    color: isActive ? "var(--color-primary)" : (isDark ? "#E5E7EB" : "#374151"),
-    boxShadow: isActive ? "none" : "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
+    backgroundColor: isActive ? "var(--color-accent-light)" : "var(--card-bg)",
+    color: isActive ? (isDark ? "#34D399" : "#047857") : (isDark ? "#CBD5E1" : "#374151"),
+    boxShadow: isActive ? "none" : (isDark ? "0 2px 6px rgba(0, 0, 0, 0.22)" : "0 1px 2px rgba(0, 0, 0, 0.05)"),
     flexShrink: 0,
   });
 
@@ -211,7 +212,7 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
             {/* Title */}
             <div style={{ flex: 1 }}>
               <h1 style={titleStyle}>Waiter Dashboard</h1>
-              {!isMobile && <p style={subtitleStyle}>Real-time view of orders and table statuses.</p>}
+              {!isMobile && <p style={subtitleStyle}>Real-time view of orders and area statuses.</p>}
             </div>
           </div>
 
@@ -243,6 +244,7 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
                 key={filter.id}
                 onClick={() => setActiveFilter(filter.id)}
                 aria-pressed={isActive}
+                className={`waiter-filter-btn${isActive ? " is-active" : ""}`}
                 style={getFilterButtonStyle(isActive)}
               >
                 <Icon size={16} />

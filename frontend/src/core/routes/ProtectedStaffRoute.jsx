@@ -1,7 +1,7 @@
 import React from "react";
 import { Navigate } from "react-router-dom";
 import { useStaffAuth } from "../context/StaffAuthContext";
-import { staffHomeRoute } from "./staffRoleRoutes";
+import { staffHomeOf } from "./staffRoleRoutes";
 
 import { roleOfUser } from "../utils/roles";
 const ProtectedStaffRoute = ({ children, allowedRoles = [] }) => {
@@ -25,7 +25,7 @@ const ProtectedStaffRoute = ({ children, allowedRoles = [] }) => {
   if (allowedRoles.length > 0 && !allowedRoles.includes(roleName) && !allowedRoles.includes(roleName?.toLowerCase?.())) {
     // Send the user to their own dashboard (same map the backend login uses);
     // unknown roles go back to sign-in.
-    return <Navigate to={staffHomeRoute(staffUser?.role) || loginPath} replace />;
+    return <Navigate to={staffHomeOf(staffUser) || loginPath} replace />;
   }
 
   return children;

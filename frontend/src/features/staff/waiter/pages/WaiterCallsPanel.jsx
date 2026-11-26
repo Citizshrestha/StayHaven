@@ -168,17 +168,25 @@ const WaiterCallsPanel = ({ onClose, onCallCountChange }) => {
     }
   };
 
-  // Get priority styles
+  // Get priority styles (themed cleanly for both light and dark modes)
   const getPriorityStyle = (priority) => {
     switch (priority) {
       case 'urgent':
-        return { bg: '#FEE2E2', color: '#B91C1C', label: 'Urgent' };
+        return isDark
+          ? { bg: 'rgba(239, 68, 68, 0.16)', color: '#FCA5A5', accent: '#EF4444', label: 'Urgent' }
+          : { bg: '#FEE2E2', color: '#B91C1C', accent: '#B91C1C', label: 'Urgent' };
       case 'high':
-        return { bg: '#FEF3C7', color: '#92400E', label: 'High' };
+        return isDark
+          ? { bg: 'rgba(245, 158, 11, 0.16)', color: '#FCD34D', accent: '#F59E0B', label: 'High' }
+          : { bg: '#FEF3C7', color: '#92400E', accent: '#D97706', label: 'High' };
       case 'medium':
-        return { bg: '#DBEAFE', color: '#1D4ED8', label: 'Medium' };
+        return isDark
+          ? { bg: 'rgba(59, 130, 246, 0.16)', color: '#93C5FD', accent: '#3B82F6', label: 'Medium' }
+          : { bg: '#DBEAFE', color: '#1D4ED8', accent: '#1D4ED8', label: 'Medium' };
       default:
-        return { bg: '#F3F4F6', color: '#4B5563', label: 'Low' };
+        return isDark
+          ? { bg: 'rgba(148, 163, 184, 0.14)', color: '#CBD5E1', accent: '#64748B', label: 'Low' }
+          : { bg: '#F3F4F6', color: '#4B5563', accent: '#6B7280', label: 'Low' };
     }
   };
 
@@ -244,8 +252,9 @@ const WaiterCallsPanel = ({ onClose, onCallCountChange }) => {
       borderRadius: '16px',
       padding: '20px',
       marginBottom: '16px',
-      border: `2px solid ${priorityStyle.color}20`,
-      borderLeft: `4px solid ${priorityStyle.color}`,
+      border: `1px solid ${isDark ? 'var(--card-border, rgba(148, 163, 184, 0.16))' : `${priorityStyle.accent}25`}`,
+      borderLeft: `4px solid ${priorityStyle.accent}`,
+      boxShadow: 'var(--shadow-sm)',
     };
   };
 

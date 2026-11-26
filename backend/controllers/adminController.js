@@ -10,6 +10,7 @@ import { logAudit } from "../middleware/auditLogger.js";
 import { sendStaffResetLink } from "./staffController.js";
 import { STAFF_ROLES } from "../utils/staffRoleRoutes.js";
 import { normalizeRole, effectiveRole } from "../utils/roles.js";
+import { getCommissionRates } from "../services/platformFinance.js";
 import { randomBytes } from "crypto";
 import { sendEmail, emailConfigured } from "../config/nodemailer.js";
 
@@ -552,14 +553,19 @@ export const getAdminHotels = asyncHandler(async (req, res) => {
 
   const query = filters.length > 0 ? { $and: filters } : {};
 
-  const hotels = await Hotel.find(query)
-    .populate("owner", "fullname email")
-    .populate("propertyManager", "fullname email")
-    .sort(sort)
-    .skip(skip)
-    .limit(limit);
-
-  const total = await Hotel.countDocuments(query);
+  const [docs, total, { rateFor }] = await Promise.all([
+    Hotel.find(query)
+      .populate("owner", "fullname email")
+      .populate("propertyManager", "fullname email")
+      .sort(sort)
+      .skip(skip)
+      .limit(limit),
+    Hotel.countDocuments(query),
+    getCommissionRates(),
+  ]);
+  // The rate StayHaven actually charges each hotel (its own rule, else the
+  // platform rate), so Hotel Management never has to guess one
+  const hotels = docs.map((h) => ({ ...h.toJSON(), commissionRate: rateFor(h._id) }));
 
   res.status(200).json({
     success: true,

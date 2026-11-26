@@ -91,14 +91,16 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
     return `${day} ${month} at ${time}`;
   };
 
+  const isAwaitingKitchenStart =
+    order?.status === "new" || order?.status === "pending" || order?.status === "confirmed";
+
   const handleUpdateStatus = () => {
     if (order?.status === "delivered" || order?.status === "cancelled") return;
     setShowStatusModal(true);
   };
 
   const confirmUpdate = async () => {
-    const curr = order.status;
-    const nextStatus = (curr === "new" || curr === "pending" || curr === "confirmed") ? "preparing" : "ready";
+    const nextStatus = isAwaitingKitchenStart ? "preparing" : "ready";
     setShowStatusModal(false);
     try {
       await onUpdateOrderStatus(order.id, nextStatus);
@@ -183,7 +185,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
         return {
           backgroundColor: isDarkMode ? "rgba(37, 99, 235, 0.2)" : "#DBEAFE",
           color: isDarkMode ? "#60A5FA" : "#2563EB",
-          label: "Accepted"
+          label: "Confirmed"
         };
       case "new":
       case "pending":
@@ -566,7 +568,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
         ) : order.status !== "ready" ? (
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <button onClick={handleUpdateStatus} style={primaryButtonStyle}>
-              {order.status === "new" ? "Accept & Start Cooking" : "Mark as Ready"}
+              {isAwaitingKitchenStart ? "Accept & Start Cooking" : "Mark as Ready"}
             </button>
             <button type="button" onClick={() => setShowDetailsModal(true)} style={secondaryActionStyle}>
               <Eye size={14} />
@@ -634,7 +636,8 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
             left: 0,
             right: 0,
             bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.5)",
+            backgroundColor: isDarkMode ? "rgba(0, 0, 0, 0.72)" : "rgba(0, 0, 0, 0.5)",
+            backdropFilter: "blur(4px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -643,8 +646,15 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
           onClick={() => setShowStatusModal(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`kitchen-status-modal-${order.id}`}
             style={{
-              backgroundColor: "white",
+              backgroundColor: isDarkMode ? "#1E293B" : "white",
+              border: isDarkMode ? "1px solid #334155" : "none",
+              boxShadow: isDarkMode
+                ? "0 20px 50px rgba(0, 0, 0, 0.5)"
+                : "0 20px 50px rgba(15, 23, 42, 0.18)",
               borderRadius: "24px",
               maxWidth: "500px",
               width: "90%",
@@ -654,6 +664,8 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
             onClick={(e) => e.stopPropagation()}
           >
             <button
+              type="button"
+              aria-label="Close"
               onClick={() => setShowStatusModal(false)}
               style={{
                 position: "absolute",
@@ -662,16 +674,19 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
                 background: "none",
                 border: "none",
                 cursor: "pointer",
-                color: "#6B7280",
+                color: colors.textSecondary,
               }}
             >
               <X size={24} />
             </button>
 
-            <h2 style={{ fontSize: "24px", fontWeight: "800", marginBottom: "8px", color: "#111827" }}>
+            <h2
+              id={`kitchen-status-modal-${order.id}`}
+              style={{ fontSize: "24px", fontWeight: "800", marginBottom: "8px", color: colors.text }}
+            >
               Update Order Status
             </h2>
-            <p style={{ color: "#6B7280", marginBottom: "32px", fontSize: "14px" }}>
+            <p style={{ color: colors.textSecondary, marginBottom: "32px", fontSize: "14px" }}>
               Order #{order.orderNumber || order.id?.slice?.(-5)?.toUpperCase() || order.id}
             </p>
 
@@ -682,7 +697,8 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
               gap: "16px",
               marginBottom: "32px",
               padding: "24px",
-              backgroundColor: "#F9FAFB",
+              backgroundColor: isDarkMode ? "#0F172A" : "#F9FAFB",
+              border: isDarkMode ? "1px solid #334155" : "none",
               borderRadius: "16px",
             }}>
               <div style={{ textAlign: "center" }}>
@@ -697,12 +713,12 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
                 }}>
                   {statusStyle.label}
                 </div>
-                <div style={{ fontSize: "12px", color: "#6B7280", fontWeight: "500" }}>
+                <div style={{ fontSize: "12px", color: colors.textSecondary, fontWeight: "500" }}>
                   Current
                 </div>
               </div>
 
-              <ChevronRight size={24} style={{ color: "#9CA3AF" }} />
+              <ChevronRight size={24} style={{ color: isDarkMode ? "#64748B" : "#9CA3AF" }} />
 
               <div style={{ textAlign: "center" }}>
                 <div style={{
@@ -710,13 +726,17 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
                   borderRadius: "8px",
                   fontSize: "14px",
                   fontWeight: "700",
-                  backgroundColor: order.status === "new" ? "#FEF3C7" : "#D1FAE5",
-                  color: order.status === "new" ? "#D97706" : "#059669",
+                  backgroundColor: isAwaitingKitchenStart
+                    ? (isDarkMode ? "rgba(217, 119, 6, 0.2)" : "#FEF3C7")
+                    : (isDarkMode ? "rgba(5, 150, 105, 0.2)" : "#D1FAE5"),
+                  color: isAwaitingKitchenStart
+                    ? (isDarkMode ? "#FBBF24" : "#D97706")
+                    : (isDarkMode ? "#34D399" : "#059669"),
                   marginBottom: "8px",
                 }}>
-                  {["new", "pending", "confirmed"].includes(order.status) ? "Cooking" : "Ready"}
+                  {isAwaitingKitchenStart ? "Cooking" : "Ready"}
                 </div>
-                <div style={{ fontSize: "12px", color: "#6B7280", fontWeight: "500" }}>
+                <div style={{ fontSize: "12px", color: colors.textSecondary, fontWeight: "500" }}>
                   Next
                 </div>
               </div>
@@ -724,14 +744,15 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
 
             <div style={{ display: "flex", gap: "12px" }}>
               <button
+                type="button"
                 onClick={() => setShowStatusModal(false)}
                 style={{
                   flex: 1,
                   padding: "12px",
-                  border: "1px solid #E5E7EB",
+                  border: `1px solid ${isDarkMode ? "#475569" : "#E5E7EB"}`,
                   borderRadius: "12px",
-                  backgroundColor: "white",
-                  color: "#374151",
+                  backgroundColor: isDarkMode ? "#334155" : "white",
+                  color: isDarkMode ? "#F8FAFC" : "#374151",
                   fontWeight: "700",
                   fontSize: "14px",
                   cursor: "pointer",
@@ -740,6 +761,7 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={confirmUpdate}
                 style={{
                   flex: 1,
@@ -765,9 +787,6 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
           order={order}
           onClose={() => setShowDetailsModal(false)}
           isDarkMode={isDarkMode}
-          onMarkReady={() => {}}
-          onPrintBill={() => {}}
-          onSendBill={() => {}}
         />
       )}
     </div>

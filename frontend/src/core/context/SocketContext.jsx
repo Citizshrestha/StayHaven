@@ -21,6 +21,7 @@ import { createContext, useContext, useEffect, useState, useCallback, useRef } f
 import { useLocation } from "react-router-dom";
 import { io } from "socket.io-client";
 import { getActiveProperty, getCurrentStaffUser } from "../api/services/staffAccount.service";
+import { getGuestAccessToken, getStaffAccessToken } from "../utils/authSession";
 import { getSocketUrl } from "../utils/apiConfig";
 import { refreshSession } from "../api/client";
 import { useStaffAuth } from "./StaffAuthContext";
@@ -33,7 +34,7 @@ const computeIdentityKey = () => {
   const staffUser = getCurrentStaffUser();
   if (staffUser?._id) return `staff:${staffUser._id}:${getActiveProperty()?._id || ""}`;
   const guestUserId = localStorage.getItem("userId");
-  if (localStorage.getItem("accessToken") && guestUserId && localStorage.getItem("role") === "guest") {
+  if (getGuestAccessToken() && guestUserId && localStorage.getItem("role") === "guest") {
     return `guest:${guestUserId}`;
   }
   const qr = localStorage.getItem("guestSessionId");
@@ -86,7 +87,7 @@ export const SocketProvider = ({ children }) => {
     const activeProperty = getActiveProperty();
 
     // Registered guest detection
-    const guestToken = localStorage.getItem("accessToken");
+    const guestToken = getGuestAccessToken();
     const guestUserId = localStorage.getItem("userId");
     const guestRole = localStorage.getItem("role");
 
@@ -122,10 +123,7 @@ export const SocketProvider = ({ children }) => {
 
     // Access token used by the server to verify the handshake identity and
     // authorize hotel-room joins. QR guests have no token and connect anonymously.
-    // sessionStorage is the primary store (see StaffAuthContext) — read it
-    // first, falling back to localStorage only for any pre-existing session
-    // written there before that fallback was removed.
-    const staffAccessToken = sessionStorage.getItem("staffAccessToken");
+    const staffAccessToken = getStaffAccessToken();
 
     // Build auth payload — QR guests connect without credentials
     const authPayload = isStaffUser
@@ -151,8 +149,8 @@ export const SocketProvider = ({ children }) => {
     // captured when the socket was created.
     const currentAuth = (cb) => cb({
       ...authPayload,
-      ...(isStaffUser ? { token: sessionStorage.getItem("staffAccessToken") || undefined } : {}),
-      ...(isGuestUser ? { token: localStorage.getItem("accessToken") || undefined } : {}),
+      ...(isStaffUser ? { token: getStaffAccessToken() || undefined } : {}),
+      ...(isGuestUser ? { token: getGuestAccessToken() || undefined } : {}),
     });
 
     // Create socket connection

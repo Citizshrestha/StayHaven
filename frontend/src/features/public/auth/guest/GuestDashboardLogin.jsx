@@ -6,13 +6,14 @@
  */
 
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
 import { login, googleLogin } from '../../../../core/api/services/auth.service';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
+import { isGuestSessionValid } from '../../../../core/utils/authSession';
 import { toast } from 'react-toastify';
 import { Lock, Mail, Eye, EyeOff, ArrowRight, Shield, Clock, Star, Info } from 'lucide-react';
-import { finishSignIn, staffAccountFrom } from './afterSignIn';
+import { finishSignIn, paymentAttemptFrom, safeReturnPath, staffAccountFrom } from './afterSignIn';
 import GuestAuthLayout from './GuestAuthLayout';
 import StaffAccountNotice from './StaffAccountNotice';
 
@@ -43,6 +44,19 @@ const GuestDashboardLogin = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [staffNotice, setStaffNotice] = useState(null);
+
+  // Already signed in within the 24-hour session window: navigate directly to
+  // the guest dashboard (or pending payment/deep-link), unless switching emails.
+  const linkEmail = (new URLSearchParams(location.search).get('email') || '').trim().toLowerCase();
+  const storedEmail = (localStorage.getItem('email') || '').trim().toLowerCase();
+  const switchingEmail = Boolean(linkEmail && storedEmail && linkEmail !== storedEmail);
+  if (isGuestSessionValid() && localStorage.getItem('role') === 'guest' && !switchingEmail) {
+    const attempt = paymentAttemptFrom(location.search);
+    const dest = attempt
+      ? `/payment-callback?attempt=${attempt}`
+      : (safeReturnPath(location.state?.from) || '/guest-dashboard');
+    return <Navigate to={dest} replace />;
+  }
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;

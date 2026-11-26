@@ -30,11 +30,19 @@ const primaryBtn = 'w-full min-h-[48px] px-6 bg-gradient-to-r from-[#00BFA6] to-
  * PaymentIntent. Card number/CVV are typed directly into Stripe's own iframe (PaymentElement)
  * and never touch this app's server.
  */
-const CardCheckoutForm = ({ amount, onSuccess }) => {
+const CardCheckoutForm = ({ onSuccess, onStateChange }) => {
   const stripe = useStripe();
   const elements = useElements();
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
+
+  useEffect(() => {
+    onStateChange?.({ ready: Boolean(stripe && elements), submitting });
+  }, [stripe, elements, submitting, onStateChange]);
+
+  useEffect(() => () => {
+    onStateChange?.({ ready: false, submitting: false });
+  }, [onStateChange]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -79,16 +87,13 @@ const CardCheckoutForm = ({ amount, onSuccess }) => {
           <span>{formError}</span>
         </div>
       )}
-      <button type="submit" disabled={!stripe || submitting} className={primaryBtn}>
-        {submitting ? (<><Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> Processing...</>) : (<><Lock className="w-5 h-5" aria-hidden="true" /> Pay {formatRs(amount)}</>)}
-      </button>
     </form>
   );
 };
 
 CardCheckoutForm.propTypes = {
-  amount: PropTypes.number.isRequired,
   onSuccess: PropTypes.func.isRequired,
+  onStateChange: PropTypes.func,
 };
 
 const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, onPaymentError }) => {
@@ -99,6 +104,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   const [errorMessage, setErrorMessage] = useState('');
   const [cardClientSecret, setCardClientSecret] = useState(null);
   const [cardBookingInfo, setCardBookingInfo] = useState(null);
+  const [cardFormState, setCardFormState] = useState({ ready: false, submitting: false });
   const [confirmedIntentId, setConfirmedIntentId] = useState(null);
   const [gatewayConfig, setGatewayConfig] = useState(null);
   const [configLoading, setConfigLoading] = useState(true);
@@ -163,6 +169,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
     setErrorMessage('');
     setCardClientSecret(null);
     setCardBookingInfo(null);
+    setCardFormState({ ready: false, submitting: false });
     setConfirmedIntentId(null);
     setSubmittedBooking(null);
     submittingRef.current = false;
@@ -323,7 +330,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   };
 
   const showMethodStep = !paymentStatus && authenticated && !cardClientSecret;
-  const locked = processing || paymentStatus === 'redirecting';
+  const locked = processing || cardFormState.submitting || paymentStatus === 'redirecting';
 
   const footer = showMethodStep ? (
     <div className="flex items-center gap-3">
@@ -343,8 +350,17 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
       </button>
     </div>
   ) : (cardClientSecret && !paymentStatus) ? (
-    <button type="submit" form="card-checkout-form" className={primaryBtn}>
-      <Lock className="w-5 h-5" aria-hidden="true" /> Pay {formatRs(amount)}
+    <button
+      type="submit"
+      form="card-checkout-form"
+      disabled={!cardFormState.ready || cardFormState.submitting}
+      className={primaryBtn}
+    >
+      {cardFormState.submitting ? (
+        <><Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> Processing...</>
+      ) : (
+        <><Lock className="w-5 h-5" aria-hidden="true" /> Pay {formatRs(amount)}</>
+      )}
     </button>
   ) : null;
 
@@ -473,11 +489,20 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
 
         {!paymentStatus && authenticated && cardClientSecret && stripePromise && (
           <div className="space-y-4">
-            <button type="button" onClick={() => { setCardClientSecret(null); setCardBookingInfo(null); }} className="min-h-[44px] text-sm font-semibold text-[#00A896] underline">
+            <button
+              type="button"
+              disabled={cardFormState.submitting}
+              onClick={() => {
+                setCardClientSecret(null);
+                setCardBookingInfo(null);
+                setCardFormState({ ready: false, submitting: false });
+              }}
+              className="min-h-[44px] text-sm font-semibold text-[#00A896] underline disabled:opacity-50 disabled:cursor-not-allowed"
+            >
               &larr; Change payment method
             </button>
             <Elements options={{ clientSecret: cardClientSecret }} stripe={stripePromise}>
-              <CardCheckoutForm amount={amount} onSuccess={handleCardPaymentConfirmed} />
+              <CardCheckoutForm onSuccess={handleCardPaymentConfirmed} onStateChange={setCardFormState} />
             </Elements>
           </div>
         )}

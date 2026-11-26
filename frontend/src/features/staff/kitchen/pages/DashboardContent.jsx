@@ -57,7 +57,7 @@ const DashboardContent = ({
     {
       id: "new",
       label: "New",
-      count: activeOrders.filter((o) => o.status === "new" || o.status === "pending").length,
+      count: activeOrders.filter((o) => o.status === "new" || o.status === "pending" || o.status === "confirmed").length,
       Icon: Bell,
       activeColor: TAB_TEAL,
       activeBg: TAB_TEAL,
@@ -133,25 +133,30 @@ const DashboardContent = ({
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
+        gap: "12px",
         marginBottom: "24px",
       }}>
         {/* Filter Tabs - Redesigned */}
-        <div style={{
-          display: "flex",
-          gap: isMobile ? "6px" : "8px",
-          overflowX: "auto",
-          paddingBottom: "4px",
-          paddingLeft: isMobile ? "10px" : "16px",
-          paddingRight: isMobile ? "10px" : "8px",
-          marginLeft: isMobile ? "-10px" : "-16px",
-          marginRight: isMobile ? "-10px" : "0",
-          WebkitOverflowScrolling: "touch",
-          scrollbarWidth: "none",
-          msOverflowStyle: "none",
-          flex: 1,
-        }}>
+        <div
+          className="kitchen-filter-tabs"
+          style={{
+            display: "flex",
+            gap: isMobile ? "6px" : "8px",
+            overflowX: "auto",
+            minWidth: 0,
+            paddingBottom: "4px",
+            paddingLeft: isMobile ? "10px" : "16px",
+            paddingRight: isMobile ? "10px" : "8px",
+            marginLeft: isMobile ? "-10px" : "-16px",
+            marginRight: isMobile ? "-10px" : "0",
+            WebkitOverflowScrolling: "touch",
+            scrollbarWidth: "none",
+            msOverflowStyle: "none",
+            flex: 1,
+          }}
+        >
         <style>{`
-          div::-webkit-scrollbar {
+          .kitchen-filter-tabs::-webkit-scrollbar {
             display: none;
           }
         `}</style>
@@ -168,7 +173,7 @@ const DashboardContent = ({
                 fontWeight: "500",
                 fontSize: "13px",
                 backgroundColor: isActive ? filter.activeBg : (isDarkMode ? "#1E293B" : "white"),
-                color: isActive ? "white" : "#64748b",
+                color: isActive ? "white" : (isDarkMode ? "#CBD5E1" : "#64748b"),
                 transition: "all 0.2s ease",
                 whiteSpace: "nowrap",
                 display: "inline-flex",
@@ -187,8 +192,8 @@ const DashboardContent = ({
                 <span style={{
                   backgroundColor: isActive
                     ? "rgba(255,255,255,0.25)"
-                    : "#e2e8f0",
-                  color: isActive ? "white" : "#64748b",
+                    : (isDarkMode ? "#334155" : "#e2e8f0"),
+                  color: isActive ? "white" : (isDarkMode ? "#E2E8F0" : "#64748b"),
                   padding: "1px 7px",
                   borderRadius: "10px",
                   fontSize: "11px",

@@ -85,6 +85,8 @@ const Sidebar = ({
   const showLogo = Boolean(hotel?.logo) && !logoFailed;
   const adminName = staffUser?.fullname || 'Admin';
   const avatarInitial = adminName.charAt(0).toUpperCase();
+  const actorRole = String(staffUser?.role?.name || staffUser?.role || staffUser?.companyRole || '').toLowerCase();
+  const canManageHotelFinanceSettings = actorRole === 'owner' || actorRole === 'hoteladmin' || actorRole === 'admin';
 
   const handleNav = (id) => {
     onNavigate(id);
@@ -155,8 +157,12 @@ const Sidebar = ({
 
         <span className={styles.sectionLabel}>Finance</span>
         <NavItem {...nav} id="billing" label="Billing & Payments" Icon={CreditCard} iconClass="iconBilling" />
-        <NavItem {...nav} id="payments" label="Payment Settings" Icon={Wallet} iconClass="iconBilling" />
-        <NavItem {...nav} id="stayhaven-bills" label="StayHaven Bills" Icon={Receipt} iconClass="iconBilling" />
+        {canManageHotelFinanceSettings && (
+          <NavItem {...nav} id="payments" label="Payment Settings" Icon={Wallet} iconClass="iconBilling" />
+        )}
+        {canManageHotelFinanceSettings && (
+          <NavItem {...nav} id="stayhaven-bills" label="StayHaven Bills" Icon={Receipt} iconClass="iconBilling" />
+        )}
         <NavItem {...nav} id="guests" label="Guests" Icon={Star} iconClass="iconLoyalty" />
 
         <span className={styles.sectionLabel}>Insights</span>

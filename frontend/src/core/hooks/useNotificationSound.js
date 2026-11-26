@@ -6,6 +6,7 @@ import {
   installGestureUnlock,
   unlockAudio,
 } from "../audio/alertSounds";
+import { getStaffRole } from "../utils/authSession";
 
 // Maps a sound type to the "ALERT TYPES" chip that governs it in the waiter /
 // kitchen Settings > Notifications. Types not listed (e.g. waiter calls) are
@@ -29,7 +30,7 @@ const readJSON = (key) => {
  * Read from storage on every call so a change in Settings applies instantly.
  */
 export const isSoundEnabledInSettings = (type) => {
-  const role = sessionStorage.getItem("staffRole");
+  const role = getStaffRole();
 
   if (role === "receptionist") {
     const settings = readJSON("receptionSettings");

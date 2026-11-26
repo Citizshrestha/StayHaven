@@ -468,9 +468,9 @@ export const OFFERS = [
 ];
 
 export const MEMBERSHIPS = [
-  { tierName: "Silver", price: 2999, billingCycle: "yearly", description: "For occasional travellers.", features: ["5% off room rates at partner hotels", "Free early check-in when available", "Member-only offers by e-mail"], highlightFeature: "5% off every stay", color: "#94A3B8", isPopular: false },
-  { tierName: "Gold", price: 5999, billingCycle: "yearly", description: "For regular travellers within Nepal.", features: ["10% off room rates at partner hotels", "Free late check-out until 2 pm", "One free airport pickup a year", "Priority support"], highlightFeature: "10% off and late check-out", color: "#D97706", isPopular: true },
-  { tierName: "Platinum", price: 11999, billingCycle: "yearly", description: "For frequent guests and business travellers.", features: ["15% off room rates at partner hotels", "Room upgrade when available", "Two free airport pickups a year", "Dedicated support line"], highlightFeature: "15% off and upgrades", color: "#7C3AED", isPopular: false },
+  { tierName: "Silver", price: 2999, discountPercent: 5, billingCycle: "yearly", description: "For occasional travellers.", features: ["5% off room rates at partner hotels", "Free early check-in when available", "Member-only offers by e-mail"], highlightFeature: "5% off every stay", color: "#94A3B8", isPopular: false },
+  { tierName: "Gold", price: 5999, discountPercent: 10, billingCycle: "yearly", description: "For regular travellers within Nepal.", features: ["10% off room rates at partner hotels", "Free late check-out until 2 pm", "One free airport pickup a year", "Priority support"], highlightFeature: "10% off and late check-out", color: "#D97706", isPopular: true },
+  { tierName: "Platinum", price: 11999, discountPercent: 15, billingCycle: "yearly", description: "For frequent guests and business travellers.", features: ["15% off room rates at partner hotels", "Room upgrade when available", "Two free airport pickups a year", "Dedicated support line"], highlightFeature: "15% off and upgrades", color: "#7C3AED", isPopular: false },
 ];
 
 export const ABOUT = {

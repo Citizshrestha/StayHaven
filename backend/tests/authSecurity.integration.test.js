@@ -48,6 +48,9 @@ test('signup, reset, sessions, and socket isolation reject privilege bypasses', 
       assert.equal((await call(auth.verifySignupOtp, { userId: pending.email, otp: '583920' })).status, 404);
       const login = await call(auth.loginUser, { email: pending.email, password });
       assert.equal(login.status, 200);
+      assert.equal(login.cookies.guestRefreshToken, login.cookies.refreshToken, 'guest login sets scoped guestRefreshToken cookie');
+      const decodedAccess = jwt.verify(login.payload.accessToken, process.env.JWT_ACCESS_SECRET);
+      assert.ok(decodedAccess.exp - decodedAccess.iat >= 24 * 60 * 60, 'guest access token stays valid for at least 24 hours');
       const oldRefresh = login.cookies.refreshToken;
       assert.equal((await call(auth.refreshAccessToken, {}, { refreshToken: login.payload.accessToken })).status, 401);
       const rotations = await Promise.all([1, 2].map(() => call(auth.refreshAccessToken, {}, { refreshToken: oldRefresh })));
@@ -56,6 +59,22 @@ test('signup, reset, sessions, and socket isolation reject privilege bypasses', 
       assert.equal(refreshed.status, 200);
       assert.notEqual(refreshed.cookies.refreshToken, oldRefresh, 'rotation is unique even within the same second');
       assert.notEqual((await call(auth.refreshAccessToken, {}, { refreshToken: oldRefresh })).status, 200);
+      // Explicit guest logout with an expired access token still revokes the refresh session
+      const expiredGuestAccess = jwt.sign({ id: String(user._id), type: 'access', exp: Math.floor(Date.now() / 1000) - 60 }, process.env.JWT_ACCESS_SECRET);
+      let logoutStatus = 200;
+      const logoutCookies = {};
+      await auth.logoutUser(
+        { body: {}, cookies: { guestRefreshToken: refreshed.cookies.guestRefreshToken, staffRefreshToken: 'keep-staff' }, query: {}, headers: { authorization: `Bearer ${expiredGuestAccess}` } },
+        { status(code) { logoutStatus = code; return this; }, json() { return this; }, cookie(name, val) { logoutCookies[name] = val; return this; } },
+        (err) => { if (err) throw err; }
+      );
+      assert.equal(logoutStatus, 200);
+      assert.equal(logoutCookies.guestRefreshToken, '');
+      assert.equal(logoutCookies.staffRefreshToken, undefined, 'guest logout must not clear a concurrent staff cookie');
+      assert.equal((await call(auth.refreshAccessToken, {}, { guestRefreshToken: refreshed.cookies.guestRefreshToken })).status, 401, 'logged-out guest refresh token cannot revive session');
+      // Re-login so the password-reset revocation assertion below tests an active refresh token
+      const relogin = await call(auth.loginUser, { email: pending.email, password });
+      refreshed.cookies.refreshToken = relogin.cookies.refreshToken;
       await OTP.create({ email: user.email, otp: '746295', type: 'password-reset', expiresAt: new Date(Date.now() + 600000) });
       assert.equal((await call(auth.verifyResetPasswordOtp, { userId: 'malformed', otp: '746295' })).status, 400);
       const verified = await call(auth.verifyResetPasswordOtp, { userId: String(user._id), otp: '746295' });

@@ -121,6 +121,9 @@ export const getDashboardOverview = asyncHandler(async (req, res) => {
             status: activeBooking.status,
             isCheckedIn: activeBooking.status === "Checked-In",
             nightsLeft,
+            // The whole stay; Extend Stay's "Total Nights" adds to it
+            durationNights: activeBooking.durationNights ||
+              Math.max(1, Math.ceil((new Date(activeBooking.checkOut) - new Date(activeBooking.checkIn)) / (1000 * 60 * 60 * 24))),
           }
         : null,
       pastBookingsCount,
@@ -1630,7 +1633,7 @@ export const getGuestRequests = asyncHandler(async (req, res) => {
   const query = { "guestInfo.userId": req.user._id };
 
   if (status && status !== "all") {
-    query.status = status;
+    query.status = status === "in-progress" ? "assigned" : status;
   }
 
   const [requests, total] = await Promise.all([

@@ -17,4 +17,37 @@ export const authCookieBase = () => {
   };
 };
 
+export const SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const ACCESS_COOKIE_MAX_AGE = SESSION_DURATION_MS;
 export const REFRESH_COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+
+// Separate refresh cookies for staff vs guest so signing into both portals in
+// the same browser never overwrites the other's refresh token. The legacy
+// `refreshToken` cookie is still written alongside for backwards compatibility.
+export const STAFF_REFRESH_COOKIE = "staffRefreshToken";
+export const GUEST_REFRESH_COOKIE = "guestRefreshToken";
+export const LEGACY_REFRESH_COOKIE = "refreshToken";
+
+export const setScopedRefreshCookies = (res, scope, refreshToken) => {
+  const opts = { ...authCookieBase(), maxAge: REFRESH_COOKIE_MAX_AGE };
+  const scopedName = scope === "staff" ? STAFF_REFRESH_COOKIE : GUEST_REFRESH_COOKIE;
+  res.cookie(scopedName, refreshToken, opts);
+  res.cookie(LEGACY_REFRESH_COOKIE, refreshToken, opts);
+};
+
+export const readScopedRefreshCookie = (req, scope) => {
+  const scopedName = scope === "staff" ? STAFF_REFRESH_COOKIE : GUEST_REFRESH_COOKIE;
+  return req.cookies?.[scopedName] || req.cookies?.[LEGACY_REFRESH_COOKIE] || null;
+};
+
+export const clearScopedRefreshCookies = (res, req, scope) => {
+  const expired = { ...authCookieBase(), expires: new Date(0) };
+  const scopedName = scope === "staff" ? STAFF_REFRESH_COOKIE : GUEST_REFRESH_COOKIE;
+  const otherName = scope === "staff" ? GUEST_REFRESH_COOKIE : STAFF_REFRESH_COOKIE;
+  res.cookie(scopedName, "", expired);
+  // Only clear the legacy shared cookie when the other portal isn't holding a
+  // distinct refresh token in the same browser.
+  if (!req?.cookies?.[otherName] || req.cookies?.[LEGACY_REFRESH_COOKIE] === req.cookies?.[scopedName]) {
+    res.cookie(LEGACY_REFRESH_COOKIE, "", expired);
+  }
+};

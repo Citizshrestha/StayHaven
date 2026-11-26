@@ -25,6 +25,10 @@ export const cancelCounterOrder = (orderId, guestSessionId) => axiosClient
   .post(`/api/v1/guest/order/${encodeURIComponent(orderId)}/cancel`, { guestSessionId })
   .then((r) => r.data, fail);
 
+export const submitCounterFeedback = (orderId, payload) => axiosClient
+  .post(`/api/v1/guest/order/${encodeURIComponent(orderId)}/feedback`, payload)
+  .then((r) => r.data, fail);
+
 // ---- Front of house ----
 export const getTakeawayRequests = (hotelId) => axiosClient
   .get('/api/v1/staff/orders/takeaway-requests', { params: { hotelId } })

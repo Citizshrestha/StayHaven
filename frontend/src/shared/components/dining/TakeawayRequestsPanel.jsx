@@ -4,6 +4,7 @@ import { Check, Phone, ShoppingBag, UtensilsCrossed, X } from 'lucide-react';
 import { useSocket } from '../../../core/context/SocketContext';
 import useNotificationSound from '../../../core/hooks/useNotificationSound';
 import { getTakeawayRequests, confirmTakeaway, rejectTakeaway } from '../../../core/api/services/counterOrders.service';
+import { getActiveHotelId } from '../../../core/utils/authSession';
 import './TakeawayRequestsPanel.css';
 
 /**
@@ -13,16 +14,7 @@ import './TakeawayRequestsPanel.css';
  * bill. Shown to receptionists, waiters and managers; hidden when empty.
  */
 
-const activeHotelId = () => {
-  try {
-    const raw = sessionStorage.getItem('activeProperty');
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return typeof parsed === 'string' ? parsed : parsed?._id || null;
-  } catch {
-    return null;
-  }
-};
+const activeHotelId = () => getActiveHotelId();
 
 const ago = (date) => {
   const mins = Math.max(0, Math.round((Date.now() - new Date(date).getTime()) / 60000));

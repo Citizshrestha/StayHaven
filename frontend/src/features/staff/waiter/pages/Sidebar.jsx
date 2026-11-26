@@ -65,15 +65,17 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
   };
 
   const profileSectionStyle = {
-    padding: "24px 24px 32px 24px",
+    padding: "22px 20px 20px 20px",
+    marginBottom: "12px",
+    borderBottom: "1px solid var(--border-color)",
     display: "flex",
     alignItems: "center",
     gap: "12px",
   };
 
   const profileImageStyle = {
-    width: "48px",
-    height: "48px",
+    width: "44px",
+    height: "44px",
     borderRadius: "50%",
     objectFit: "cover",
     flexShrink: 0,
@@ -81,42 +83,43 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
 
   const navSectionStyle = {
     flex: 1,
-    padding: "0 16px",
+    padding: "4px 14px",
     display: "flex",
     flexDirection: "column",
-    gap: "8px",
+    gap: "6px",
   };
 
   const bottomSectionStyle = {
-    padding: "24px 16px",
+    padding: "16px 14px 20px",
     display: "flex",
     flexDirection: "column",
-    gap: "8px",
-    borderTop: "1px solid transparent",
+    gap: "6px",
+    borderTop: "1px solid var(--border-color)",
   };
 
   const getMenuItemStyle = (isActive) => ({
     width: "100%",
-    padding: "12px 20px",
+    padding: "11px 16px",
     borderRadius: "12px",
     display: "flex",
     alignItems: "center",
-    gap: "16px",
-    transition: "all 0.2s ease",
-    border: "none",
+    gap: "14px",
+    border: isActive
+      ? (isDark ? "1px solid rgba(52, 211, 153, 0.28)" : "1px solid rgba(16, 185, 129, 0.22)")
+      : "1px solid transparent",
     outline: "none",
     cursor: "pointer",
     backgroundColor: isActive ? "var(--color-accent-light)" : "transparent",
-    color: isActive ? "var(--color-primary)" : (isDark ? "#E5E7EB" : "#374151"),
-    fontWeight: isActive ? "600" : "500",
+    color: isActive ? (isDark ? "#34D399" : "#047857") : (isDark ? "#CBD5E1" : "#374151"),
+    fontWeight: isActive ? "700" : "500",
   });
 
   const badgeStyle = {
     marginLeft: "auto",
-    minWidth: "20px",
-    height: "20px",
-    padding: "0 6px",
-    backgroundColor: "#10B981",
+    minWidth: "22px",
+    height: "22px",
+    padding: "0 7px",
+    backgroundColor: isDark ? "#059669" : "#10B981",
     color: "#FFFFFF",
     borderRadius: "9999px",
     fontSize: "11px",
@@ -146,7 +149,8 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
               alignItems: "center",
               justifyContent: "center",
               backgroundColor: "var(--color-accent-light)",
-              color: "var(--color-primary)",
+              border: isDark ? "1px solid rgba(52, 211, 153, 0.3)" : "1px solid rgba(16, 185, 129, 0.2)",
+              color: isDark ? "#34D399" : "#047857",
               fontWeight: "700",
               fontSize: "16px",
             }}
@@ -157,20 +161,23 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
           </div>
         )}
         <div style={{ minWidth: 0 }}>
-          <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "700", color: isDark ? "#F8FAFC" : "#0F172A" }}>
+          <h3 style={{ margin: 0, fontSize: "15px", fontWeight: "700", color: isDark ? "#F8FAFC" : "#0F172A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {staffUser?.fullname ?? "Staff Member"}
           </h3>
-          <p style={{ margin: 0, fontSize: "14px", color: isDark ? "#CBD5E1" : "#334155", textTransform: "capitalize" }}>{staffUser?.role ?? "Waiter"}</p>
+          <p style={{ margin: "1px 0 0 0", fontSize: "13px", color: isDark ? "#94A3B8" : "#475569", textTransform: "capitalize" }}>{staffUser?.role ?? "Waiter"}</p>
           {
             activeProperty?.name && (
               <p style={{
                 margin: "4px 0 0 0",
                 fontSize: "12px",
-                color: "var(--color-primary)",
+                color: isDark ? "#34D399" : "#059669",
                 fontWeight: "600",
                 display: "flex",
                 alignItems: "center",
-                gap: "4px"
+                gap: "4px",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
               }}>
                 🏨 {activeProperty.name}
               </p>
@@ -184,22 +191,24 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
         {/* Dashboard Button */}
         <button
           data-view="dashboard"
+          className={`waiter-nav-btn${activeView === "dashboard" ? " is-active" : ""}`}
           style={getMenuItemStyle(activeView === "dashboard")}
           onClick={() => handleMenuClick("dashboard")}
         >
-          <LayoutDashboard size={20} />
+          <LayoutDashboard size={19} />
           <span style={{ fontSize: "14px" }}>Dashboard</span>
         </button>
 
-        {/* Assigned Tables Button - Only for waiters, not chiefs */}
+        {/* Assigned Areas Button - Only for waiters, not chiefs */}
         {!isChief && (
           <button
             data-view="assignedTables"
+            className={`waiter-nav-btn${activeView === "assignedTables" ? " is-active" : ""}`}
             style={getMenuItemStyle(activeView === "assignedTables")}
             onClick={() => handleMenuClick("assignedTables")}
           >
-            <UtensilsCrossed size={20} />
-            <span style={{ fontSize: "14px" }}>Assigned Tables</span>
+            <UtensilsCrossed size={19} />
+            <span style={{ fontSize: "14px" }}>Assigned Areas</span>
           </button>
         )}
 
@@ -207,10 +216,11 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
         {!isChief && (
           <button
             data-view="bills"
+            className={`waiter-nav-btn${activeView === "bills" ? " is-active" : ""}`}
             style={getMenuItemStyle(activeView === "bills")}
             onClick={() => handleMenuClick("bills")}
           >
-            <Receipt size={20} />
+            <Receipt size={19} />
             <span style={{ fontSize: "14px" }}>Bills</span>
           </button>
         )}
@@ -218,10 +228,11 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
         {/* Notifications Button */}
         <button
           data-view="notifications"
+          className={`waiter-nav-btn${activeView === "notifications" ? " is-active" : ""}`}
           style={getMenuItemStyle(activeView === "notifications")}
           onClick={() => handleMenuClick("notifications")}
         >
-          <Bell size={20} />
+          <Bell size={19} />
           <span style={{ fontSize: "14px" }}>Notifications</span>
           {notificationCount > 0 && (
             <span style={badgeStyle}>{notificationCount > 99 ? '99+' : notificationCount}</span>
@@ -232,10 +243,11 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
         {!isChief && (
           <button
             data-view="waiterCalls"
+            className={`waiter-nav-btn${activeView === "waiterCalls" ? " is-active" : ""}`}
             style={getMenuItemStyle(activeView === "waiterCalls")}
             onClick={() => handleMenuClick("waiterCalls")}
           >
-            <Phone size={20} />
+            <Phone size={19} />
             <span style={{ fontSize: "14px" }}>Guest Calls</span>
             {waiterCallCount > 0 && (
               <span style={badgeStyle}>{waiterCallCount > 99 ? '99+' : waiterCallCount}</span>
@@ -246,10 +258,11 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
         {/* Messages Button */}
         <button
           data-view="messages"
+          className="waiter-nav-btn"
           style={getMenuItemStyle(false)}
           onClick={() => onMessagingToggle && onMessagingToggle()}
         >
-          <MessageCircle size={20} />
+          <MessageCircle size={19} />
           <span style={{ fontSize: "14px" }}>Messages</span>
           {unreadMessageCount > 0 && (
             <span style={badgeStyle}>{unreadMessageCount > 99 ? '99+' : unreadMessageCount}</span>
@@ -263,19 +276,21 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
       <div style={bottomSectionStyle}>
         <button
           data-view="settings"
+          className={`waiter-nav-btn${activeView === "settings" ? " is-active" : ""}`}
           style={getMenuItemStyle(activeView === "settings")}
           onClick={() => setShowSettings(true)}
         >
-          <Settings size={20} />
+          <Settings size={19} />
           <span style={{ fontSize: "14px" }}>Settings</span>
         </button>
 
         <button
           data-view="logout"
+          className={`waiter-nav-btn${activeView === "logout" ? " is-active" : ""}`}
           style={getMenuItemStyle(activeView === "logout")}
           onClick={handleLogout}
         >
-          <LogOut size={20} />
+          <LogOut size={19} />
           <span style={{ fontSize: "14px" }}>Log Out</span>
         </button>
         {/* Settings Modal */}

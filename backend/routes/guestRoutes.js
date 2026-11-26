@@ -12,6 +12,7 @@ import {
   getTableTab,
   getCounterByToken,
   cancelGuestCounterOrder,
+  submitGuestCounterFeedback,
   getActiveGuestSession,
 } from "../controllers/guestController.js";
 import { createRoomRequest, getRoomRequests } from "../controllers/roomRequestController.js";
@@ -48,9 +49,10 @@ router.post("/order", guestOrderLimiter, createGuestOrder);
 // Track order status
 router.get("/order/:orderId", getGuestOrderStatus);
 
-// Counter (takeaway) QR, and cancelling your own counter order before staff confirm it
+// Counter (takeaway) QR, cancelling before staff confirm, and post-pickup rating
 router.get("/counter/:token", getCounterByToken);
 router.post("/order/:orderId/cancel", writeOperationLimiter, cancelGuestCounterOrder);
+router.post("/order/:orderId/feedback", writeOperationLimiter, submitGuestCounterFeedback);
 
 // Restore this phone's active QR order/table visit (no login required; keyed by unguessable guestSessionId)
 router.get("/active-session", getActiveGuestSession);

@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useSocket } from '../../core/context/SocketContext';
 import { useStaffAuth } from '../../core/context/StaffAuthContext';
+import { getActiveHotelId } from '../../core/utils/authSession';
 import { useTheme } from '../../core/hooks/useTheme';
 import * as messagingApi from '../../core/api/services/messaging.service';
 import EmojiPicker from './EmojiPicker';
@@ -451,17 +452,7 @@ const MessagingPanel = ({
         const firstAssigned = staffUser?.assignedProperties?.[0];
         if (firstAssigned?._id) return firstAssigned._id;
         if (typeof firstAssigned === 'string' && firstAssigned) return firstAssigned;
-        try {
-            const raw = sessionStorage.getItem('activeProperty');
-            if (raw) {
-                const parsed = JSON.parse(raw);
-                return parsed?._id || (typeof parsed === 'string' ? parsed : null);
-            }
-        } catch {
-            const raw = sessionStorage.getItem('activeProperty')?.replace(/"/g, '');
-            if (raw) return raw;
-        }
-        return null;
+        return getActiveHotelId();
     }, [activeProperty, staffUser]);
 
     // Load contacts
@@ -1114,11 +1105,18 @@ const MessagingPanel = ({
         }, 2000);
     };
 
+    const canVoiceCall = useCallback((contact) => {
+        if (!contact?._id || String(contact._id) === String(currentUserId)) return false;
+        if (contact.guestChannel) return false;
+        const contactRole = String(contact.companyRole || contact.role || '').toLowerCase();
+        return contactRole !== 'guest';
+    }, [currentUserId]);
+
     // Initiate call
     const handleCall = async (contact) => {
         if (!contact?._id || !hotelId) return;
-        // Prevent self-call or starting a second call while already in a call
-        if (String(contact._id) === String(currentUserId)) return;
+        // Prevent self-call, calling guests (ChatView has no WebRTC receiver), or double calls
+        if (!canVoiceCall(contact)) return;
         if (activeCallRef.current) return;
 
         unlockAudio(); // Unlock AudioContext on user gesture so sounds work later
@@ -1872,7 +1870,7 @@ const MessagingPanel = ({
                         )}
                     </div>
 
-                    {activeChat?.type === 'direct' && (
+                    {activeChat?.type === 'direct' && canVoiceCall(activeChat.contact) && (
                         <div className="msg-chat-actions">
                             <button
                                 className="msg-chat-action-btn"

@@ -16,6 +16,20 @@ const ensureSecret = (secret, label) => {
   return secret;
 };
 
+// Default persistent session window (24 hours so users stay signed in across
+// browser close and laptop restart without hourly re-authentication).
+export const DEFAULT_ACCESS_TOKEN_TTL = "24h";
+
+export const resolveAccessTokenExpire = () => {
+  const explicit = String(process.env.JWT_SESSION_EXPIRE || "").trim();
+  if (explicit) return explicit;
+  const legacy = String(process.env.JWT_EXPIRE || "").trim();
+  // Existing .env / Render deployments shipped with JWT_EXPIRE=1h; upgrade that
+  // legacy 1-hour default to 24h while still honoring longer custom lifetimes.
+  if (!legacy || /^(1h|60m|3600s?)$/i.test(legacy)) return DEFAULT_ACCESS_TOKEN_TTL;
+  return legacy;
+};
+
 // M-3: tokens carry a `type` claim so a stolen/leaked refresh token can't be
 // replayed as an access token (protect()/refreshAccessToken() both check it).
 export const generateAccessToken = (id) => {
@@ -25,7 +39,7 @@ export const generateAccessToken = (id) => {
   );
 
   return jwt.sign({ id, type: "access" }, secret, {
-    expiresIn: process.env.JWT_EXPIRE || "1h", // 1 hour for better session stability
+    expiresIn: resolveAccessTokenExpire(),
   });
 };
 
