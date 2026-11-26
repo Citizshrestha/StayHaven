@@ -1,6 +1,9 @@
 import { Room } from "../models/room.schema.js";
 import { Booking } from "../models/booking.schema.js";
 import { Order } from "../models/order.schema.js";
+import { roomDeletionBlocker } from "../services/bookingHolds.js";
+import { reconcilePayment } from "../services/walletPaymentService.js";
+import { activeReservationFilter } from "../services/bookingAvailability.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { generateRoomQRCode, refreshStaleQrCodes } from "../utils/qrGenerator.js";
 import { syncRoomCardsSoon } from "../services/housekeepingBoard.js";
@@ -490,17 +493,11 @@ export const deleteRoom = asyncHandler(async (req, res) => {
 
   await assertHotelAccess(req, room.hotel, { roles: HOTEL_ADMIN_ROLES });
 
-  // Check if room has active bookings
-  const activeBookings = await Booking.countDocuments({
-    room: room._id,
-    status: { $in: ['Confirmed', 'Checked-In', 'Pending'] }
-  });
-
-  if (activeBookings > 0) {
-    return res.status(400).json({
-      success: false,
-      message: `Cannot delete room. It has ${activeBookings} active booking(s)`,
-    });
+  // Only real stays block deletion: guests in house, upcoming bookings and
+  // payments still in progress. Abandoned unpaid checkouts are released here.
+  const blocker = await roomDeletionBlocker(room, { refreshWallet: reconcilePayment });
+  if (blocker) {
+    return res.status(409).json({ success: false, reason: blocker.reason, holdEndsAt: blocker.holdEndsAt, message: blocker.message });
   }
 
   const openOrders = await Order.countDocuments({
@@ -508,9 +505,9 @@ export const deleteRoom = asyncHandler(async (req, res) => {
     status: { $in: ["pending", "confirmed", "preparing", "ready"] },
   });
   if (openOrders > 0) {
-    return res.status(400).json({
+    return res.status(409).json({
       success: false,
-      message: `Cannot delete room. It has ${openOrders} open room-service order(s)`,
+      message: `Room ${room.roomNumber} has ${openOrders} room-service order${openOrders === 1 ? "" : "s"} still being prepared or delivered. Finish or cancel ${openOrders === 1 ? "it" : "them"} first.`,
     });
   }
 
@@ -573,13 +570,9 @@ export const getRoomAvailability = asyncHandler(async (req, res) => {
   const bookings = await Booking.find({
     room: id,
     hotel: room.hotel._id,
-    status: { $in: ['Confirmed', 'Checked-In', 'Pending'] },
-    $or: [
-      {
-        checkIn: { $lte: endDate },
-        checkOut: { $gte: startDate }
-      }
-    ]
+    checkIn: { $lte: endDate },
+    checkOut: { $gte: startDate },
+    ...activeReservationFilter(),
   }).select('checkIn checkOut status');
 
   // Build availability calendar

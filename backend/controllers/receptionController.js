@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { ensureBookingGuest, refreshGuestTotals, syncHotelGuests } from "../services/guestRecords.js";
 import { assertCheckoutAllowed, stayBalance, BALANCE_OVERRIDE_ROLES } from "../services/stayCheckout.js";
 import { effectiveRole } from "../utils/roles.js";
 import { Booking } from "../models/booking.schema.js";
@@ -563,6 +564,7 @@ export const performCheckIn = async (req, res) => {
         await Room.findByIdAndUpdate(booking.room._id, { status: "occupied" }, { session });
       }
 
+      if (!booking.guest) await ensureBookingGuest(booking, { session });
       if (booking.guest) {
         await Guest.findByIdAndUpdate(booking.guest._id || booking.guest, {
           status: "In-House",
@@ -663,12 +665,12 @@ export const performCheckOut = async (req, res) => {
           status: "Checked-Out",
           currentBooking: null,
           currentRoom: null,
-          $inc: { totalStays: 1, totalSpent: booking.totalAmount || 0 },
         }, { session });
       }
     });
 
     const booking = await Booking.findById(bookingId).populate("room").populate("guest");
+    if (booking.guest) await refreshGuestTotals([booking.guest]).catch(() => {});
 
     await logActivity({
       hotel: booking.hotel, company: booking.company,
@@ -1029,6 +1031,9 @@ const GUEST_SORTS = {
 export const getGuestInsights = async (req, res) => {
   try {
     const { filter } = getCtx(req);
+    // Paid bookings without a guest record are linked, and stays and spend are
+    // recounted from bookings, invoices and food bills before listing.
+    await syncHotelGuests(filter).catch(() => {});
     const segment = GUEST_SEGMENTS[req.query.segment] ? req.query.segment : "all";
     const sort = GUEST_SORTS[req.query.sort] ? req.query.sort : "spent";
     const limit = clampInt(req.query.limit, 25, 1, 100);
@@ -1110,6 +1115,7 @@ export const getGuestInsights = async (req, res) => {
 export const getGuestsList = async (req, res) => {
   try {
     const { filter, timezone } = getCtx(req);
+    await syncHotelGuests(filter).catch(() => {});
     const { status, tier, search } = req.query;
     
     // Parse pagination params (enforces 100 max limit)

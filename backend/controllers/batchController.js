@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { ensureBookingGuest, refreshGuestTotals } from "../services/guestRecords.js";
 import { Booking } from "../models/booking.schema.js";
 import { Room } from "../models/room.schema.js";
 import { Guest } from "../models/guest.schema.js";
@@ -117,6 +118,7 @@ export const bulkCheckIn = async (req, res) => {
           }
 
           // Update guest status
+          if (!booking.guest) await ensureBookingGuest(booking, { session });
           if (booking.guest) {
             await Guest.findByIdAndUpdate(
               booking.guest._id || booking.guest,
@@ -196,6 +198,7 @@ export const bulkCheckOut = async (req, res) => {
     }
 
     const versionMap = expectedVersions || {};
+    const checkedOutGuests = [];
 
     await session.withTransaction(async () => {
       for (const bookingId of bookingIds) {
@@ -265,12 +268,12 @@ export const bulkCheckOut = async (req, res) => {
                 status: "Checked-Out",
                 currentBooking: null,
                 currentRoom: null,
-                $inc: { totalStays: 1, totalSpent: booking.totalAmount || 0 },
               },
               { session }
             );
           }
 
+          if (booking.guest) checkedOutGuests.push(booking.guest._id || booking.guest);
           results.success.push({
             bookingId,
             bookingRef: booking.bookingId,
@@ -283,6 +286,8 @@ export const bulkCheckOut = async (req, res) => {
         }
       }
     });
+
+    await refreshGuestTotals(checkedOutGuests).catch(() => {});
 
     // Log bulk activity
     if (results.success.length > 0) {

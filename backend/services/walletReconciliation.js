@@ -4,6 +4,7 @@ import { reconcilePayment } from './walletPaymentService.js';
 import { expireDueMemberships, sendMembershipConfirmation } from './membershipService.js';
 import { hotelBillingTick } from './hotelBillingService.js';
 import { guestReminderTick } from './guestReminders.js';
+import { releaseExpiredHolds } from './bookingHolds.js';
 import { sendBookingConfirmationEmail } from './bookingConfirmationService.js';
 import { createLogger } from '../utils/logger.js';
 import { emailConfigured } from '../config/nodemailer.js';
@@ -31,6 +32,8 @@ export async function reconcileWalletBatch() {
   }
   await deliverWalletNotifications();
   try { await expireDueMemberships(); } catch { logger.warn('Membership expiry sweep will retry'); }
+  // Unpaid online bookings whose payment window ended give their dates back.
+  try { await releaseExpiredHolds(); } catch { logger.warn('Booking hold sweep will retry'); }
 }
 
 export async function deliverWalletNotification(attemptOrId) {

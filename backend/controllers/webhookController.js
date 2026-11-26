@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { ensureBookingGuest } from "../services/guestRecords.js";
 import { Booking } from "../models/booking.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { Invoice, generateInvoiceId } from "../models/invoice.schema.js";
@@ -193,6 +194,8 @@ async function finalizeStripeBookingPayment(paymentIntentId, { expectedUserId } 
       const subtotal = quote ? quote.subtotalPaisa / 100 : booking.totalAmount;
       const tax = quote ? quote.taxPaisa / 100 : 0;
       const total = booking.totalAmount;
+      // Every paid booking belongs to a guest record at its hotel (Guests list, spend, repeat stays).
+      const guestId = claimed.guest || await ensureBookingGuest(claimed, { session, email: booking.user?.email });
 
       await Invoice.findOneAndUpdate(
         { booking: booking._id },
@@ -203,6 +206,7 @@ async function finalizeStripeBookingPayment(paymentIntentId, { expectedUserId } 
             hotel: booking.hotel._id,
             company: booking.company,
             booking: booking._id,
+            guest: guestId,
             user: booking.user?._id,
             bookingRef: booking.bookingId,
             guestName: booking.user?.fullname || booking.guestInfo?.name,

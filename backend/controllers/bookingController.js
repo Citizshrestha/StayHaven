@@ -1,4 +1,5 @@
 import { Booking } from "../models/booking.schema.js";
+import { refreshGuestTotals } from "../services/guestRecords.js";
 import { bookingQuote } from '../utils/paymentMoney.js';
 import { getBookingTaxRate } from '../services/bookingTax.js';
 import { assertCheckoutAllowed } from '../services/stayCheckout.js';
@@ -471,8 +472,8 @@ export const expressCheckOut = asyncHandler(async (req, res) => {
       status: "Checked-Out",
       currentBooking: null,
       currentRoom: null,
-      $inc: { totalStays: 1, totalSpent: booking.totalAmount || 0 },
     });
+    await refreshGuestTotals([booking.guest]).catch(() => {});
   }
 
   res.status(200).json({
