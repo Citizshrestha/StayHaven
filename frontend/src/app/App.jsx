@@ -13,6 +13,7 @@ import { fetchCsrfToken } from "../core/utils/csrf";
 import ErrorBoundary from "../shared/components/ErrorBoundary";
 import InstallAppPrompt from "../shared/components/InstallAppPrompt";
 import PwaUpdatePrompt from "../shared/components/PwaUpdatePrompt";
+import ActiveQrOrderBar from "../features/guest/qr-access/ActiveQrOrderBar";
 // ============================================
 // CORE - Context Providers (Global State)
 // ============================================
@@ -487,6 +488,9 @@ const App = () => {
             </NotificationProvider>
           </SocketProvider>
         </StaffAuthProvider>
+
+        {/* Floating live-order bar & auto-resume for anonymous Counter/Table QR guests */}
+        <ActiveQrOrderBar />
 
         {/* PWA install prompt ("Install StayHaven" as a standalone app) */}
         <InstallPromptGate />

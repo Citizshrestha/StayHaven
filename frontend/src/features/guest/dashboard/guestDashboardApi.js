@@ -219,3 +219,19 @@ export const submitReview = (data) => axiosClient.post('/api/v1/guest/portal/rev
 export const getEmailPreferences = () => axiosClient.get('/api/v1/guest/portal/email-preferences').then((r) => r.data);
 export const setEmailPreferences = (stayReminders) =>
   axiosClient.put('/api/v1/guest/portal/email-preferences', { stayReminders }).then((r) => r.data);
+
+/** Download the single-page confirmation PDF for one of the guest's bookings. */
+export const downloadBookingConfirmationPdf = async (bookingId, reference) => {
+  const response = await axiosClient.get(
+    `/api/v1/public/bookings/${encodeURIComponent(bookingId)}/confirmation-pdf`,
+    { responseType: 'blob', timeout: 20000 },
+  );
+  const url = window.URL.createObjectURL(response.data);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `booking-confirmation-${reference || bookingId}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.URL.revokeObjectURL(url);
+};

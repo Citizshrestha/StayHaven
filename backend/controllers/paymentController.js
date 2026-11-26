@@ -720,7 +720,7 @@ async function sendPaymentReceipt({ to, booking, txn, invoice }) {
             </div>
             <div class="detail">
               <span class="label">Remaining Balance:</span>
-              <span class="value">$${Number(invoice.balance || 0).toFixed(2)}</span>
+              <span class="value">NPR ${Number(invoice.balance || 0).toFixed(2)}</span>
             </div>
             ` : ""}
           </div>

@@ -27,7 +27,10 @@ const QR_ORDER_LIMITS = { maxLines: 30, maxQuantity: 20 };
 
 const TABLE_TOKEN = /^TBL-[A-Za-z0-9]{6,64}$/;
 const COUNTER_TOKEN = /^CTR-[a-f0-9]{24}$/;
+const GUEST_SESSION_PATTERN = /^GUEST-[A-Za-z0-9_-]{8,90}$/;
 const PHONE_PATTERN = /^\+?[0-9][0-9\s-]{5,19}$/;
+const ACTIVE_ORDER_WINDOW_MS = 6 * 60 * 60 * 1000;
+const DELIVERED_GRACE_MS = 20 * 60 * 1000;
 
 // Counter (takeaway) orders wait for staff before the kitchen sees them.
 // These caps stop one phone, or a photo of the QR shared around, from
@@ -853,6 +856,7 @@ export const getTableTab = asyncHandler(async (req, res) => {
 // @access  Public
 export const getCounterByToken = asyncHandler(async (req, res) => {
   const { token } = req.params;
+  const guestSessionId = typeof req.query?.guestSessionId === 'string' ? req.query.guestSessionId.trim() : '';
   if (typeof token !== 'string' || !COUNTER_TOKEN.test(token)) {
     return res.status(404).json({ success: false, message: "This QR code is not valid" });
   }
@@ -865,6 +869,29 @@ export const getCounterByToken = asyncHandler(async (req, res) => {
   if (hotel.status !== 'approved' || !hotel.isActive) {
     return res.status(404).json({ success: false, message: "Restaurant is currently unavailable" });
   }
+
+  // If this phone already has a recent order at this counter, return it right away
+  // so re-scanning the QR restores Pickup # without needing a login or cached orderId.
+  let activeOrder = null;
+  if (GUEST_SESSION_PATTERN.test(guestSessionId)) {
+    const cutoff = new Date(Date.now() - ACTIVE_ORDER_WINDOW_MS);
+    const deliveredCutoff = new Date(Date.now() - DELIVERED_GRACE_MS);
+    activeOrder = await Order.findOne({
+      hotel: hotel._id,
+      orderType: 'takeaway',
+      isGuestOrder: true,
+      guestSessionId,
+      createdAt: { $gte: cutoff },
+      $or: [
+        { status: { $in: ['pending', 'confirmed', 'preparing', 'ready'] } },
+        { status: 'delivered', updatedAt: { $gte: deliveredCutoff } },
+      ],
+    })
+      .sort({ createdAt: -1 })
+      .select('orderNumber status items totalPrice orderType createdAt updatedAt readyAt hotel guestSessionId isGuestOrder awaitingCounter pickupMode cancellationReason')
+      .lean();
+  }
+
   res.json({
     success: true,
     data: {
@@ -878,8 +905,107 @@ export const getCounterByToken = asyncHandler(async (req, res) => {
       orderType: 'takeaway',
       // Paused: the page still opens but says to order at the counter.
       open: Boolean(hotel.counterQr?.isActive),
+      ...(activeOrder ? { activeOrder } : {}),
     },
   });
+});
+
+// @desc    Restore this device's active QR order/table visit (no login required)
+// @route   GET /api/v1/guest/active-session?guestSessionId=GUEST-...
+// @access  Public (strictly scoped to the unguessable guestSessionId generated on that phone)
+export const getActiveGuestSession = asyncHandler(async (req, res) => {
+  const guestSessionId = typeof req.query?.guestSessionId === 'string' ? req.query.guestSessionId.trim() : '';
+  if (!GUEST_SESSION_PATTERN.test(guestSessionId)) {
+    return res.json({ success: true, active: false, visit: null });
+  }
+
+  const cutoff = new Date(Date.now() - ACTIVE_ORDER_WINDOW_MS);
+  const deliveredCutoff = new Date(Date.now() - DELIVERED_GRACE_MS);
+
+  const [counterOrder, tableTab] = await Promise.all([
+    Order.findOne({
+      orderType: 'takeaway',
+      isGuestOrder: true,
+      guestSessionId,
+      createdAt: { $gte: cutoff },
+      $or: [
+        { status: { $in: ['pending', 'confirmed', 'preparing', 'ready'] } },
+        { status: 'delivered', updatedAt: { $gte: deliveredCutoff } },
+      ],
+    })
+      .sort({ updatedAt: -1 })
+      .select('_id hotel orderNumber status awaitingCounter pickupMode totalPrice createdAt updatedAt')
+      .lean(),
+    DiningSession.findOne({
+      type: 'dineIn',
+      isActive: true,
+      guestSessionIds: guestSessionId,
+      updatedAt: { $gte: cutoff },
+    })
+      .sort({ updatedAt: -1 })
+      .select('_id hotel table tableNumber totals updatedAt')
+      .lean(),
+  ]);
+
+  const candidates = [];
+
+  if (counterOrder) {
+    const hotel = await Hotel.findOne({ _id: counterOrder.hotel, deletedAt: null, isActive: true, status: 'approved' })
+      .select('name +counterQr.token')
+      .lean();
+    if (hotel?.counterQr?.token) {
+      candidates.push({
+        kind: 'counter',
+        route: `/guest/counter/${hotel.counterQr.token}`,
+        hotelName: hotel.name,
+        orderId: String(counterOrder._id),
+        orderNumber: counterOrder.orderNumber,
+        pickupMode: counterOrder.pickupMode || 'takeaway',
+        awaitingCounter: Boolean(counterOrder.awaitingCounter),
+        status: counterOrder.status,
+        totalPrice: counterOrder.totalPrice || 0,
+        inProgress: counterOrder.status !== 'delivered',
+        updatedAt: counterOrder.updatedAt || counterOrder.createdAt,
+      });
+    }
+  }
+
+  if (tableTab?.table) {
+    const [table, hotel, latestOrder] = await Promise.all([
+      HotelTable.findOne({ _id: tableTab.table, isActive: true, isQrActive: true }).select('uniqueToken tableNumber tableName').lean(),
+      Hotel.findOne({ _id: tableTab.hotel, deletedAt: null, isActive: true, status: 'approved' }).select('name').lean(),
+      Order.findOne({ session: tableTab._id, status: { $ne: 'cancelled' } })
+        .sort({ createdAt: -1 })
+        .select('orderNumber status')
+        .lean(),
+    ]);
+    if (table?.uniqueToken && hotel) {
+      candidates.push({
+        kind: 'table',
+        route: `/guest/table/${table.uniqueToken}`,
+        hotelName: hotel.name,
+        tableLabel: table.tableName || `Table ${table.tableNumber}`,
+        orderNumber: latestOrder?.orderNumber || null,
+        status: latestOrder?.status || 'open',
+        balance: tableTab.totals?.balance ?? 0,
+        orderCount: tableTab.totals?.orderCount || 0,
+        inProgress: true,
+        updatedAt: tableTab.updatedAt,
+      });
+    }
+  }
+
+  if (!candidates.length) {
+    return res.json({ success: true, active: false, visit: null });
+  }
+
+  // Prefer in-progress visits first, then most recently updated.
+  candidates.sort((a, b) => {
+    if (a.inProgress !== b.inProgress) return a.inProgress ? -1 : 1;
+    return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+  });
+
+  return res.json({ success: true, active: true, visit: candidates[0] });
 });
 
 // @desc    Cancel your own counter order while it is still waiting for staff

@@ -2,14 +2,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
-  CalendarDays, CalendarPlus, ChevronRight, CreditCard, MessageSquare, Receipt, RefreshCw, ShoppingBag, UtensilsCrossed, Hotel, CheckCircle2, Star,
+  CalendarDays, CalendarPlus, ChevronRight, CreditCard, Download, MessageSquare, Receipt, RefreshCw, ShoppingBag, UtensilsCrossed, Hotel, CheckCircle2, Star,
 } from 'lucide-react';
 import { useSocket } from '../../../../core/context/SocketContext';
 import ExtendStayModal from '../../../../shared/components/ExtendStayModal';
 import CancelOrderModal from '../../../../shared/components/CancelOrderModal';
 import notificationSoundService from '../../../../core/services/notificationSoundService';
 import { cn } from '../../../../core/utils/cn';
-import { getGuestInvoices, getMyReviews } from '../guestDashboardApi';
+import { downloadBookingConfirmationPdf, getGuestInvoices, getMyReviews } from '../guestDashboardApi';
 import RateStaySheet from '../components/RateStaySheet';
 import { useGuestOverviewContext } from '../hooks/useGuestOverview';
 import { useGuestProfileContext } from '../hooks/useGuestProfile';
@@ -82,6 +82,7 @@ const DashboardView = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [extendOpen, setExtendOpen] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [cancelOrder, setCancelOrder] = useState(null);
   const [announcement, setAnnouncement] = useState('');
   const invoiceRequest = useRef(0);
@@ -170,12 +171,24 @@ const DashboardView = () => {
       loadInvoices();
     };
 
+    const onStayChange = (payload) => {
+      if (payload?.status === 'Checked-In') {
+        const msg = payload.roomNumber
+          ? `Welcome! Checked in to Room ${payload.roomNumber}`
+          : 'Welcome! You are now checked in';
+        toast.success(msg);
+        setAnnouncement(msg);
+        refresh();
+      }
+    };
+
     const unsubs = [
       subscribe('order-placed', onPlaced),
       subscribe('order-status-update', onStatus),
       subscribe('order-status-updated', onStatus),
       subscribe('payment-confirmed', onPayment),
       subscribe('bill-received', onBill),
+      subscribe('stay-status-changed', onStayChange),
     ];
     return () => unsubs.forEach((unsub) => unsub?.());
   }, [subscribe, isConnected, refresh, loadInvoices]);
@@ -195,6 +208,7 @@ const DashboardView = () => {
 
   const data = overview || {};
   const activeBooking = data.activeBooking || null;
+  const isCheckedIn = activeBooking?.status === 'Checked-In';
   const upcoming = (data.upcomingBookings || []).filter((b) => String(b?._id) !== String(activeBooking?._id));
   const activeOrders = (data.recentOrders || []).filter((o) => ACTIVE_ORDER_STATUSES.includes(String(o?.status).toLowerCase()));
   const activeOrderCount = Math.max(Number(data.pendingOrdersCount) || 0, activeOrders.length);
@@ -202,6 +216,18 @@ const DashboardView = () => {
   const username = profile?.fullname || localStorage.getItem('username') || 'Guest';
   const updatedLabel = lastRefreshedAt ? `Updated ${formatRelative(lastRefreshedAt, now)}` : 'Updating…';
   const busy = refreshing || pulling;
+
+  const handleDownloadPdf = async () => {
+    if (!activeBooking?._id || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await downloadBookingConfirmationPdf(activeBooking._id, activeBooking.confirmationCode || activeBooking.bookingId);
+    } catch {
+      toast.error('Could not download confirmation PDF. Please try again.');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   const hero = (
     <section
@@ -230,11 +256,17 @@ const DashboardView = () => {
       {activeBooking ? (
         <>
           <p className="g-body text-white/95 mt-2">
-            {[
-              activeBooking.hotel?.name,
-              activeBooking.room?.roomNumber && `Room ${activeBooking.room.roomNumber}`,
-              `${activeBooking.nightsLeft || 0} night${activeBooking.nightsLeft === 1 ? '' : 's'} left`,
-            ].filter(Boolean).join(' · ')}
+            {isCheckedIn
+              ? [
+                  activeBooking.hotel?.name,
+                  activeBooking.room?.roomNumber && `Room ${activeBooking.room.roomNumber}`,
+                  `${activeBooking.nightsLeft || 0} night${activeBooking.nightsLeft === 1 ? '' : 's'} left`,
+                ].filter(Boolean).join(' · ')
+              : [
+                  activeBooking.hotel?.name,
+                  'Upcoming stay',
+                  `Check-in from ${activeBooking.hotel?.policies?.checkIn || '2:00 PM'}`,
+                ].filter(Boolean).join(' · ')}
           </p>
           <dl className="grid grid-cols-3 gap-2 sm:gap-3 mt-5">
             {[
@@ -248,14 +280,36 @@ const DashboardView = () => {
               </div>
             ))}
           </dl>
-          <button
-            type="button"
-            onClick={() => setExtendOpen(true)}
-            className="mt-5 inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-(--g-radius-sm) bg-white text-(--g-on-hero-action) g-small font-semibold hover:bg-white/90 transition-colors duration-150 ease-out"
-          >
-            <CalendarPlus className="w-4 h-4" aria-hidden="true" />
-            Extend Stay
-          </button>
+          {isCheckedIn ? (
+            <button
+              type="button"
+              onClick={() => setExtendOpen(true)}
+              className="mt-5 inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-(--g-radius-sm) bg-white text-(--g-on-hero-action) g-small font-semibold hover:bg-white/90 transition-colors duration-150 ease-out"
+            >
+              <CalendarPlus className="w-4 h-4" aria-hidden="true" />
+              Extend Stay
+            </button>
+          ) : (
+            <div className="mt-5 flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => navigate(`/guest-dashboard/bookings?booking=${encodeURIComponent(activeBooking._id)}`)}
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-(--g-radius-sm) bg-white text-(--g-on-hero-action) g-small font-semibold hover:bg-white/90 transition-colors duration-150 ease-out"
+              >
+                <CalendarDays className="w-4 h-4" aria-hidden="true" />
+                View Booking
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={downloadingPdf}
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-(--g-radius-sm) bg-white/15 border border-white/30 text-white g-small font-semibold hover:bg-white/25 disabled:opacity-60 transition-colors duration-150 ease-out"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+                {downloadingPdf ? 'Downloading…' : 'Confirmation PDF'}
+              </button>
+            </div>
+          )}
         </>
       ) : (
         <>
@@ -339,9 +393,20 @@ const DashboardView = () => {
         <div className="text-center py-6">
           <ShoppingBag className="w-8 h-8 mx-auto text-(--g-text-muted)" aria-hidden="true" />
           <p className="g-body-strong text-(--g-text) mt-2">No active orders</p>
-          <p className="g-small text-(--g-text-muted) mt-0.5">Hungry? Room service is a tap away.</p>
+          <p className="g-small text-(--g-text-muted) mt-0.5">
+            {activeBooking && !isCheckedIn
+              ? 'Room service opens once you check in. You can preview the menu now.'
+              : 'Hungry? Room service is a tap away.'}
+          </p>
           {activeBooking && (
-            <Button className="mt-4" icon={UtensilsCrossed} onClick={() => navigate('/guest-dashboard/room-service')}>Order Food</Button>
+            <Button
+              variant={isCheckedIn ? 'primary' : 'secondary'}
+              className="mt-4"
+              icon={UtensilsCrossed}
+              onClick={() => navigate('/guest-dashboard/room-service')}
+            >
+              {isCheckedIn ? 'Order Food' : 'Preview Menu'}
+            </Button>
           )}
         </div>
       ) : (
@@ -402,7 +467,7 @@ const DashboardView = () => {
       <SectionHeader title={<span id="dash-actions-title">Quick actions</span>} />
       <div className="grid grid-cols-3 gap-2">
         {[
-          { label: 'Order Food', icon: UtensilsCrossed, to: '/guest-dashboard/room-service', tone: 'g-tone-orange' },
+          { label: activeBooking && !isCheckedIn ? 'Preview Menu' : 'Order Food', icon: UtensilsCrossed, to: '/guest-dashboard/room-service', tone: 'g-tone-orange' },
           { label: 'Billing', icon: Receipt, to: '/guest-dashboard/billing', tone: 'g-tone-teal' },
           { label: 'My Bookings', icon: CalendarDays, to: '/guest-dashboard/bookings', tone: 'g-tone-sky' },
         ].map(({ label, icon: Icon, to, tone }) => (

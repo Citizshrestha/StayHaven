@@ -6,17 +6,18 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
   ShoppingCart, Plus, Minus, Search, UtensilsCrossed, Flame, X, Clock, Truck,
-  ChevronDown, StickyNote, AlertTriangle, RefreshCw,
+  ChevronDown, StickyNote, AlertTriangle, RefreshCw, Info, Lock, MessagesSquare,
 } from 'lucide-react';
 import { getGuestMenu, placeOrder, getGuestOrders } from '../guestDashboardApi';
 import { useSocket } from '../../../../core/context/SocketContext';
 import CancelOrderModal from '../../../../shared/components/CancelOrderModal';
 import { cn } from '../../../../core/utils/cn';
 import usePullToRefresh from '../hooks/usePullToRefresh';
-import { errorMessage, formatMoney } from '../utils/format';
+import { errorMessage, formatDate, formatMoney } from '../utils/format';
 import Button from '../components/ui/Button';
 import Money from '../components/ui/Money';
 import PageHeader from '../components/ui/PageHeader';
@@ -47,8 +48,10 @@ const STAGE = {
 };
 
 const statusKey = (status) => String(status || '').toLowerCase();
+const savedCartKey = (scope) => (scope ? `stayhaven_rs_cart_${scope}` : null);
 
 const RoomServiceView = () => {
+  const navigate = useNavigate();
   const { subscribe, isConnected } = useSocket();
 
   const [menuLoading, setMenuLoading] = useState(true);
@@ -57,6 +60,7 @@ const RoomServiceView = () => {
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [activeOrders, setActiveOrders] = useState([]);
   const [cart, setCart] = useState([]);
+  const [cartHydratedFor, setCartHydratedFor] = useState(null);
   const [showCart, setShowCart] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -156,9 +160,47 @@ const RoomServiceView = () => {
 
   useEffect(() => {
     if (!subscribe || !isConnected) return undefined;
-    const unsub = subscribe('order-status-update', handleOrderStatusUpdate);
-    return () => { unsub(); };
-  }, [subscribe, isConnected, handleOrderStatusUpdate]);
+    const unsubOrder = subscribe('order-status-update', handleOrderStatusUpdate);
+    const unsubStay = subscribe('stay-status-changed', (payload) => {
+      if (payload?.status === 'Checked-In') {
+        toast.success(
+          payload.roomNumber
+            ? `You’re checked in to Room ${payload.roomNumber}! Room service is now open.`
+            : 'You’re checked in! Room service is now open.',
+          { autoClose: 5000 },
+        );
+        loadMenu();
+      }
+    });
+    return () => { unsubOrder?.(); unsubStay?.(); };
+  }, [subscribe, isConnected, handleOrderStatusUpdate, loadMenu]);
+
+  // Persist cart per booking/hotel so dishes picked before check-in stay ready when the guest checks in.
+  const cartScope = menuData?.ordering?.bookingId || menuData?.hotel?._id || null;
+  useEffect(() => {
+    if (!cartScope || cartHydratedFor === cartScope) return;
+    const key = savedCartKey(cartScope);
+    try {
+      const raw = key ? localStorage.getItem(key) : null;
+      const saved = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(saved) && saved.length > 0) setCart(saved);
+    } catch {
+      // ignore unreadable storage
+    }
+    setCartHydratedFor(cartScope);
+  }, [cartScope, cartHydratedFor]);
+
+  useEffect(() => {
+    if (!cartScope || cartHydratedFor !== cartScope) return;
+    const key = savedCartKey(cartScope);
+    if (!key) return;
+    try {
+      if (cart.length === 0) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(cart));
+    } catch {
+      // storage optional
+    }
+  }, [cart, cartScope, cartHydratedFor]);
 
   const handleOrderCancelled = useCallback((cancelledOrder) => {
     const id = cancelledOrder?._id || cancelTarget?._id;
@@ -274,7 +316,18 @@ const RoomServiceView = () => {
 
   const hotelName = menuData?.hotel?.name;
   const hasHotel = Boolean(menuData?.hotel?._id);
+  const ordering = menuData?.ordering || null;
+  const orderingOpen = ordering ? ordering.allowed === true : true;
+  const isPreviewMode = Boolean(hasHotel && ordering && !ordering.allowed);
   const isFiltered = Boolean(searchQuery.trim()) || selectedCategory !== 'all';
+
+  const pageSubtitle = !hotelName
+    ? 'Order meals to your room'
+    : isPreviewMode
+      ? `Previewing menu for ${hotelName}`
+      : ordering?.roomNumber
+        ? `Delivering to Room ${ordering.roomNumber} · ${hotelName}`
+        : `Delivered to your room from ${hotelName}`;
 
   const cartButton = (
     <button
@@ -299,9 +352,38 @@ const RoomServiceView = () => {
 
       <PageHeader
         title="Room Service"
-        subtitle={hotelName ? `Delivered to your room from ${hotelName}` : 'Order meals to your room'}
+        subtitle={pageSubtitle}
         actions={cartButton}
       />
+
+      {/* Pre-check-in preview notice so guests know upfront before building a cart */}
+      {isPreviewMode && (
+        <div
+          role="status"
+          className="mb-5 rounded-(--g-radius-md) border border-(--g-border) bg-(--g-primary-tint) p-4 flex flex-col sm:flex-row sm:items-center gap-3"
+        >
+          <span className="w-10 h-10 shrink-0 rounded-(--g-radius-sm) bg-(--g-surface) text-(--g-primary-text) flex items-center justify-center">
+            <Info className="w-5 h-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="g-body-strong text-(--g-text)">
+              {ordering?.reason === 'NO_ROOM'
+                ? 'Room assignment pending'
+                : 'Menu preview — ordering opens once you check in'}
+            </p>
+            <p className="g-small text-(--g-text-muted) mt-0.5">
+              {ordering?.reason === 'NO_ROOM'
+                ? 'Your room hasn’t been assigned yet. Contact the front desk to enable room service.'
+                : ordering?.checkIn
+                  ? `Check-in starts ${formatDate(ordering.checkIn)} from ${ordering.checkInTime || '2:00 PM'}. Save dishes to your cart now and order in one tap once you’re checked in.`
+                  : 'Browse the menu and save your favourites now — ordering unlocks automatically as soon as reception checks you in.'}
+            </p>
+          </div>
+          <Button variant="secondary" icon={MessagesSquare} className="shrink-0" onClick={() => navigate('/guest-dashboard/chat')}>
+            Message hotel
+          </Button>
+        </div>
+      )}
 
       {/* Active orders sit above the menu whenever any exist */}
       {ordersLoading ? (
@@ -440,7 +522,7 @@ const RoomServiceView = () => {
         open={showCart}
         onClose={() => setShowCart(false)}
         dismissible={!placingOrder}
-        title="Your cart"
+        title={isPreviewMode ? 'Saved for check-in' : 'Your cart'}
         description={cartItemCount ? `${cartItemCount} item${cartItemCount > 1 ? 's' : ''}` : undefined}
         footer={cart.length > 0 && (
           <div className="space-y-3">
@@ -448,9 +530,20 @@ const RoomServiceView = () => {
               <span className="g-body-strong">Total</span>
               <Money amount={cartTotal} size="lg" />
             </div>
-            <Button className="w-full" onClick={submitOrder} loading={placingOrder}>
-              {placingOrder ? 'Placing order…' : 'Place order'}
-            </Button>
+            {isPreviewMode ? (
+              <div className="space-y-2">
+                <Button className="w-full" icon={Lock} disabled>
+                  Opens once you check in
+                </Button>
+                <p className="g-small text-(--g-text-muted) text-center">
+                  Your cart is saved on this device and unlocks automatically at check-in.
+                </p>
+              </div>
+            ) : (
+              <Button className="w-full" onClick={submitOrder} loading={placingOrder} disabled={!orderingOpen}>
+                {placingOrder ? 'Placing order…' : 'Place order'}
+              </Button>
+            )}
           </div>
         )}
       >

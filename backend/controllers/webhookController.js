@@ -5,7 +5,7 @@ import { Invoice, generateInvoiceId } from "../models/invoice.schema.js";
 import { Room } from "../models/room.schema.js";
 import { ActivityLog } from "../models/activityLog.schema.js";
 import { emitToHotel } from "../config/socket.js";
-import { sendEmail } from "../config/nodemailer.js";
+import { sendBookingConfirmationEmail } from "../services/bookingConfirmationService.js";
 import {
   verifyStripePayment,
 } from "../services/paymentGatewayService.js";
@@ -257,30 +257,11 @@ async function finalizeStripeBookingPayment(paymentIntentId, { expectedUserId } 
   // Best-effort side effects, outside the transaction. The email is NOT awaited: the guest's
   // browser is waiting on this response, and an unreachable SMTP server used to hold the
   // payment confirmation for about two minutes (measured) before it could answer.
-  const guestEmail = booking.user?.email || booking.guestInfo?.email;
-  if (guestEmail) {
-    const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    Promise.resolve()
-      .then(() => sendEmail({
-        from: process.env.SENDER_EMAIL || "noreply@stayhaven.com",
-        to: guestEmail,
-        subject: `Booking Confirmed - ${booking.bookingId}`,
-        html: `
-          <h2>Booking Confirmed!</h2>
-          <p>Dear ${esc(booking.user?.fullname || booking.guestInfo?.name)},</p>
-          <p>Your payment has been successfully processed and your booking is confirmed.</p>
-          <p><strong>Booking Reference:</strong> ${esc(booking.confirmationCode || booking.bookingId)}</p>
-          <p><strong>Hotel:</strong> ${esc(booking.hotel.name)}</p>
-          <p><strong>Check-in:</strong> ${esc(new Date(booking.checkIn).toLocaleDateString())}</p>
-          <p><strong>Check-out:</strong> ${esc(new Date(booking.checkOut).toLocaleDateString())}</p>
-          <p><strong>Amount Paid:</strong> NPR ${esc(verification.amount)}</p>
-          <p>Thank you for choosing StayHaven!</p>
-        `,
-      }))
-      .catch((emailError) => {
-        logger.error("Failed to send confirmation email", { error: emailError?.message, bookingId: booking._id });
-      });
-  }
+  Promise.resolve()
+    .then(() => sendBookingConfirmationEmail(booking._id, { messageId: `<stripe-${paymentIntentId}@stayhaven>` }))
+    .catch((emailError) => {
+      logger.error("Failed to send confirmation email", { error: emailError?.message, bookingId: booking._id });
+    });
 
   emitToHotel(booking.hotel._id.toString(), "booking-confirmed", {
     bookingId: booking._id,

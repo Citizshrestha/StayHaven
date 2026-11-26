@@ -1,11 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { X, Star, CheckCircle2, Receipt } from 'lucide-react';
 import { useSocket } from '../../../core/context/SocketContext';
 import { getGuestMenu, createGuestOrder, getGuestOrderStatus } from '../../../core/api/services/guestQr.service';
 import { openCounter, cancelCounterOrder } from '../../../core/api/services/counterOrders.service';
-import { getOrCreateGuestSessionId, generateIdempotencyKey, rememberedGuestName, rememberGuestName } from './guestSession';
+import {
+  clearActiveQrVisit,
+  clearQrAutoResumePause,
+  generateIdempotencyKey,
+  getOrCreateGuestSessionId,
+  pauseQrAutoResume,
+  readQrCart,
+  rememberedGuestName,
+  rememberGuestName,
+  saveActiveQrVisit,
+  writeQrCart,
+} from './guestSession';
 import { formatMoney } from '../dashboard/utils/format';
 import '../dashboard/styles/guest-tokens.css';
 import './GuestQR.css';
@@ -70,6 +81,7 @@ const chime = () => {
 
 export default function GuestCounterView() {
   const { token } = useParams();
+  const navigate = useNavigate();
   const { socket, subscribe } = useSocket();
   const guestSessionId = useRef(getOrCreateGuestSessionId()).current;
   const pendingKey = useRef(null);
@@ -86,7 +98,7 @@ export default function GuestCounterView() {
   const [menuLoading, setMenuLoading] = useState(false);
   const [category, setCategory] = useState('All');
   const [search, setSearch] = useState('');
-  const [cart, setCart] = useState(() => readJson(sessionStorage, cartKey(token), []));
+  const [cart, setCart] = useState(() => readQrCart(cartKey(token)));
   const [name, setName] = useState(rememberedGuestName);
   const [phone, setPhone] = useState('');
   const [notes, setNotes] = useState('');
@@ -107,21 +119,47 @@ export default function GuestCounterView() {
     let alive = true;
     (async () => {
       try {
-        const res = await openCounter(token);
+        const res = await openCounter(token, guestSessionId);
         if (!alive) return;
-        setHotel(res.data.hotel);
+        const hotelInfo = res.data.hotel;
+        setHotel(hotelInfo);
         setOpen(res.data.open);
-        const saved = readJson(localStorage, orderKey(token), null);
-        if (saved?.orderId) {
-          try {
-            const s = await getGuestOrderStatus(saved.orderId, guestSessionId);
-            const recent = Date.now() - new Date(s.order.createdAt).getTime() < 6 * 3600 * 1000;
-            if (alive && s.order && recent && !(FINISHED.includes(s.order.status) && Date.now() - new Date(s.order.updatedAt).getTime() > 30 * 60 * 1000)) {
-              setOrder(s.order);
-              setView('tracking');
+
+        // Prefer server-resolved activeOrder for this device (works even if localStorage
+        // orderKey was cleared or user re-scanned the QR from browser/PWA).
+        let restored = res.data.activeOrder || null;
+        if (!restored) {
+          const saved = readJson(localStorage, orderKey(token), null);
+          if (saved?.orderId) {
+            try {
+              const s = await getGuestOrderStatus(saved.orderId, guestSessionId);
+              const recent = Date.now() - new Date(s.order.createdAt).getTime() < 6 * 3600 * 1000;
+              if (s.order && recent && !(FINISHED.includes(s.order.status) && Date.now() - new Date(s.order.updatedAt).getTime() > 30 * 60 * 1000)) {
+                restored = s.order;
+              }
+            } catch {
+              writeJson(localStorage, orderKey(token), null);
             }
-          } catch {
-            writeJson(localStorage, orderKey(token), null);
+          }
+        }
+        if (alive && restored) {
+          writeJson(localStorage, orderKey(token), { orderId: restored._id });
+          setOrder(restored);
+          setView('tracking');
+          if (!FINISHED.includes(restored.status)) {
+            saveActiveQrVisit({
+              kind: 'counter',
+              route: `/guest/counter/${token}`,
+              hotelName: hotelInfo?.name || '',
+              orderId: restored._id,
+              orderNumber: restored.orderNumber,
+              pickupMode: restored.pickupMode || 'takeaway',
+              awaitingCounter: Boolean(restored.awaitingCounter),
+              status: restored.status,
+              inProgress: true,
+            });
+          } else {
+            clearActiveQrVisit();
           }
         }
       } catch (err) {
@@ -133,7 +171,7 @@ export default function GuestCounterView() {
     return () => { alive = false; };
   }, [token, guestSessionId]);
 
-  useEffect(() => { writeJson(sessionStorage, cartKey(token), cart); }, [cart, token]);
+  useEffect(() => { writeQrCart(cartKey(token), cart); }, [cart, token]);
 
   // Live updates for this phone's order (socket), with a slow poll as a fallback.
   useEffect(() => {
@@ -144,11 +182,28 @@ export default function GuestCounterView() {
     if (!order?._id) return;
     try {
       const s = await getGuestOrderStatus(order._id, guestSessionId);
-      if (s?.order) setOrder(s.order);
+      if (s?.order) {
+        setOrder(s.order);
+        if (FINISHED.includes(s.order.status)) {
+          clearActiveQrVisit();
+        } else {
+          saveActiveQrVisit({
+            kind: 'counter',
+            route: `/guest/counter/${token}`,
+            hotelName: hotel?.name || '',
+            orderId: s.order._id,
+            orderNumber: s.order.orderNumber,
+            pickupMode: s.order.pickupMode || 'takeaway',
+            awaitingCounter: Boolean(s.order.awaitingCounter),
+            status: s.order.status,
+            inProgress: true,
+          });
+        }
+      }
     } catch {
       // keep showing the last known state
     }
-  }, [order?._id, guestSessionId]);
+  }, [order?._id, guestSessionId, token, hotel?.name]);
 
   useEffect(() => {
     if (!subscribe) return undefined;
@@ -250,6 +305,18 @@ export default function GuestCounterView() {
       pendingKey.current = null;
       rememberGuestName(name);
       writeJson(localStorage, orderKey(token), { orderId: res.order._id });
+      clearQrAutoResumePause();
+      saveActiveQrVisit({
+        kind: 'counter',
+        route: `/guest/counter/${token}`,
+        hotelName: hotel?.name || '',
+        orderId: res.order._id,
+        orderNumber: res.order.orderNumber,
+        pickupMode: res.order.pickupMode || mode,
+        awaitingCounter: Boolean(res.order.awaitingCounter),
+        status: res.order.status,
+        inProgress: true,
+      });
       setOrder({ ...res.order, createdAt: res.order.createdAt || new Date().toISOString() });
       setCart([]);
       setView('tracking');
@@ -306,6 +373,7 @@ export default function GuestCounterView() {
 
   const orderAgain = () => {
     writeJson(localStorage, orderKey(token), null);
+    clearActiveQrVisit();
     setOrder(null);
     setFeedbackOpen(false);
     setRating(0);
@@ -321,10 +389,16 @@ export default function GuestCounterView() {
   // can't shut its own tab, so the person closes the page themselves.
   const closeOrder = () => {
     writeJson(localStorage, orderKey(token), null);
+    clearActiveQrVisit();
     setOrder(null);
     setFeedbackOpen(false);
     lastStep.current = null;
     setView('closed');
+  };
+
+  const leaveToHome = () => {
+    pauseQrAutoResume();
+    navigate('/');
   };
 
   // ── States ────────────────────────────────────────────────────────────────
@@ -428,6 +502,11 @@ export default function GuestCounterView() {
           {order.awaitingCounter && !cancelled && (
             <button type="button" className="guest-help-link" onClick={cancel} disabled={cancelling}>
               {cancelling ? 'Cancelling…' : 'Made a mistake? Cancel this order'}
+            </button>
+          )}
+          {!cancelled && step !== 'delivered' && (
+            <button type="button" className="guest-help-link" onClick={leaveToHome}>
+              Browse StayHaven while you wait
             </button>
           )}
           {(cancelled || step === 'delivered') && (

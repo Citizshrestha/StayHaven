@@ -9,9 +9,10 @@ import PropTypes from 'prop-types';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
-  CalendarDays, MapPin, BedDouble, Clock, AlertTriangle, RefreshCw, Edit2, X, Hash, Copy, Check, Info, CheckCircle2, Star,
+  CalendarDays, MapPin, BedDouble, Clock, AlertTriangle, RefreshCw, Edit2, X, Copy, Check, Info, CheckCircle2, Star, Download, ExternalLink,
 } from 'lucide-react';
-import { getGuestBookings, modifyBooking, cancelBooking, getMyReviews } from '../guestDashboardApi';
+import { getGuestBookings, modifyBooking, cancelBooking, getMyReviews, downloadBookingConfirmationPdf } from '../guestDashboardApi';
+import { bookingRef } from '../../../../core/utils/bookingRef';
 import { usePagesSummary } from '../../../../core/hooks/usePagesSummary';
 import RateStaySheet from '../components/RateStaySheet';
 import StarRow from '../components/StarRow';
@@ -95,6 +96,7 @@ const BookingsView = () => {
   useEffect(() => { loadReviews(); }, [loadReviews]);
 
   const statusParam = searchParams.get('status');
+  const highlightedBookingId = searchParams.get('booking') || '';
   const filter = FILTERS.includes(statusParam) ? statusParam : 'all';
   const setFilter = (value) => setSearchParams(value === 'all' ? {} : { status: value });
 
@@ -127,6 +129,12 @@ const BookingsView = () => {
   }, [filter]);
 
   useEffect(() => { loadBookings(); }, [loadBookings]);
+
+  useEffect(() => {
+    if (!highlightedBookingId || loading) return;
+    const el = document.getElementById(`booking-card-${highlightedBookingId}`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [highlightedBookingId, loading, bookings]);
 
   const { pull, refreshing } = usePullToRefresh(loadBookings);
 
@@ -189,9 +197,10 @@ const BookingsView = () => {
               )}
               <ul className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-5">
                 {group.items.map((booking) => (
-                  <li key={booking._id}>
+                  <li key={booking._id} id={`booking-card-${booking._id}`}>
                     <BookingCard
                       booking={booking}
+                      highlighted={Boolean(highlightedBookingId && String(booking._id) === String(highlightedBookingId))}
                       onModify={() => setModifyTarget(booking)}
                       onCancel={() => setCancelTarget(booking)}
                       rated={reviewState.rated.get(String(booking._id)) || 0}
@@ -271,19 +280,44 @@ const CopyCode = ({ code }) => {
 
 CopyCode.propTypes = { code: PropTypes.string.isRequired };
 
-const HotelImage = ({ src, alt }) => {
+const HotelImage = ({ src, alt, isLogo = false }) => {
   const [failed, setFailed] = useState(false);
   if (!src || failed) return <div className="absolute inset-0 bg-(--g-surface-sunken)" aria-hidden="true" />;
-  return <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} className="absolute inset-0 w-full h-full object-cover" />;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={cn(
+        'absolute inset-0 w-full h-full',
+        isLogo ? 'object-contain bg-(--g-surface-sunken) p-6 pb-14' : 'object-cover',
+      )}
+    />
+  );
 };
 
-HotelImage.propTypes = { src: PropTypes.string, alt: PropTypes.string };
+HotelImage.propTypes = { src: PropTypes.string, alt: PropTypes.string, isLogo: PropTypes.bool };
 
-const BookingCard = ({ booking, onModify, onCancel, rated = 0, canRate = false, onRate }) => {
+const BookingCard = ({ booking, highlighted = false, onModify, onCancel, rated = 0, canRate = false, onRate }) => {
   const navigate = useNavigate();
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const nights = Math.max(1, nightsBetween(booking.checkIn, booking.checkOut));
   const hasDates = Boolean(booking.checkIn && booking.checkOut);
-  const room = booking.room?.roomNumber || (booking.room?.type ? `${booking.room.type} room` : 'To be assigned');
+  const inHouse = booking.status === 'Checked-In';
+  const roomType = booking.room?.roomName || booking.room?.title || (booking.room?.type ? `${booking.room.type} room` : '');
+  const room = inHouse && booking.room?.roomNumber
+    ? (roomType ? `${roomType} · #${booking.room.roomNumber}` : `Room ${booking.room.roomNumber}`)
+    : (roomType || 'Assigned at check-in');
+
+  const displayCode = booking.confirmationCode || bookingRef(booking);
+  const checkInPolicy = booking.hotel?.policies?.checkIn || '2:00 PM';
+
+  // Prefer a real property photo over the hotel logo so the card banner doesn't zoom into a square logo.
+  const images = Array.isArray(booking.hotel?.images) ? booking.hotel.images.filter(Boolean) : [];
+  const nonLogoImage = images.find((img) => img !== booking.hotel?.logo);
+  const coverImage = nonLogoImage || images[0] || booking.hotel?.logo || '';
+  const coverIsLogo = Boolean(coverImage && booking.hotel?.logo && coverImage === booking.hotel.logo);
 
   // 24h rule mirrors bookingController.modifyBooking for non-staff users.
   const modifiableStatus = ['Pending', 'Confirmed'].includes(booking.status);
@@ -291,13 +325,33 @@ const BookingCard = ({ booking, onModify, onCancel, rated = 0, canRate = false, 
   const lockedByWindow = modifiableStatus && !canModify && Boolean(booking.checkIn);
   // Only stays that haven't started; once checked in, the front desk checks the guest out early.
   const canCancel = ['Pending', 'Confirmed'].includes(booking.status);
-  const inHouse = booking.status === 'Checked-In';
+  const canDownloadPdf = ['Pending', 'Confirmed', 'Checked-In', 'Checked-Out'].includes(booking.status);
   const location = formatLocation(booking.hotel?.location);
+  const mapUrl = location
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${booking.hotel?.name || ''}, ${location}`)}`
+    : '';
+
+  const handleDownloadPdf = async () => {
+    if (downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await downloadBookingConfirmationPdf(booking._id, displayCode);
+    } catch {
+      toast.error('Couldn’t download the confirmation PDF. Please try again.');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   return (
-    <article className="h-full flex flex-col rounded-(--g-radius-md) border border-(--g-border) bg-(--g-surface) shadow-(--g-shadow-sm) overflow-hidden">
+    <article
+      className={cn(
+        'h-full flex flex-col rounded-(--g-radius-md) border bg-(--g-surface) shadow-(--g-shadow-sm) overflow-hidden transition-shadow',
+        highlighted ? 'border-(--g-primary) ring-2 ring-(--g-primary)/30' : 'border-(--g-border)',
+      )}
+    >
       <div className="relative aspect-video">
-        <HotelImage src={booking.hotel?.images?.[0]} alt={booking.hotel?.name || 'Hotel'} />
+        <HotelImage src={coverImage} alt={booking.hotel?.name || 'Hotel'} isLogo={coverIsLogo} />
         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" aria-hidden="true" />
         <StatusBadge domain="booking" status={booking.status} className="absolute top-3 right-3" />
         <div className="absolute inset-x-0 bottom-0 p-4">
@@ -320,13 +374,16 @@ const BookingCard = ({ booking, onModify, onCancel, rated = 0, canRate = false, 
         </div>
 
         <div className="mt-4 pt-4 border-t border-(--g-border) flex items-center justify-between gap-3">
-          <span className="g-small text-(--g-text-muted) inline-flex items-center gap-1.5 min-w-0">
-            <Hash className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="sr-only">Booking ID</span>
-            <span className="truncate guestNum">{booking.bookingId || booking._id?.slice(-8) || '—'}</span>
-          </span>
-          {booking.confirmationCode && <CopyCode code={booking.confirmationCode} />}
+          <span className="g-label text-(--g-text-muted)">Confirmation code</span>
+          {displayCode && <CopyCode code={displayCode} />}
         </div>
+
+        {booking.status === 'Confirmed' && (
+          <p className="mt-2 g-small text-(--g-text-muted) flex items-start gap-1.5">
+            <Info className="w-4 h-4 shrink-0 mt-px" aria-hidden="true" />
+            Check-in from {checkInPolicy}. Room number is assigned at reception — show your confirmation PDF QR at arrival.
+          </p>
+        )}
 
         {inHouse && (
           <p className="mt-3 g-small text-(--g-text-muted) flex items-start gap-1.5">
@@ -336,10 +393,37 @@ const BookingCard = ({ booking, onModify, onCancel, rated = 0, canRate = false, 
         )}
 
         {lockedByWindow && (
-          <p className="mt-3 g-small text-(--g-text-muted) flex items-start gap-1.5">
+          <p className="mt-2 g-small text-(--g-text-muted) flex items-start gap-1.5">
             <Info className="w-4 h-4 shrink-0 mt-px" aria-hidden="true" />
-            Changes close 24 hours before check-in. Contact the hotel to adjust this stay.
+            Online changes close 24 hours before check-in. Contact the hotel to adjust this stay.
           </p>
+        )}
+
+        {(canDownloadPdf || mapUrl) && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {canDownloadPdf && (
+              <Button
+                variant="secondary"
+                className="flex-1"
+                icon={Download}
+                loading={downloadingPdf}
+                onClick={handleDownloadPdf}
+              >
+                {downloadingPdf ? 'Downloading…' : 'Confirmation PDF'}
+              </Button>
+            )}
+            {mapUrl && (
+              <a
+                href={mapUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-3.5 inline-flex items-center justify-center gap-1.5 rounded-(--g-radius-sm) border border-(--g-border) bg-(--g-surface) text-(--g-text) g-small font-semibold hover:bg-(--g-surface-sunken) transition-colors"
+              >
+                <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                Directions
+              </a>
+            )}
+          </div>
         )}
 
         {booking.status === 'Checked-Out' && (rated > 0 || canRate) && (
@@ -357,7 +441,7 @@ const BookingCard = ({ booking, onModify, onCancel, rated = 0, canRate = false, 
         )}
 
         {(canModify || canCancel) && (
-          <div className="mt-auto pt-4 flex gap-2.5">
+          <div className="mt-auto pt-3 flex gap-2.5">
             {canModify && <Button className="flex-1" icon={Edit2} onClick={onModify}>Modify</Button>}
             {canCancel && <Button className="flex-1" variant="dangerOutline" icon={X} onClick={onCancel}>Cancel</Button>}
           </div>
@@ -369,6 +453,7 @@ const BookingCard = ({ booking, onModify, onCancel, rated = 0, canRate = false, 
 
 BookingCard.propTypes = {
   booking: PropTypes.object.isRequired,
+  highlighted: PropTypes.bool,
   onModify: PropTypes.func.isRequired,
   onCancel: PropTypes.func.isRequired,
   rated: PropTypes.number,

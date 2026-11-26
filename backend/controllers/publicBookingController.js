@@ -1,13 +1,5 @@
 import mongoose from "mongoose";
 import crypto from "crypto";
-import { jsPDF } from "jspdf";
-import { applyPlugin } from "jspdf-autotable";
-import QRCode from "qrcode";
-
-// jspdf-autotable v5 no longer patches jsPDF on import; doc.autoTable() only
-// exists once the plugin is applied explicitly (the old side-effect import left
-// the confirmation PDF endpoint throwing "jsPDF is not a constructor").
-applyPlugin(jsPDF);
 import { Booking } from "../models/booking.schema.js";
 import { Room } from "../models/room.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
@@ -20,6 +12,7 @@ import { bookingQuote } from "../utils/paymentMoney.js";
 import { getBookingTaxRate } from "../services/bookingTax.js";
 import { getMemberDiscount } from "../services/membershipService.js";
 import { acceptsDirectPayment } from "../utils/hotelPayments.js";
+import { buildBookingConfirmationPdf } from "../services/bookingConfirmationService.js";
 
 const logger = createLogger('PublicBookingController');
 import {
@@ -464,280 +457,18 @@ export const getBookingDetails = asyncHandler(async (req, res) => {
 
 /**
  * Generate booking confirmation PDF
- * Public endpoint - no authentication required
- * GET /api/public/bookings/:bookingId/confirmation-pdf
+ * Protected by `protect, ownBooking` in publicBookingRoutes.js.
+ * GET /api/v1/public/bookings/:bookingId/confirmation-pdf
  */
 export const generateBookingConfirmationPDF = asyncHandler(async (req, res) => {
   const { bookingId } = req.params;
+  const pdf = await buildBookingConfirmationPdf(bookingId);
 
-
-  // Find booking by MongoDB _id
-  const booking = await Booking.findById(bookingId)
-    .populate('hotel', 'name location contact images')
-    .populate('room', 'roomName title price')
-    .lean();
-
-  if (!booking) {
+  if (!pdf) {
     throw Object.assign(new Error("Booking not found"), { status: 404 });
   }
 
-  // QR for front-desk check-in: it carries only the booking reference. (It used to
-  // encode a /booking/:id URL that no frontend route serves.)
-  const isConfirmed = ['Confirmed', 'Checked-In', 'Checked-Out'].includes(booking.status);
-  const qrCodeDataUrl = await QRCode.toDataURL(String(booking.confirmationCode || booking.bookingId), {
-    width: 200,
-    margin: 1,
-    color: {
-      dark: '#0D9488',
-      light: '#FFFFFF'
-    }
-  });
-
-  // Create PDF document
-  const doc = new jsPDF();
-
-  // Colors
-  const primaryColor = [13, 148, 136]; // teal-600
-  const secondaryColor = [100, 116, 139]; // slate-600
-
-  // Header with hotel name
-  doc.setFillColor(...primaryColor);
-  doc.rect(0, 0, 210, 50, 'F');
-
-  // Hotel images are remote URLs, which jsPDF cannot fetch (in Node it would try to read the
-  // string as a LOCAL FILE PATH, which is exactly what must never happen with owner-supplied
-  // text), so only an inline data: image is drawn.
-  const logo = /^data:image\/(png|jpe?g);base64,/i.test(booking.hotel?.images?.[0] || '') ? booking.hotel.images[0] : null;
-  if (logo) {
-    try {
-      doc.addImage(logo, /png/i.test(logo.slice(0, 20)) ? 'PNG' : 'JPEG', 15, 10, 25, 25);
-    } catch (err) {
-      logger.warn('Failed to add hotel logo to PDF', { message: err?.message });
-    }
-  }
-
-  // Hotel name and details
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(22);
-  doc.setFont(undefined, 'bold');
-  doc.text(booking.hotel?.name || 'StayHaven', logo ? 45 : 20, 20);
-
-  doc.setFontSize(9);
-  doc.setFont(undefined, 'normal');
-  doc.text(booking.hotel?.location?.address || '', logo ? 45 : 20, 28);
-  doc.text(`Phone: ${booking.hotel?.contact?.phone || 'N/A'} | Email: ${booking.hotel?.contact?.email || 'N/A'}`, logo ? 45 : 20, 34);
-
-  // Add QR code (top right)
-  doc.addImage(qrCodeDataUrl, 'PNG', 165, 10, 30, 30);
-  doc.setFontSize(7);
-  doc.setTextColor(255, 255, 255);
-  doc.text('Show at check-in', 180, 43, { align: 'center' });
-
-  // Reset text color
-  doc.setTextColor(0, 0, 0);
-
-  // Booking confirmation section: wording follows the real booking status.
-  doc.setFontSize(18);
-  doc.setFont(undefined, 'bold');
-  doc.text(isConfirmed ? 'Booking Confirmation' : 'Booking Summary', 20, 65);
-
-  doc.setFontSize(11);
-  doc.setFont(undefined, 'normal');
-  doc.setTextColor(...secondaryColor);
-  doc.text(
-    isConfirmed
-      ? 'Thank you for choosing us! Your booking has been confirmed.'
-      : `This booking is ${String(booking.status).toLowerCase()} and is not confirmed until payment is verified.`,
-    20, 73,
-  );
-
-  // Confirmation details box with background
-  doc.setDrawColor(...primaryColor);
-  doc.setFillColor(240, 253, 250); // Light teal background
-  doc.roundedRect(20, 80, 170, 28, 3, 3, 'FD');
-
-  doc.setTextColor(0, 0, 0);
-  doc.setFontSize(10);
-  doc.setFont(undefined, 'bold');
-  doc.text('Confirmation Code:', 25, 88);
-  doc.setFontSize(16);
-  doc.setTextColor(...primaryColor);
-  doc.text(booking.confirmationCode || booking.bookingId, 25, 98);
-
-  doc.setTextColor(0, 0, 0);
-  doc.setFontSize(10);
-  doc.setFont(undefined, 'normal');
-  doc.text(`Booking Date: ${new Date(booking.createdAt).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  })}`, 110, 88);
-  doc.text(`Status: ${booking.status}`, 110, 94);
-  doc.text(`Payment: ${booking.paymentStatus.toUpperCase()}`, 110, 100);
-
-  // Guest information
-  doc.setFontSize(14);
-  doc.setFont(undefined, 'bold');
-  doc.text('Guest Information', 20, 120);
-
-  const guestData = [
-    ['Name', booking.guestInfo?.name || 'N/A'],
-    ['Email', booking.guestInfo?.email || 'N/A'],
-    ['Phone', booking.guestInfo?.phone || 'N/A'],
-  ];
-
-  doc.autoTable({
-    startY: 124,
-    head: [],
-    body: guestData,
-    theme: 'plain',
-    styles: { fontSize: 10, cellPadding: 3 },
-    columnStyles: {
-      0: { fontStyle: 'bold', cellWidth: 40 },
-      1: { cellWidth: 130 }
-    },
-    margin: { left: 20 }
-  });
-
-  // Booking details
-  doc.setFontSize(14);
-  doc.setFont(undefined, 'bold');
-  doc.text('Booking Details', 20, doc.lastAutoTable.finalY + 15);
-
-  const checkInDate = new Date(booking.checkIn);
-  const checkOutDate = new Date(booking.checkOut);
-  const nights = Math.ceil((checkOutDate - checkInDate) / (1000 * 60 * 60 * 24));
-
-  const bookingData = [
-    ['Check-in', checkInDate.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })],
-    ['Check-out', checkOutDate.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })],
-    ['Number of Nights', `${nights} night${nights > 1 ? 's' : ''}`],
-    ['Room Type', booking.room?.roomName || booking.room?.title || 'N/A'],
-    ['Room Number', booking.room?.roomNumber || 'Will be assigned at check-in'],
-    ['Guests', `${booking.guests?.adults || 0} Adult${booking.guests?.adults > 1 ? 's' : ''}${booking.guests?.children > 0 ? `, ${booking.guests.children} Child${booking.guests.children > 1 ? 'ren' : ''}` : ''}`],
-  ];
-
-  doc.autoTable({
-    startY: doc.lastAutoTable.finalY + 19,
-    head: [],
-    body: bookingData,
-    theme: 'plain',
-    styles: { fontSize: 10, cellPadding: 3 },
-    columnStyles: {
-      0: { fontStyle: 'bold', cellWidth: 40 },
-      1: { cellWidth: 130 }
-    },
-    margin: { left: 20 }
-  });
-
-  // Payment summary
-  doc.setFontSize(14);
-  doc.setFont(undefined, 'bold');
-  doc.text('Payment Summary', 20, doc.lastAutoTable.finalY + 15);
-
-  // Use the quote stored at booking time (nights x rate + VAT) instead of
-  // re-deriving it, and report what was actually paid (not the full total).
-  // Bookings made before quotes were stored only show their total.
-  const quote = booking.priceBreakdown?.totalPaisa != null ? booking.priceBreakdown : null;
-  const paid = booking.paymentStatus === 'paid' ? (booking.paidAmount ?? booking.totalAmount) : (booking.paidAmount || 0);
-
-  const paymentData = [
-    ...(quote ? [
-      ...(quote.discountPaisa > 0 ? [
-        ['Room Charges', `NPR ${(quote.listPricePaisa / 100).toFixed(2)}`],
-        [`Member discount (${quote.discountPercent}%)`, `- NPR ${(quote.discountPaisa / 100).toFixed(2)}`],
-      ] : [['Room Charges', `NPR ${(quote.subtotalPaisa / 100).toFixed(2)}`]]),
-      [`VAT (${quote.taxRate}%)`, `NPR ${(quote.taxPaisa / 100).toFixed(2)}`],
-    ] : []),
-    ['Total Amount', `NPR ${booking.totalAmount.toFixed(2)}`],
-    ['Amount Paid', `NPR ${paid.toFixed(2)}`],
-    ['Payment Method', booking.paymentMethod || 'N/A'],
-  ];
-
-  doc.autoTable({
-    startY: doc.lastAutoTable.finalY + 19,
-    head: [],
-    body: paymentData,
-    theme: 'striped',
-    styles: { fontSize: 10, cellPadding: 4 },
-    columnStyles: {
-      0: { fontStyle: 'bold', cellWidth: 100 },
-      1: { halign: 'right', cellWidth: 70 }
-    },
-    margin: { left: 20, right: 20 }
-  });
-
-  // Important information
-  doc.setFontSize(12);
-  doc.setFont(undefined, 'bold');
-  doc.setTextColor(0, 0, 0);
-  doc.text('Important Information', 20, doc.lastAutoTable.finalY + 15);
-
-  doc.setFontSize(9);
-  doc.setFont(undefined, 'normal');
-  doc.setTextColor(...secondaryColor);
-  const importantInfo = [
-    '• Check-in time: 2:00 PM | Check-out time: 12:00 PM',
-    '• Please bring a valid ID proof at the time of check-in',
-    '• Early check-in and late check-out subject to availability',
-    '• Cancellation policy: Full refund if cancelled 48+ hours before check-in, 50% refund 24-48 hours',
-    '• For any queries, please contact the hotel directly',
-  ];
-
-  let yPos = doc.lastAutoTable.finalY + 22;
-  importantInfo.forEach(info => {
-    doc.text(info, 20, yPos);
-    yPos += 5;
-  });
-
-  // Terms & Conditions
-  doc.setFontSize(10);
-  doc.setFont(undefined, 'bold');
-  doc.setTextColor(0, 0, 0);
-  doc.text('Terms & Conditions', 20, yPos + 5);
-
-  doc.setFontSize(8);
-  doc.setFont(undefined, 'normal');
-  doc.setTextColor(...secondaryColor);
-  const terms = [
-    '1. The guest must present valid photo identification at check-in.',
-    '2. Smoking is prohibited in all rooms. Violation may result in additional charges.',
-    '3. The hotel is not responsible for loss or damage to personal belongings.',
-    '4. Guests are responsible for any damage to hotel property during their stay.',
-  ];
-
-  yPos += 12;
-  terms.forEach(term => {
-    doc.text(term, 20, yPos, { maxWidth: 170 });
-    yPos += 4;
-  });
-
-  // QR Code section at bottom
-  doc.setFontSize(10);
-  doc.setFont(undefined, 'bold');
-  doc.setTextColor(0, 0, 0);
-  doc.text('Quick check-in', 20, yPos + 8);
-
-  doc.setFontSize(8);
-  doc.setFont(undefined, 'normal');
-  doc.setTextColor(...secondaryColor);
-  doc.text('Show the QR code at the top of this document (it contains your booking reference) at reception', 20, yPos + 13);
-
-  // Footer
-  doc.setDrawColor(...primaryColor);
-  doc.setLineWidth(0.5);
-  doc.line(20, 275, 190, 275);
-
-  doc.setTextColor(...secondaryColor);
-  doc.setFontSize(8);
-  doc.text('This is a computer-generated document and does not require a signature.', 105, 281, { align: 'center' });
-  doc.text(`Generated on ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`, 105, 286, { align: 'center' });
-
-  // Generate PDF buffer
-  const pdfBuffer = doc.output('arraybuffer');
-
-  // Send PDF
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename=booking-confirmation-${booking.confirmationCode || booking.bookingId}.pdf`);
-  res.send(Buffer.from(pdfBuffer));
+  res.setHeader('Content-Disposition', `attachment; filename=${pdf.filename}`);
+  res.send(pdf.buffer);
 });

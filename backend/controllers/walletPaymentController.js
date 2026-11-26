@@ -2,7 +2,14 @@ import { WalletPaymentAttempt as Attempt } from '../models/walletPaymentAttempt.
 import { Booking } from '../models/booking.schema.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { createWalletBooking, initiateWalletTarget, getOwnedAttempt, publicAttempt, reconcilePayment, objectId } from '../services/walletPaymentService.js';
+import { deliverWalletNotification } from '../services/walletReconciliation.js';
 import { getPaymentGatewayConfig, verifyEsewaCallback } from '../services/paymentGatewayService.js';
+
+const dispatchNotificationSoon = (attempt) => {
+  if (attempt?.notificationPending) {
+    Promise.resolve().then(() => deliverWalletNotification(attempt._id)).catch(() => {});
+  }
+};
 
 export const createWalletBookingHandler = asyncHandler(async (req, res) => {
   res.json(await createWalletBooking({ user: req.user, body: req.body, idempotencyKey: req.get('Idempotency-Key') }));
@@ -18,7 +25,7 @@ export const walletStatus = asyncHandler(async (req, res) => {
 export const verifyWalletStatus = asyncHandler(async (req, res) => {
   const attempt = await getOwnedAttempt(req.params.id, req.user._id);
   let result = attempt;
-  try { result = await reconcilePayment(String(attempt._id)); }
+  try { result = await reconcilePayment(String(attempt._id)); dispatchNotificationSoon(result); }
   catch { /* An outage is unknown, not a confirmed failure. The worker also retries. */ }
   res.set('Cache-Control', 'no-store');
   res.json({ success: true, data: publicAttempt(result) });
@@ -43,7 +50,10 @@ async function callback(req, res, gateway) {
       if (!verified.verified) throw new AppError('Invalid callback signature', 400);
       attempt = await Attempt.findOne({ gateway, providerReference: verified.data.transactionUuid });
     }
-    if (attempt) await reconcilePayment(String(attempt._id));
+    if (attempt) {
+      const reconciled = await reconcilePayment(String(attempt._id));
+      dispatchNotificationSoon(reconciled);
+    }
   } catch { /* A bad redirect cannot credit money. A timeout remains retryable. */ }
   res.set('Cache-Control', 'no-store');
   res.set('Referrer-Policy', 'no-referrer');
@@ -75,6 +85,7 @@ async function verifyLegacy(req, res, gateway) {
   const attempt = await Attempt.findOne({ user: req.user._id, targetId, gateway, providerReference: reference });
   if (!attempt) throw new AppError('Payment not found', 404);
   const result = await reconcilePayment(String(attempt._id));
+  dispatchNotificationSoon(result);
   res.json({ success: result.status === 'succeeded', data: publicAttempt(result) });
 }
 export const verifyKhaltiCallback = asyncHandler((req, res) => verifyLegacy(req, res, 'khalti'));

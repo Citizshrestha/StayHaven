@@ -15,7 +15,11 @@ const fail = (error) => {
 };
 
 // ---- Guest ----
-export const openCounter = (token) => axiosClient.get(`/api/v1/guest/counter/${encodeURIComponent(token)}`).then((r) => r.data, fail);
+export const openCounter = (token, guestSessionId) => axiosClient
+  .get(`/api/v1/guest/counter/${encodeURIComponent(token)}`, {
+    params: guestSessionId ? { guestSessionId } : undefined,
+  })
+  .then((r) => r.data, fail);
 
 export const cancelCounterOrder = (orderId, guestSessionId) => axiosClient
   .post(`/api/v1/guest/order/${encodeURIComponent(orderId)}/cancel`, { guestSessionId })
