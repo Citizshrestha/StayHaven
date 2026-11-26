@@ -11,15 +11,42 @@ import {
 import { toast } from 'react-toastify';
 import { formatRs } from '../utils/format';
 import { apiError } from '../utils/apiError';
+import PropTypes from 'prop-types';
+import SalesChart from '../components/SalesChart';
 
 // Rules G money format, same as Finance ("Rs. 1,234.50").
 const formatNPR = formatRs;
 
-// Format date
+// "26 Nov" this year, "26 Nov 2025" otherwise.
 const formatDate = (dateString) => {
   const date = new Date(dateString);
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 };
+
+// "+12.5%", or no figure at all when the previous period had nothing to measure against.
+const changeOf = (metric) => (metric.hasPrevious === false
+  ? { trend: 'New', trendUp: null }
+  : { trend: `${metric.change >= 0 ? '+' : ''}${metric.change}%`, trendUp: metric.change >= 0 });
+
+// "Sweta Shrestha" → "SS", "Citiz" → "C".
+const initials = (name) => {
+  const words = String(name || 'Guest').trim().split(/\s+/).filter(Boolean);
+  return ((words[0]?.[0] || 'G') + (words.length > 1 ? words.at(-1)[0] : '')).toUpperCase();
+};
+
+// The guest's profile photo, or their initials when there is none or it fails to load.
+const GuestAvatar = ({ name, src }) => {
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
+    return <img className="sad-avatar-circle sad-avatar-img" src={src} alt="" loading="lazy" onError={() => setFailed(true)} />;
+  }
+  return <div className="sad-avatar-circle" aria-hidden="true">{initials(name)}</div>;
+};
+
+GuestAvatar.propTypes = { name: PropTypes.string, src: PropTypes.string };
+
+const PERIOD_WORDS = { '24h': 'previous 24 hours', '7d': 'previous 7 days', '30d': 'previous 30 days', '90d': 'previous 90 days' };
 
 const PENDING_ICONS = {
   hotel: 'corporate_fare',
@@ -39,6 +66,7 @@ const SuperadminDashboard = () => {
   const [activityFeed, setActivityFeed] = useState([]);
   const [pendingActions, setPendingActions] = useState([]);
   const [commissionBreakdown, setCommissionBreakdown] = useState([]);
+  const [series, setSeries] = useState([]);
 
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
@@ -54,30 +82,33 @@ const SuperadminDashboard = () => {
       // Process metrics
       if (metricsRes.success) {
         const metricsData = metricsRes.data;
+        const versus = metricsData.revenue.hasPrevious === false
+          ? `No paid bookings in the ${PERIOD_WORDS[timeFilter]}`
+          : `vs. ${PERIOD_WORDS[timeFilter]}`;
+        const rate = metricsData.commission.effectiveRate;
+        setSeries(metricsData.series || []);
         setStats([
           {
             label: 'Total Revenue',
             value: formatNPR(metricsData.revenue.value),
-            trend: `${metricsData.revenue.change >= 0 ? '+' : ''}${metricsData.revenue.change}%`,
-            trendUp: metricsData.revenue.change >= 0,
-            desc: 'vs. previous period',
+            ...changeOf(metricsData.revenue),
+            desc: versus,
             icon: 'payments',
             gradient: 'linear-gradient(135deg, #06B6D4 0%, #0D9488 100%)'
           },
           {
             label: 'Commission Earned',
             value: formatNPR(metricsData.commission.value),
-            trend: `${metricsData.commission.change >= 0 ? '+' : ''}${metricsData.commission.change}%`,
-            trendUp: metricsData.commission.change >= 0,
-            desc: `Average ${metricsData.commission.averageRate}% rate`,
+            ...changeOf(metricsData.commission),
+            // The rate actually charged on these bookings (hotel rates can differ from the platform rate).
+            desc: rate == null ? `${metricsData.commission.platformRate}% platform rate` : `${rate}% of room charges`,
             icon: 'percent',
             gradient: 'linear-gradient(135deg, #3B82F6 0%, #8B5CF6 100%)'
           },
           {
             label: 'Active Users',
             value: metricsData.activeUsers.value.toLocaleString(),
-            trend: `${metricsData.activeUsers.change >= 0 ? '+' : ''}${metricsData.activeUsers.change}%`,
-            trendUp: metricsData.activeUsers.change >= 0,
+            ...changeOf(metricsData.activeUsers),
             desc: metricsData.activeUsers.description,
             icon: 'group',
             gradient: 'linear-gradient(135deg, #6366F1 0%, #4F46E5 100%)'
@@ -99,6 +130,7 @@ const SuperadminDashboard = () => {
         const formattedBookings = bookingsRes.data.map(booking => ({
           guest: booking.guest,
           email: booking.email,
+          avatar: booking.avatar,
           hotel: booking.hotel,
           date: formatDate(booking.date),
           amount: formatNPR(booking.amount),
@@ -122,9 +154,11 @@ const SuperadminDashboard = () => {
       // Commission is charged at one platform-wide rate (System Configuration);
       // the old per-category bars were hard-coded and didn't match what
       // Finance actually charges.
-      const rate = metricsRes.success ? metricsRes.data.commission.averageRate : null;
-      setCommissionBreakdown(rate == null ? [] : [
-        { type: 'All hotels (global rate)', percentage: Math.min(100, Number(rate) || 0), rate: `${rate}%` },
+      const c = metricsRes.success ? metricsRes.data.commission : null;
+      setCommissionBreakdown(c == null ? [] : [
+        { type: 'Platform rate', percentage: Math.min(100, Number(c.platformRate) || 0), rate: `${c.platformRate}%`, note: 'Set in System Configuration' },
+        ...(c.hotelsWithOwnRate > 0 ? [{ type: 'Hotels with their own rate', count: c.hotelsWithOwnRate, note: 'Set per hotel in Finance' }] : []),
+        ...(c.effectiveRate != null ? [{ type: 'Charged in this period', percentage: Math.min(100, Number(c.effectiveRate) || 0), rate: `${c.effectiveRate}%`, note: 'Commission ÷ room charges' }] : []),
       ]);
 
     } catch (error) {
@@ -188,7 +222,7 @@ const SuperadminDashboard = () => {
             <div className="sad-card-header">
               <div>
                 <h3 className="sad-card-title">Sales Analytics</h3>
-                <p className="sad-card-subtitle">Platform revenue & booking trends</p>
+                <p className="sad-card-subtitle">Paid bookings by the day they were made (Nepal time)</p>
               </div>
               <div className="sad-filters">
                 {['24h', '7d', '30d', '90d'].map((f) => (
@@ -205,75 +239,26 @@ const SuperadminDashboard = () => {
 
             <div className="sad-chart-stats">
               <div className="sad-c-stat">
-                <span className="sad-c-value">{loading ? '-' : stats[0]?.value || 'NPR 0'}</span>
-                <span className="sad-c-label">Net Sales</span>
+                <span className="sad-c-value">{loading ? '-' : stats[0]?.value || 'Rs. 0'}</span>
+                <span className="sad-c-label">Booking revenue</span>
               </div>
               <div className="sad-c-stat">
-                <span className={`sad-c-value ${loading ? '' : stats[0]?.trendUp ? 'positive' : 'negative'}`}>
-                  {loading ? '-' : stats[0]?.trend || '+0%'}
+                <span className={`sad-c-value ${loading || stats[0]?.trendUp == null ? '' : stats[0].trendUp ? 'positive' : 'negative'}`}>
+                  {loading ? '-' : stats[0]?.trendUp == null ? '—' : stats[0].trend}
                 </span>
-                <span className="sad-c-label">Growth Rate</span>
+                <span className="sad-c-label">Growth rate</span>
               </div>
               <div className="sad-c-stat">
-                <span className="sad-c-value">{loading ? '-' : stats[1]?.value || 'NPR 0'}</span>
-                <span className="sad-c-label">Platform Fee</span>
+                <span className="sad-c-value">{loading ? '-' : stats[1]?.value || 'Rs. 0'}</span>
+                <span className="sad-c-label">Platform fee</span>
               </div>
             </div>
 
-            <div className="sad-svg-chart-container">
-              <svg className="sad-svg-chart" viewBox="0 0 600 220" preserveAspectRatio="none">
-                {/* Grid Lines */}
-                <line x1="0" y1="40" x2="600" y2="40" stroke="rgba(255,255,255,0.05)" strokeDasharray="3" />
-                <line x1="0" y1="90" x2="600" y2="90" stroke="rgba(255,255,255,0.05)" strokeDasharray="3" />
-                <line x1="0" y1="140" x2="600" y2="140" stroke="rgba(255,255,255,0.05)" strokeDasharray="3" />
-                <line x1="0" y1="190" x2="600" y2="190" stroke="rgba(255,255,255,0.1)" />
-
-                {/* Area Gradient Fill */}
-                <path
-                  d="M0,160 Q80,140 160,80 T320,110 T480,50 T600,70 L600,190 L0,190 Z"
-                  fill="url(#premium_chart_fill)"
-                />
-
-                {/* Line Path */}
-                <path
-                  d="M0,160 Q80,140 160,80 T320,110 T480,50 T600,70"
-                  fill="none"
-                  stroke="url(#premium_chart_stroke)"
-                  strokeWidth="4"
-                  strokeLinecap="round"
-                />
-
-                {/* Dots / Points */}
-                <circle cx="160" cy="80" r="6" fill="#8B5CF6" stroke="#FFFFFF" strokeWidth="2" />
-                <circle cx="320" cy="110" r="6" fill="#3B82F6" stroke="#FFFFFF" strokeWidth="2" />
-                <circle cx="480" cy="50" r="6" fill="#10B981" stroke="#FFFFFF" strokeWidth="2" />
-
-                <defs>
-                  {/* Gradients */}
-                  <linearGradient id="premium_chart_fill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#8B5CF6" stopOpacity="0.4" />
-                    <stop offset="50%" stopColor="#3B82F6" stopOpacity="0.15" />
-                    <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.0" />
-                  </linearGradient>
-
-                  <linearGradient id="premium_chart_stroke" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="#8B5CF6" />
-                    <stop offset="50%" stopColor="#3B82F6" />
-                    <stop offset="100%" stopColor="#10B981" />
-                  </linearGradient>
-                </defs>
-              </svg>
-            </div>
-
-            <div className="sad-chart-labels">
-              <span>Mon</span>
-              <span>Tue</span>
-              <span>Wed</span>
-              <span>Thu</span>
-              <span>Fri</span>
-              <span>Sat</span>
-              <span>Sun</span>
-            </div>
+            {loading && !series.length ? (
+              <div className="sad-skeleton-line" style={{ width: '100%', height: '200px', marginTop: '1rem' }} />
+            ) : (
+              <SalesChart series={series} unit={timeFilter === '24h' ? 'hour' : 'day'} />
+            )}
           </div>
 
           {/* Revenue Breakdown */}
@@ -281,7 +266,7 @@ const SuperadminDashboard = () => {
             <div className="sad-card-header">
               <div>
                 <h3 className="sad-card-title">Commission Rates</h3>
-                <p className="sad-card-subtitle">By Hotel Accommodation Type</p>
+                <p className="sad-card-subtitle">What StayHaven charges on room bookings</p>
               </div>
             </div>
 
@@ -290,17 +275,14 @@ const SuperadminDashboard = () => {
                 <div key={index} className="sad-progress-item">
                   <div className="sad-progress-header">
                     <span className="sad-progress-label">{item.type}</span>
-                    <span className="sad-progress-val font-mono">{item.rate} ({item.percentage}%)</span>
+                    <span className="sad-progress-val">{item.rate ?? item.count}</span>
                   </div>
-                  <div className="sad-progress-track">
-                    <div
-                      className="sad-progress-bar"
-                      style={{
-                        width: `${item.percentage}%`,
-                        background: index === 0 ? 'var(--sa-purple)' : index === 1 ? 'var(--sa-primary)' : index === 2 ? 'var(--sa-teal)' : 'var(--sa-success)'
-                      }}
-                    ></div>
-                  </div>
+                  {item.percentage != null && (
+                    <div className="sad-progress-track" aria-hidden="true">
+                      <div className="sad-progress-bar" style={{ width: `${item.percentage}%`, background: index === 0 ? 'var(--sa-purple)' : 'var(--sa-teal)' }} />
+                    </div>
+                  )}
+                  <p className="sad-progress-note">{item.note}</p>
                 </div>
               ))}
             </div>
@@ -363,24 +345,22 @@ const SuperadminDashboard = () => {
                   <tr>
                     <th>Guest</th>
                     <th>Hotel</th>
-                    <th>Date</th>
-                    <th>Total</th>
-                    <th>Commission</th>
-                    <th>Status</th>
+                    <th className="num">Total</th>
+                    <th className="status">Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     Array.from({ length: 4 }).map((_, i) => (
                       <tr key={i}>
-                        <td colSpan="6">
+                        <td colSpan="4">
                           <div className="sad-skeleton-line" style={{ width: '100%', height: '40px' }} />
                         </td>
                       </tr>
                     ))
                   ) : recentBookings.length === 0 ? (
                     <tr>
-                      <td colSpan="6" style={{ textAlign: 'center', padding: '2rem' }}>
+                      <td colSpan="4" style={{ textAlign: 'center', padding: '2rem' }}>
                         No recent bookings found
                       </td>
                     </tr>
@@ -389,18 +369,26 @@ const SuperadminDashboard = () => {
                       <tr key={i}>
                         <td>
                           <div className="sad-guest-cell">
-                            <div className="sad-avatar-circle">{b.guest?.[0] || 'G'}</div>
-                            <div>
-                              <p className="sad-guest-name">{b.guest}</p>
-                              <p className="sad-guest-email">{b.email}</p>
+                            <GuestAvatar name={b.guest} src={b.avatar} />
+                            <div className="sad-cell-text">
+                              <p className="sad-guest-name" title={b.guest}>{b.guest}</p>
+                              <p className="sad-guest-email" title={b.email}>{b.email}</p>
                             </div>
                           </div>
                         </td>
-                        <td data-label="Hotel">{b.hotel}</td>
-                        <td data-label="Date">{b.date}</td>
-                        <td data-label="Total" className="font-mono font-semibold">{b.amount}</td>
-                        <td data-label="Commission" className="font-mono text-emerald-500">{b.commission}</td>
-                        <td data-label="Status">
+                        <td data-label="Hotel">
+                          <div className="sad-cell-text">
+                            <p className="sad-cell-main" title={b.hotel}>{b.hotel}</p>
+                            <p className="sad-cell-sub">Booked {b.date}</p>
+                          </div>
+                        </td>
+                        <td data-label="Total" className="num">
+                          <div className="sad-cell-text">
+                            <p className="sad-cell-main">{b.amount}</p>
+                            <p className="sad-cell-sub">{b.commission} fee</p>
+                          </div>
+                        </td>
+                        <td data-label="Status" className="status">
                           <span className={`sad-status-badge ${b.statusType}`}>
                             {b.status}
                           </span>
@@ -418,7 +406,7 @@ const SuperadminDashboard = () => {
             <div className="sad-card-header">
               <div>
                 <h3 className="sad-card-title">Platform Activity</h3>
-                <p className="sad-card-subtitle">Real-time audit log notifications</p>
+                <p className="sad-card-subtitle">New bookings and hotels waiting for approval</p>
               </div>
             </div>
 

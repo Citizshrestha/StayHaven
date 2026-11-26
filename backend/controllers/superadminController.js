@@ -6,6 +6,7 @@ import { Review } from '../models/review.model.js';
 import { Payout } from '../models/payout.model.js';
 import { HotelBill } from '../models/hotelBill.schema.js';
 import { MembershipPurchase } from '../models/membershipPurchase.schema.js';
+import { Commission } from '../models/commission.model.js';
 import { parsePaging } from '../utils/searchQuery.js';
 import { sumPaisa, fromPaisa, commissionPricer, COMMISSION_BOOKING_FIELDS } from '../services/platformFinance.js';
 
@@ -18,6 +19,36 @@ import { sumPaisa, fromPaisa, commissionPricer, COMMISSION_BOOKING_FIELDS } from
 // Dashboard & Analytics
 // ═══════════════════════════════════════════
 
+const NPT_OFFSET_MS = (5 * 60 + 45) * 60 * 1000;
+const DAY_MS = 86400000;
+const PERIODS = { '24h': { unit: 'hour', count: 24 }, '7d': { unit: 'day', count: 7 }, '30d': { unit: 'day', count: 30 }, '90d': { unit: 'day', count: 90 } };
+
+/**
+ * Chart buckets for a dashboard period: the last 24 whole hours, or the last N
+ * calendar days in Nepal time (today included, so far). The previous period is
+ * the same length immediately before.
+ */
+export const periodBuckets = (period, now = new Date()) => {
+  const { unit, count } = PERIODS[period] || PERIODS['7d'];
+  const size = unit === 'hour' ? 3600000 : DAY_MS;
+  const local = now.getTime() + NPT_OFFSET_MS;
+  const currentStartLocal = local - (local % size); // start of this hour / today, Nepal time
+  const first = currentStartLocal - (count - 1) * size - NPT_OFFSET_MS;
+  const buckets = [];
+  for (let i = 0; i < count; i += 1) {
+    const start = new Date(first + i * size);
+    const end = new Date(Math.min(first + (i + 1) * size, now.getTime() + 1));
+    const l = new Date(start.getTime() + NPT_OFFSET_MS);
+    const label = unit === 'hour'
+      ? `${String(l.getUTCHours()).padStart(2, '0')}:00`
+      : l.toLocaleDateString('en-GB', { weekday: count <= 7 ? 'short' : undefined, day: 'numeric', month: 'short', timeZone: 'UTC' });
+    buckets.push({ start, end, label });
+  }
+  const startDate = new Date(first);
+  const previousStartDate = new Date(first - count * size);
+  return { buckets, startDate, previousStartDate };
+};
+
 /**
  * @desc    Get platform-wide metrics
  * @route   GET /api/v1/superadmin/dashboard/metrics
@@ -27,32 +58,10 @@ export const getDashboardMetrics = async (req, res) => {
   try {
     const { period = '7d' } = req.query;
 
-    // Calculate date range based on period
+    // Periods are whole calendar buckets in Nepal time (UTC+5:45, no daylight
+    // saving), so the headline totals equal the sum of the chart's points.
     const now = new Date();
-    let startDate = new Date();
-    let previousStartDate = new Date();
-
-    switch (period) {
-      case '24h':
-        startDate.setHours(now.getHours() - 24);
-        previousStartDate.setHours(now.getHours() - 48);
-        break;
-      case '7d':
-        startDate.setDate(now.getDate() - 7);
-        previousStartDate.setDate(now.getDate() - 14);
-        break;
-      case '30d':
-        startDate.setDate(now.getDate() - 30);
-        previousStartDate.setDate(now.getDate() - 60);
-        break;
-      case '90d':
-        startDate.setDate(now.getDate() - 90);
-        previousStartDate.setDate(now.getDate() - 180);
-        break;
-      default:
-        startDate.setDate(now.getDate() - 7);
-        previousStartDate.setDate(now.getDate() - 14);
-    }
+    const { buckets, startDate, previousStartDate } = periodBuckets(period, now);
 
     // Same population and formula as the Finance page: paid bookings that are
     // confirmed / checked-in / checked-out, commission at the configured rate.
@@ -62,7 +71,7 @@ export const getDashboardMetrics = async (req, res) => {
       paymentStatus: 'paid',
     });
     const [currentBookings, previousBookings, pricer] = await Promise.all([
-      Booking.find(revenueQuery(startDate, now)).select(`${COMMISSION_BOOKING_FIELDS} user`).lean(),
+      Booking.find(revenueQuery(startDate, now)).select(`${COMMISSION_BOOKING_FIELDS} user createdAt`).lean(),
       Booking.find(revenueQuery(previousStartDate, startDate, '$lt')).select(`${COMMISSION_BOOKING_FIELDS} user`).lean(),
       commissionPricer(now),
     ]);
@@ -79,6 +88,21 @@ export const getDashboardMetrics = async (req, res) => {
     const revenueChange = previousGross > 0
       ? ((currentGross - previousGross) / previousGross) * 100
       : 0;
+
+    // One point per bucket: what was booked and paid, and StayHaven's share.
+    const series = buckets.map((b) => ({ start: b.start.toISOString(), end: b.end.toISOString(), label: b.label, revenuePaisa: 0, commissionPaisa: 0, bookings: 0 }));
+    for (const booking of currentBookings) {
+      const t = new Date(booking.createdAt).getTime();
+      const i = buckets.findIndex((b) => t >= b.start.getTime() && t < b.end.getTime());
+      if (i < 0) continue;
+      const line = pricer.line(booking);
+      series[i].revenuePaisa += line.grossPaisa;
+      series[i].commissionPaisa += line.commissionPaisa;
+      series[i].bookings += 1;
+    }
+    // Commission actually charged on the room charges in this period (hotel rates differ).
+    const commissionBase = currentBookings.reduce((sum, b) => sum + pricer.line(b).basePaisa, 0);
+    const effectiveRate = commissionBase > 0 ? Math.round((currentCommission / commissionBase) * 1000) / 10 : null;
 
     // Get active users count (users who logged in or made bookings in period)
     const activeUsers = await User.countDocuments({
@@ -99,6 +123,15 @@ export const getDashboardMetrics = async (req, res) => {
       ? ((activeUsers - previousActiveUsers) / previousActiveUsers) * 100
       : 0;
 
+    // Hotels charged their own rate right now (same rule as Finance).
+    const customRates = (await Commission.distinct('hotel', {
+      isActive: true, scope: 'hotel', hotel: { $ne: null },
+      $and: [
+        { $or: [{ validFrom: null }, { validFrom: { $exists: false } }, { validFrom: { $lte: now } }] },
+        { $or: [{ validUntil: null }, { validUntil: { $exists: false } }, { validUntil: { $gte: now } }] },
+      ],
+    })).length;
+
     // Get pending hotels
     const pendingHotels = await Hotel.countDocuments({ status: 'pending' });
 
@@ -106,8 +139,13 @@ export const getDashboardMetrics = async (req, res) => {
     const pendingReviews = await Review.countDocuments({ moderationStatus: 'pending' });
 
     const metrics = {
+      period: { key: period in PERIODS ? period : '7d', start: startDate.toISOString(), end: now.toISOString(), timezone: 'Asia/Kathmandu' },
+      series: series.map(({ revenuePaisa, commissionPaisa, ...rest }) => ({ ...rest, revenue: fromPaisa(revenuePaisa), commission: fromPaisa(commissionPaisa) })),
       revenue: {
         value: fromPaisa(currentGross),
+        bookings: currentBookings.length,
+        // No paid bookings in the previous period: there is nothing to compare with.
+        hasPrevious: previousGross > 0,
         change: parseFloat(revenueChange.toFixed(1)),
         trend: revenueChange >= 0 ? 'up' : 'down',
         currency: 'NPR'
@@ -115,13 +153,18 @@ export const getDashboardMetrics = async (req, res) => {
       commission: {
         value: fromPaisa(currentCommission),
         change: parseFloat(commissionChange.toFixed(1)),
+        hasPrevious: previousCommission > 0,
         trend: commissionChange >= 0 ? 'up' : 'down',
         averageRate: pricer.rate,
+        platformRate: pricer.rate,
+        effectiveRate,
+        hotelsWithOwnRate: customRates,
         currency: 'NPR'
       },
       activeUsers: {
         value: activeUsers,
         change: parseFloat(usersChange.toFixed(1)),
+        hasPrevious: previousActiveUsers > 0,
         trend: usersChange >= 0 ? 'up' : 'down',
         description: 'Signed in or booked'
       },
@@ -158,7 +201,7 @@ export const getRecentBookings = async (req, res) => {
     const [bookings, pricer] = await Promise.all([
       Booking.find()
         .populate('hotel', 'name')
-        .populate('user', 'fullname email')
+        .populate('user', 'fullname email profilePicture')
         .sort({ createdAt: -1 })
         .limit(limit)
         .lean(),
@@ -189,6 +232,7 @@ export const getRecentBookings = async (req, res) => {
       return {
         guest: guestName,
         email: guestEmail,
+        avatar: booking.user?.profilePicture || null,
         hotel: booking.hotel?.name || 'Unknown Hotel',
         date: booking.createdAt,
         amount: booking.totalAmount,
