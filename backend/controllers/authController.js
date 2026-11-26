@@ -13,6 +13,7 @@ import {
   generateSecureToken,
   hashToken,
 } from "../utils/tokenUtils.js";
+import { accessTokenFrom, revokeAccessToken } from "../utils/tokenRevocation.js";
 import { validatePasswordStrength } from "../utils/passwordValidation.js";
 import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
@@ -901,6 +902,8 @@ export const logoutUser = asyncHandler(async (req, res) => {
     if (userId) {
       await User.updateOne({ _id: userId }, { $set: { refreshToken: null } });
     }
+    // The access token lasts 24 hours; end it now rather than when it expires.
+    await revokeAccessToken(accessTokenFrom(req));
     // Clear guest refresh cookie without disrupting a concurrent staff session
     clearScopedRefreshCookies(res, req, "guest");
 

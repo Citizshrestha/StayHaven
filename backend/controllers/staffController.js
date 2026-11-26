@@ -13,6 +13,7 @@ import {
   getRefreshTokenSecret,
   getAccessTokenSecret,
 } from "../utils/tokenUtils.js";
+import { accessTokenFrom, revokeAccessToken } from "../utils/tokenRevocation.js";
 import { validatePasswordStrength } from "../utils/passwordValidation.js";
 import { transporter } from "../config/nodemailer.js";
 import { uploadToCloudinary } from "../middleware/upload.js";
@@ -618,6 +619,8 @@ export const staffLogout = asyncHandler(async (req, res) => {
       refreshToken: null,
     });
   }
+  // The access token lasts 24 hours; end it now rather than when it expires.
+  await revokeAccessToken(accessTokenFrom(req));
 
   // Cookie options matching login for proper clearing
   const cookieOptions = { ...authCookieBase(), expires: new Date(0) };

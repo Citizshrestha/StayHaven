@@ -67,7 +67,13 @@ initCloudinary();
 const app = express();
 // Configure only the known number of reverse-proxy hops; never blindly trust
 // client-supplied forwarding headers. Direct deployments keep the secure default.
-app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS || 0));
+// Rate limits key on req.ip, so it must be the visitor's address, not the
+// hosting proxy's. Render puts exactly one proxy in front of the app and sets
+// RENDER=true; without this every visitor shared one rate-limit bucket there.
+const trustProxyHops = process.env.TRUST_PROXY_HOPS !== undefined && process.env.TRUST_PROXY_HOPS !== ""
+  ? Number(process.env.TRUST_PROXY_HOPS)
+  : process.env.RENDER === "true" ? 1 : 0;
+app.set("trust proxy", Number.isFinite(trustProxyHops) ? trustProxyHops : 0);
 
 // Initialize Sentry BEFORE any other middleware
 initSentry(app);
