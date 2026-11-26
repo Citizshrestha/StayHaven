@@ -94,3 +94,23 @@ test('TableBills .tb-chip aligns icons horizontally beside button labels', () =>
   assert.match(chipBlock, /align-items:\s*center;/);
   assert.match(chipBlock, /gap:\s*6px;/);
 });
+
+test('TakeawayRequestsPanel includes Fake order cancel reason and guest portal handles pre-check-in + QR persistence cleanly', () => {
+  const takeawayPanel = read('src', 'shared', 'components', 'dining', 'TakeawayRequestsPanel.jsx');
+  assert.match(takeawayPanel, /'Fake order'/);
+
+  const roomService = read('src', 'features', 'guest', 'dashboard', 'pages', 'RoomServiceView.jsx');
+  assert.match(roomService, /Menu preview — ordering opens once you check in/);
+  assert.match(roomService, /Opens once you check in/);
+  assert.match(roomService, /stay-status-changed/);
+
+  const bookingsView = read('src', 'features', 'guest', 'dashboard', 'pages', 'BookingsView.jsx');
+  assert.match(bookingsView, /downloadBookingConfirmationPdf/);
+  assert.match(bookingsView, /Confirmation PDF/);
+
+  const appJsx = read('src', 'app', 'App.jsx');
+  assert.match(appJsx, /<ActiveQrOrderBar \/>/);
+
+  const manifest = read('public', 'manifest.webmanifest');
+  assert.match(manifest, /"client_mode":\s*"navigate-existing"/);
+});

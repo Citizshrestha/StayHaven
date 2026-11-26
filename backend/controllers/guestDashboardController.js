@@ -33,16 +33,27 @@ import { acceptsDirectPayment } from "../utils/hotelPayments.js";
 
 
 // ──────────────────────────────────────────────────────────────────────
-// Helper: resolve user's active hotel (from their current active booking)
+// Helper: resolve user's active stay (prioritizes Checked-In over Confirmed)
 // ──────────────────────────────────────────────────────────────────────
-const resolveActiveHotel = async (userId) => {
-  const activeBooking = await Booking.findOne({
+const resolveActiveStay = async (userId, hotelId = null) => {
+  const filter = {
     user: userId,
     status: { $in: ["Confirmed", "Checked-In"] },
-  }).sort({ checkIn: 1 });
+    ...(hotelId ? { hotel: hotelId } : {}),
+  };
+  // "Checked-In" sorts alphabetically before "Confirmed", so an in-house stay
+  // always takes precedence over a future Confirmed booking.
+  return Booking.findOne(filter)
+    .sort({ status: 1, checkIn: 1 })
+    .populate("hotel", "name location policies contact")
+    .populate("room", "roomNumber type roomName title")
+    .lean();
+};
 
+const resolveActiveHotel = async (userId) => {
+  const activeBooking = await resolveActiveStay(userId);
   if (!activeBooking) return null;
-  return activeBooking.hotel?.toString?.() || activeBooking.hotel;
+  return activeBooking.hotel?._id?.toString?.() || activeBooking.hotel?.toString?.() || activeBooking.hotel;
 };
 
 // Query params can arrive as arrays/objects (`?status[]=a`), which crash
@@ -69,13 +80,8 @@ export const getDashboardOverview = asyncHandler(async (req, res) => {
   // Fetch dashboard data in parallel
   const [activeBooking, pastBookingsCount, pendingOrdersCount, openRequestsCount, recentOrders, upcomingBookings] =
     await Promise.all([
-      // Same selection + order as resolveActiveHotel, so the hero shows the
-      // hotel whose menu/requests the guest is actually scoped to.
-      Booking.findOne({ user: userId, status: { $in: ["Confirmed", "Checked-In"] } })
-        .sort({ checkIn: 1 })
-        .populate("hotel", "name location")
-        .populate("room", "roomNumber type")
-        .lean(),
+      // Same selection + priority as resolveActiveStay, so Checked-In wins over Confirmed.
+      resolveActiveStay(userId),
 
       Booking.countDocuments({ user: userId, status: { $in: ["Checked-Out", "Cancelled", "No-Show"] } }),
 
@@ -107,11 +113,13 @@ export const getDashboardOverview = asyncHandler(async (req, res) => {
         ? {
             _id: activeBooking._id,
             bookingId: activeBooking.bookingId,
+            confirmationCode: activeBooking.confirmationCode,
             hotel: activeBooking.hotel,
             room: activeBooking.room,
             checkIn: activeBooking.checkIn,
             checkOut: activeBooking.checkOut,
             status: activeBooking.status,
+            isCheckedIn: activeBooking.status === "Checked-In",
             nightsLeft,
           }
         : null,
@@ -148,8 +156,8 @@ export const getUserBookings = asyncHandler(async (req, res) => {
 
   const [bookings, total] = await Promise.all([
     Booking.find(query)
-      .populate("hotel", "name location images")
-      .populate("room", "roomNumber type")
+      .populate("hotel", "name location images logo contact policies")
+      .populate("room", "roomNumber type roomName title")
       .sort({ checkIn: -1 })
       .skip(skip)
       .limit(limit)
@@ -194,7 +202,7 @@ export const getAuthenticatedMenu = asyncHandler(async (req, res) => {
   }
 
   // Verify hotel is active
-  const hotel = await Hotel.findById(targetHotelId).select("name status isActive");
+  const hotel = await Hotel.findById(targetHotelId).select("name status isActive policies");
   if (!hotel) {
     return res.status(404).json({
       success: false,
@@ -220,7 +228,10 @@ export const getAuthenticatedMenu = asyncHandler(async (req, res) => {
   if (category) query.category = category;
   if (search) query.$text = { $search: search.slice(0, 100) };
 
-  const menuItems = await MenuItem.find(query).sort({ category: 1, name: 1 }).lean();
+  const [menuItems, stay] = await Promise.all([
+    MenuItem.find(query).sort({ category: 1, name: 1 }).lean(),
+    resolveActiveStay(req.user._id, targetHotelId),
+  ]);
 
   // Group by category
   const categories = [...new Set(menuItems.map((item) => item.category))];
@@ -230,9 +241,22 @@ export const getAuthenticatedMenu = asyncHandler(async (req, res) => {
     groupedByCategory[item.category].push(item);
   });
 
+  const isCheckedIn = stay?.status === "Checked-In";
+  const roomNumber = isCheckedIn ? (stay?.room?.roomNumber || null) : null;
+  const orderingAllowed = Boolean(isCheckedIn && roomNumber);
+
   res.status(200).json({
     success: true,
     hotel: { _id: targetHotelId, name: hotel.name },
+    ordering: {
+      allowed: orderingAllowed,
+      reason: !stay ? "NO_BOOKING" : !isCheckedIn ? "NOT_CHECKED_IN" : !roomNumber ? "NO_ROOM" : null,
+      bookingId: stay?._id ? String(stay._id) : null,
+      bookingStatus: stay?.status || null,
+      checkIn: stay?.checkIn || null,
+      checkInTime: hotel.policies?.checkIn || "2:00 PM",
+      roomNumber,
+    },
     categories,
     count: menuItems.length,
     data: menuItems,

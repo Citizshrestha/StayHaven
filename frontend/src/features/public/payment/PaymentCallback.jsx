@@ -133,7 +133,7 @@ const PaymentCallback = () => {
             }
             finish();
             setMessage('Opening your booking confirmation…');
-            navigationTimer = setTimeout(() => navigate('/booking-confirmed', {
+            navigationTimer = setTimeout(() => navigate(`/booking-confirmed?booking=${encodeURIComponent(booking._id)}`, {
               replace: true,
               state: confirmationState(booking),
             }), 1500);

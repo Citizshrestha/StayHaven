@@ -53,7 +53,13 @@ const BookingConfirmed = () => {
   const roomType = server?.roomType || stateData.roomType || 'Room';
   const totalAmount = Number(server?.totalAmount ?? stateData.totalAmount ?? 0);
   const totalPaid = Number(server?.paidAmount ?? stateData.totalPaid ?? 0);
-  const paymentMethod = server?.paymentMethod || stateData.paymentMethod || '';
+  const rawMethod = server?.paymentMethod || stateData.paymentMethod || '';
+  const paymentMethod = {
+    khalti: 'Khalti',
+    esewa: 'eSewa',
+    card: 'Credit / Debit Card',
+    'bank-transfer': 'Bank Transfer',
+  }[String(rawMethod).trim().toLowerCase()] || rawMethod;
   const cleanReference = String(bookingReference).split('?')[0];
   const displayReference = cleanReference;
 
@@ -298,13 +304,14 @@ const BookingConfirmed = () => {
               <div className="flex flex-col sm:flex-row gap-3">
                 <button
                   onClick={() => {
-                    // Check if user is authenticated
+                    const target = bookingId
+                      ? `/guest-dashboard/bookings?booking=${encodeURIComponent(bookingId)}`
+                      : '/guest-dashboard/bookings';
                     const token = localStorage.getItem('accessToken');
-                    if (token) {
-                      navigate('/guest-dashboard/bookings');
+                    if (token || server) {
+                      navigate(target);
                     } else {
-                      // Redirect to guest login
-                      navigate('/guest/login', { state: { from: '/guest-dashboard/bookings' } });
+                      navigate('/guest/login', { state: { from: target } });
                     }
                   }}
                   className="flex-1 flex items-center justify-center gap-2 px-5 py-3.5 bg-gradient-to-r from-teal-600 to-emerald-600 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300 active:scale-95"

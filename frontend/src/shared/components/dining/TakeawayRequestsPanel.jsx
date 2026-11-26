@@ -32,7 +32,7 @@ const ago = (date) => {
   return `${h} h ${mins % 60} min ago`;
 };
 const rs = (n) => `Rs ${Number(n || 0).toLocaleString('en-IN')}`;
-const REASONS = ['Customer did not come to pay', 'Item not available', 'Kitchen is closed'];
+const REASONS = ['Customer did not come to pay', 'Fake order', 'Item not available', 'Kitchen is closed'];
 
 export default function TakeawayRequestsPanel({ hotelId: hotelIdProp, onConfirmed, onTakePayment }) {
   const hotelId = hotelIdProp || activeHotelId();

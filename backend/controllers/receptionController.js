@@ -585,6 +585,13 @@ export const performCheckIn = async (req, res) => {
 
     emitToHotel(booking.hotel.toString(), "booking-update", { type: "check-in", booking });
     emitToHotel(booking.hotel.toString(), "room-update", { roomId: booking.room?._id, status: "occupied" });
+    if (booking.user) {
+      emitToUser(booking.user.toString(), "stay-status-changed", {
+        bookingId: String(booking._id),
+        status: "Checked-In",
+        roomNumber: booking.room?.roomNumber || null,
+      });
+    }
 
     res.json({ success: true, message: "Check-in successful", data: booking });
   } catch (err) {
@@ -2361,6 +2368,12 @@ export const syncOperations = async (req, res) => {
               booking.status = "Checked-In";
               await booking.save();
               if (booking.room) await Room.findByIdAndUpdate(booking.room, { status: "occupied" });
+              if (booking.user) {
+                emitToUser(booking.user.toString(), "stay-status-changed", {
+                  bookingId: String(booking._id),
+                  status: "Checked-In",
+                });
+              }
               result = { bookingId: booking._id, status: "Checked-In" };
             } else {
               result = { skipped: true, reason: booking ? `Booking is ${booking.status}` : "Booking not found" };

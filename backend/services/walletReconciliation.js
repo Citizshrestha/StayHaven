@@ -1,10 +1,10 @@
 import mongoose from 'mongoose';
 import { WalletPaymentAttempt as Attempt } from '../models/walletPaymentAttempt.schema.js';
-import { Booking } from '../models/booking.schema.js';
 import { reconcilePayment } from './walletPaymentService.js';
 import { expireDueMemberships, sendMembershipConfirmation } from './membershipService.js';
 import { hotelBillingTick } from './hotelBillingService.js';
 import { guestReminderTick } from './guestReminders.js';
+import { sendBookingConfirmationEmail } from './bookingConfirmationService.js';
 import { createLogger } from '../utils/logger.js';
 import { emailConfigured } from '../config/nodemailer.js';
 
@@ -33,38 +33,54 @@ export async function reconcileWalletBatch() {
   try { await expireDueMemberships(); } catch { logger.warn('Membership expiry sweep will retry'); }
 }
 
+export async function deliverWalletNotification(attemptOrId) {
+  const id = typeof attemptOrId === 'object' ? attemptOrId?._id : attemptOrId;
+  if (!id) return false;
+  // Atomically claim so immediate post-payment dispatch and the 60s reconciler never double-send.
+  const attempt = await Attempt.findOneAndUpdate(
+    { _id: id, notificationPending: true },
+    { $set: { notificationPending: false } },
+    { new: true },
+  );
+  if (!attempt) return false;
+  try {
+    const { emitToHotel, emitToUser } = await import('../config/socket.js');
+    const event = {
+      paymentAttemptId: String(attempt._id),
+      amount: attempt.amountPaisa / 100,
+      paymentMethod: attempt.gateway,
+      [`${attempt.targetType}Id`]: String(attempt.targetId),
+      status: attempt.status,
+    };
+    if (attempt.targetType === 'membership') {
+      // StayHaven's own revenue: no hotel to tell, only the member.
+      emitToUser(String(attempt.user), attempt.status === 'succeeded' ? 'payment-confirmed' : 'payment-review-required', event);
+      if (attempt.status === 'succeeded') await sendMembershipConfirmation(attempt.targetId);
+    } else if (attempt.status === 'succeeded') {
+      // Stable attempt id lets subscribers deduplicate at-least-once events.
+      emitToUser(String(attempt.user), 'payment-confirmed', event);
+      emitToHotel(String(attempt.hotel), attempt.targetType === 'booking' ? 'booking-confirmed' : 'payment-received', event);
+      if (attempt.targetType === 'booking' && emailConfigured()) {
+        await sendBookingConfirmationEmail(attempt.targetId, {
+          messageId: `<wallet-${attempt._id}@stayhaven>`,
+        });
+      }
+    } else {
+      emitToHotel(String(attempt.hotel), 'payment-review-required', event);
+    }
+    return true;
+  } catch (err) {
+    // Re-queue so the next reconciliation tick retries cleanly.
+    await Attempt.updateOne({ _id: attempt._id }, { $set: { notificationPending: true } }).catch(() => {});
+    logger.warn('Wallet notification will retry', { attemptId: String(attempt._id), reason: err?.message });
+    return false;
+  }
+}
+
 async function deliverWalletNotifications() {
-  const pending = await Attempt.find({ notificationPending: true }).limit(20);
-  if (!pending.length) return;
-  const { emitToHotel, emitToUser } = await import('../config/socket.js');
-  for (const attempt of pending) {
-    try {
-      const event = { paymentAttemptId: String(attempt._id), amount: attempt.amountPaisa / 100, paymentMethod: attempt.gateway,
-        [`${attempt.targetType}Id`]: String(attempt.targetId), status: attempt.status };
-      if (attempt.targetType === 'membership') {
-        // StayHaven's own revenue: no hotel to tell, only the member.
-        emitToUser(String(attempt.user), attempt.status === 'succeeded' ? 'payment-confirmed' : 'payment-review-required', event);
-        if (attempt.status === 'succeeded') await sendMembershipConfirmation(attempt.targetId);
-      } else if (attempt.status === 'succeeded') {
-        // Stable attempt id lets subscribers deduplicate at-least-once events.
-        emitToUser(String(attempt.user), 'payment-confirmed', event);
-        emitToHotel(String(attempt.hotel), attempt.targetType === 'booking' ? 'booking-confirmed' : 'payment-received', event);
-        if (attempt.targetType === 'booking' && emailConfigured()) {
-          const booking = await Booking.findById(attempt.targetId);
-          if (booking?.guestInfo?.email) {
-            const { sendEmail } = await import('../config/nodemailer.js');
-            await sendEmail({
-              from: process.env.SENDER_EMAIL || process.env.SMTP_USER, to: booking.guestInfo.email,
-              messageId: `<wallet-${attempt._id}@stayhaven>`,
-              subject: `Booking confirmed - ${booking.confirmationCode}`,
-              // Plain text avoids interpreting guest-supplied names as HTML.
-              text: `Your booking ${booking.confirmationCode} is confirmed. Payment received: NPR ${attempt.amountPaisa / 100} via ${attempt.gateway}.`,
-            });
-          }
-        }
-      } else emitToHotel(String(attempt.hotel), 'payment-review-required', event);
-      await Attempt.updateOne({ _id: attempt._id }, { $set: { notificationPending: false } });
-    } catch { logger.warn('Wallet notification will retry', { attemptId: String(attempt._id) }); }
+  const pending = await Attempt.find({ notificationPending: true }).select('_id').limit(20);
+  for (const row of pending) {
+    await deliverWalletNotification(row._id);
   }
 }
 

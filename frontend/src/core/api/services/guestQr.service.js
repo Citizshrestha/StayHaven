@@ -63,6 +63,20 @@ export const getGuestOrderStatus = async (orderId, guestSessionId) => {
   }
 };
 
+/** Restore this phone's currently active counter/table QR visit (zero-login). */
+export const getActiveGuestSession = async (guestSessionId, options = {}) => {
+  try {
+    const response = await axiosClient.get('/api/v1/guest/active-session', {
+      params: { guestSessionId },
+      timeout: 8000,
+      ...options,
+    });
+    return response.data;
+  } catch (error) {
+    throw withStatus(error);
+  }
+};
+
 /** Raise a room service request (housekeeping, maintenance, concierge, ...) from a room QR. */
 export const createRoomRequest = async (data) => {
   try {

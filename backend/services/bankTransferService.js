@@ -10,6 +10,7 @@ import { ActivityLog } from "../models/activityLog.schema.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { DiningSession } from "../models/diningSession.schema.js";
 import { applyTabPaymentInTransaction, settleTabAfterPayment } from "./diningSessionService.js";
+import { sendBookingConfirmationEmail } from "./bookingConfirmationService.js";
 
 /**
  * Bank Transfer admin approval workflow.
@@ -171,6 +172,11 @@ export async function approveBankTransfer({ transactionId, staffUser, notes, sco
     return { transaction: current, alreadyProcessed: true };
   }
   if (fulfillment?.targetType === "tab") await settleTabAfterPayment(fulfillment.targetId, claimed.hotel, staffUser);
+  if (fulfillment?.targetType === "booking") {
+    Promise.resolve()
+      .then(() => sendBookingConfirmationEmail(fulfillment.targetId, { messageId: `<bank-${claimed._id}@stayhaven>` }))
+      .catch(() => {});
+  }
   return { transaction: claimed, fulfillment };
 }
 

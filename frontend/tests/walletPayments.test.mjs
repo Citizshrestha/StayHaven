@@ -129,7 +129,7 @@ test('pending polls are bounded, stay uncertain, and never finish a checkout', a
 test('stored booking success loads owner details before opening confirmation', async () => {
   const h = callbackHarness(`attempt=${attempt}`, { ...apiDefaults, getPaymentAttempt: async () => ({ status: 'succeeded', targetType: 'booking', targetId: 'b'.repeat(24) }) });
   h.render(); await flush(); await h.advance();
-  assert.equal(h.navigations[0][0], '/booking-confirmed');
+  assert.equal(h.navigations[0][0], `/booking-confirmed?booking=${'b'.repeat(24)}`);
   assert.equal(h.navigations[0][1].state.bookingId, 'b'.repeat(24));
 });
 

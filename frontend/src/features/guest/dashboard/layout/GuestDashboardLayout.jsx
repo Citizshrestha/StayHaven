@@ -70,6 +70,8 @@ const GuestDashboardLayout = () => {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
 
   const { profile, loading: profileLoading } = profileState;
+  const activeBookingStatus = overviewState.overview?.activeBooking?.status || null;
+  const roomServicePreview = Boolean(activeBookingStatus && activeBookingStatus !== 'Checked-In');
   const displayName = profile?.fullname || profile?.username || localStorage.getItem('username') || 'Guest';
   const displayEmail = profile?.email || localStorage.getItem('email') || '';
   const profilePicture = profile?.profilePicture || null;
@@ -149,6 +151,11 @@ const GuestDashboardLayout = () => {
                       <Icon className="w-[18px] h-[18px]" />
                     </span>
                     <span className="flex-1">{label}</span>
+                    {path === '/guest-dashboard/room-service' && roomServicePreview && (
+                      <span className="px-2 py-0.5 rounded-(--g-radius-pill) bg-(--g-surface-sunken) text-(--g-text-muted) text-[11px] font-medium">
+                        Preview
+                      </span>
+                    )}
                     {path === '/guest-dashboard/chat' && chatUnread > 0 && (
                       <span className="min-w-[22px] h-[22px] px-1.5 rounded-(--g-radius-pill) bg-(--g-danger-fill) text-white g-small font-bold guestNum flex items-center justify-center">
                         <span className="sr-only">Unread messages: </span>

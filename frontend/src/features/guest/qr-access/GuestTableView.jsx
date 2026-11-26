@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useSocket } from '../../../core/context/SocketContext';
 import {
@@ -10,7 +10,18 @@ import {
   requestBill,
   getTableTab,
 } from '../../../core/api/services/guestQr.service';
-import { getOrCreateGuestSessionId, generateIdempotencyKey, rememberedGuestName, rememberGuestName } from './guestSession';
+import {
+  clearActiveQrVisit,
+  clearQrAutoResumePause,
+  generateIdempotencyKey,
+  getOrCreateGuestSessionId,
+  pauseQrAutoResume,
+  readQrCart,
+  rememberedGuestName,
+  rememberGuestName,
+  saveActiveQrVisit,
+  writeQrCart,
+} from './guestSession';
 import { formatMoney } from '../dashboard/utils/format';
 import '../dashboard/styles/guest-tokens.css';
 import './GuestQR.css';
@@ -46,26 +57,9 @@ const STATUS_STEPS = [
 // Cart persistence key scoped to the QR token so carts don't bleed across tables
 const getCartKey = (token) => `guestCart_${token}`;
 
-const readPersistedCart = (token) => {
-  try {
-    const raw = sessionStorage.getItem(getCartKey(token));
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-};
-
-const writePersistedCart = (token, cart) => {
-  try {
-    sessionStorage.setItem(getCartKey(token), JSON.stringify(cart));
-  } catch {
-    // sessionStorage unavailable (private mode / quota) — degrade silently,
-    // the cart still works for the life of the page.
-  }
-};
-
 const GuestTableView = () => {
   const { token } = useParams();
+  const navigate = useNavigate();
   const { socket, subscribe } = useSocket();
 
   const [loading, setLoading] = useState(true);
@@ -78,7 +72,7 @@ const GuestTableView = () => {
   const [categories, setCategories] = useState([]);
   const [activeCategory, setActiveCategory] = useState('All');
   const [search, setSearch] = useState('');
-  const [cart, setCart] = useState(() => readPersistedCart(token));
+  const [cart, setCart] = useState(() => readQrCart(getCartKey(token)));
   const [customerInfo, setCustomerInfo] = useState(() => ({ name: rememberedGuestName(), phone: '', notes: '' }));
   const [orderPlaced, setOrderPlaced] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -162,15 +156,27 @@ const GuestTableView = () => {
         const nextTab = res.data.tab;
         setTab(nextTab);
         setLastClosed(null);
+        const latestActive = [...(nextTab.orders || [])].reverse().find(o => !['delivered', 'cancelled'].includes(o.status));
+        saveActiveQrVisit({
+          kind: 'table',
+          route: `/guest/table/${token}`,
+          hotelName: hotelData?.name || '',
+          tableLabel: tableData?.tableName || (tableData?.tableNumber ? `Table ${tableData.tableNumber}` : 'Table order'),
+          orderNumber: latestActive?.orderNumber || null,
+          status: latestActive?.status || 'open',
+          balance: nextTab.totals?.balance ?? 0,
+          orderCount: nextTab.totals?.orderCount || 0,
+          inProgress: true,
+        });
         setOrderPlaced(prev => {
           if (prev) {
             const fresh = nextTab.orders.find(o => String(o._id) === String(prev._id));
             return fresh ? { ...prev, status: fresh.status } : prev;
           }
-          const latest = [...nextTab.orders].reverse().find(o => !['delivered', 'cancelled'].includes(o.status));
-          return latest || null;
+          return latestActive || null;
         });
       } else {
+        clearActiveQrVisit();
         setTab(prevTab => {
           // The open bill just went away → staff settled it.
           if (prevTab && res.data.lastClosed) toast.success('Your bill has been settled. Thank you!');
@@ -181,7 +187,7 @@ const GuestTableView = () => {
     } catch {
       // Non-fatal: ordering still works; the bill view shows a retry.
     }
-  }, [token, guestSessionId]);
+  }, [token, guestSessionId, hotelData?.name, tableData?.tableName, tableData?.tableNumber]);
 
   useEffect(() => {
     if (tableData) loadTab();
@@ -193,9 +199,9 @@ const GuestTableView = () => {
     return () => { u1?.(); u2?.(); };
   }, [subscribe, loadTab]);
 
-  // Persist cart to sessionStorage on every change
+  // Persist cart to localStorage (2h TTL) so switching apps doesn't wipe selections.
   useEffect(() => {
-    writePersistedCart(token, cart);
+    writeQrCart(getCartKey(token), cart);
   }, [cart, token]);
 
   const fetchMenu = async () => {
@@ -323,10 +329,20 @@ const GuestTableView = () => {
       if (response.success) {
         pendingOrderKeyRef.current = null;
         rememberGuestName(customerInfo.name);
+        clearQrAutoResumePause();
+        saveActiveQrVisit({
+          kind: 'table',
+          route: `/guest/table/${token}`,
+          hotelName: hotelData?.name || '',
+          tableLabel: tableData?.tableName || (tableData?.tableNumber ? `Table ${tableData.tableNumber}` : 'Table order'),
+          orderNumber: response.order?.orderNumber || null,
+          status: response.order?.status || 'pending',
+          inProgress: true,
+        });
         setOrderPlaced(response.order);
         loadTab();
         setCart([]);
-        sessionStorage.removeItem(getCartKey(token));
+        writeQrCart(getCartKey(token), []);
         setView('tracking');
         toast.success('Order placed successfully!');
       }
@@ -535,6 +551,13 @@ const GuestTableView = () => {
           <p className="guest-payment-note">
             Orders are added to your table bill — pay at the counter or with your waiter.
           </p>
+          <button
+            type="button"
+            className="guest-help-link"
+            onClick={() => { pauseQrAutoResume(); navigate('/'); }}
+          >
+            Browse StayHaven
+          </button>
         </div>
       </div>
     );
