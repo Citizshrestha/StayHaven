@@ -127,3 +127,4 @@ credentials.md
 
 # Local one-off migration helper scripts (not part of the app)
 backend/migrations/_*.mjs
+graphify-out/
