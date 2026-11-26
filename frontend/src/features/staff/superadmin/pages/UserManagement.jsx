@@ -431,10 +431,10 @@ const UserManagement = () => {
                               className="um-avatar"
                               style={{ backgroundColor: roleColor.bg }}
                             >
-                              {user.profilePicture ? (
-                                <img src={user.profilePicture} alt={user.fullname || user.username} />
-                              ) : (
-                                <span>{initials}</span>
+                              {/* Initials sit underneath; a photo that fails to load hides itself. */}
+                              <span>{initials}</span>
+                              {user.profilePicture && (
+                                <img src={user.profilePicture} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                               )}
                             </div>
                             <div className="um-user-info">
@@ -515,8 +515,10 @@ const UserManagement = () => {
                                 onClick={() => { setPurgeEmail(''); setPurgeTarget(user); }}
                                 aria-label={`${USER_COPY.purge}: ${user.fullname || user.username}`}
                               >
-                                <span className="material-symbols-outlined">delete</span>
-                                {USER_COPY.purge}
+                                <span className="material-symbols-outlined" aria-hidden="true">delete</span>
+                                {/* "Delete permanently" on wide screens, "Delete" where the sticky column must stay narrow. */}
+                                <span className="um-label-long">{USER_COPY.purge}</span>
+                                <span className="um-label-short" aria-hidden="true">Delete</span>
                               </button>
                             </div>
                           ) : (
