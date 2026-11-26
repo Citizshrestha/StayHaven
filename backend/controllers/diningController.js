@@ -26,7 +26,6 @@ import {
   voidSession,
 } from "../services/diningSessionService.js";
 
-const OPERATIONAL_ROLES = ["waiter", "receptionist", "chief", "kitchen", "hoteladmin"];
 const MAX_REPORT_DAYS = 31;
 
 const roleOf = (req) => req.user?.role?.name || req.user?.companyRole;
@@ -52,11 +51,9 @@ export const assertDiningAccess = async (req, hotelId) => {
   const sameCompany = Boolean(userCompany) && idOf(hotel.company) === userCompany;
   const isOwner = idOf(hotel.owner) === idOf(req.user?._id);
 
-  const allowed = OPERATIONAL_ROLES.includes(role)
-    ? assigned
-    : role === "owner"
-      ? isOwner || sameCompany
-      : assigned || sameCompany;
+  // Only the owner works across the company; everyone else (managers
+  // included) is limited to the hotels they are assigned to.
+  const allowed = role === "owner" ? isOwner || sameCompany : assigned;
 
   if (!allowed) throw new AppError("Not authorized for this hotel", 403);
   return hotel;
