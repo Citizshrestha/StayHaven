@@ -4,7 +4,11 @@ import { toast } from 'react-toastify';
 import {
   CalendarDays, CalendarPlus, ChevronRight, CreditCard, Download, MessageSquare, Receipt, RefreshCw, ShoppingBag, UtensilsCrossed, Hotel, CheckCircle2, Star,
 } from 'lucide-react';
+import PropTypes from 'prop-types';
 import { useSocket } from '../../../../core/context/SocketContext';
+import { usePublicStats, formatCount } from '../../../../core/hooks/usePublicStats';
+import { usePagesSummary } from '../../../../core/hooks/usePagesSummary';
+import { shortRef } from '../../../../core/utils/bookingRef';
 import ExtendStayModal from '../../../../shared/components/ExtendStayModal';
 import CancelOrderModal from '../../../../shared/components/CancelOrderModal';
 import notificationSoundService from '../../../../core/services/notificationSoundService';
@@ -71,10 +75,72 @@ const DashboardSkeleton = () => (
   </div>
 );
 
+// A brand-new account has nothing to show yet, so instead of an empty dashboard
+// behind a pop-up it gets one clear screen: what the portal is for and where to start.
+const WelcomeView = ({ name, onBrowse }) => {
+  const { stats } = usePublicStats();
+  const { summary } = usePagesSummary();
+  const refundHours = summary?.policy?.fullRefundHours;
+  const unlocks = [
+    { icon: UtensilsCrossed, tone: 'g-tone-orange', title: 'Order food to your room', text: 'Browse the hotel menu and follow your order from the kitchen to your door.' },
+    { icon: Receipt, tone: 'g-tone-teal', title: 'See and pay your bill', text: 'Room, food and service charges in one place, payable online.' },
+    { icon: MessageSquare, tone: 'g-tone-violet', title: 'Talk to the front desk', text: 'Ask for towels, housekeeping or a late check-out without picking up the phone.' },
+  ];
+  return (
+    <div className="max-w-3xl space-y-5">
+      <section
+        aria-labelledby="welcome-title"
+        className="rounded-(--g-radius-lg) [background:var(--g-gradient)] text-white p-6 sm:p-8 shadow-(--g-shadow-md)"
+      >
+        <p className="g-small text-white/90">{greeting()},</p>
+        <h1 id="welcome-title" className="g-display break-words">{name}</h1>
+        <p className="g-body text-white/95 mt-3 max-w-xl">
+          Your guest portal comes to life once you book a stay. Find a hotel to get started.
+        </p>
+        <button
+          type="button"
+          onClick={onBrowse}
+          className="mt-6 inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-(--g-radius-sm) bg-white text-(--g-on-hero-action) g-small font-semibold hover:bg-white/90 transition-colors duration-150 ease-out"
+        >
+          <Hotel className="w-4 h-4" aria-hidden="true" />
+          Browse hotels
+        </button>
+        {(stats?.hotels > 0 || refundHours) && (
+          <p className="g-small text-white/90 mt-4">
+            {[
+              stats?.hotels > 0 && `${formatCount(stats.hotels)} ${stats.hotels === 1 ? 'hotel' : 'hotels'} across Nepal`,
+              refundHours && `full refund if you cancel ${refundHours} hours before check-in`,
+            ].filter(Boolean).join(' · ')}
+          </p>
+        )}
+      </section>
+
+      <section aria-labelledby="welcome-unlocks" className={CARD}>
+        <h2 id="welcome-unlocks" className="g-h2 text-(--g-text)">During your stay you can</h2>
+        <ul className="mt-4 space-y-4">
+          {unlocks.map(({ icon: Icon, tone, title, text }) => (
+            <li key={title} className="flex items-start gap-3">
+              <span className={cn('w-10 h-10 shrink-0 rounded-[10px] flex items-center justify-center', tone)} aria-hidden="true">
+                <Icon className="w-5 h-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block g-body-strong text-(--g-text)">{title}</span>
+                <span className="block g-small text-(--g-text-muted) mt-0.5">{text}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+};
+
+WelcomeView.propTypes = { name: PropTypes.string.isRequired, onBrowse: PropTypes.func.isRequired };
+
 const DashboardView = () => {
   const navigate = useNavigate();
   const { subscribe, isConnected } = useSocket();
-  const { overview, loading, error, refresh, lastRefreshedAt } = useGuestOverviewContext();
+  const { overview, loading, error, refresh, lastRefreshedAt, hasNoBookings } = useGuestOverviewContext();
   const { profile } = useGuestProfileContext();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
 
@@ -202,6 +268,15 @@ const DashboardView = () => {
         title="Dashboard unavailable"
         description={error}
         action={<Button icon={RefreshCw} loading={refreshing} onClick={refreshAll}>Try again</Button>}
+      />
+    );
+  }
+
+  if (hasNoBookings) {
+    return (
+      <WelcomeView
+        name={profile?.fullname || localStorage.getItem('username') || 'Guest'}
+        onBrowse={() => navigate('/hotels')}
       />
     );
   }
@@ -357,7 +432,7 @@ const DashboardView = () => {
             <ul className="mt-4 divide-y divide-(--g-border)">
               {dueInvoices.slice(0, 3).map((inv) => (
                 <li key={inv._id} className="flex items-center justify-between gap-3 py-2.5">
-                  <span className="g-small text-(--g-text-muted) truncate">{inv.invoiceId || 'Invoice'}</span>
+                  <span className="g-small text-(--g-text-muted) truncate" title={inv.invoiceId || undefined}>{inv.orderType === 'room-service' ? `Room ${inv.roomNumber} room service` : shortRef(inv.invoiceId) || 'Invoice'}</span>
                   <Money amount={inv.balance} size="sm" className="text-(--g-text)" />
                 </li>
               ))}

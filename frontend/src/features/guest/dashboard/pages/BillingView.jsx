@@ -24,7 +24,8 @@ import {
 } from 'lucide-react';
 import { cn } from '../../../../core/utils/cn';
 import usePullToRefresh from '../hooks/usePullToRefresh';
-import { formatDate, formatMoney } from '../utils/format';
+import { formatDate, formatMoney, formatStayRange } from '../utils/format';
+import { shortRef } from '../../../../core/utils/bookingRef';
 import Button from '../components/ui/Button';
 import Money from '../components/ui/Money';
 import PageHeader from '../components/ui/PageHeader';
@@ -301,6 +302,17 @@ const SOURCE = {
   'food-service': { icon: UtensilsCrossed, tone: 'g-tone-orange', label: 'Food service' },
 };
 
+// What the bill is for, in the guest's words: "Room 1 stay · 26–27 Nov".
+const invoiceTitle = (invoice) => {
+  if (invoice.orderType === 'room-service') return `Room ${invoice.roomNumber} · room service`;
+  if (invoice.orderType === 'booking') {
+    const stay = invoice.roomNumber ? `Room ${invoice.roomNumber} stay` : 'Room stay';
+    const dates = formatStayRange(invoice.checkIn, invoice.checkOut);
+    return dates ? `${stay} · ${dates}` : stay;
+  }
+  return shortRef(invoice.invoiceId) || 'Invoice';
+};
+
 const InvoiceCard = ({ invoice, onPay }) => {
   const totalCharges = typeof invoice.charges === 'object' ? (invoice.charges.total ?? 0) : (invoice.charges ?? 0);
   const transferPending = invoice.bankTransferPending === true;
@@ -309,10 +321,12 @@ const InvoiceCard = ({ invoice, onPay }) => {
   const SourceIcon = source.icon;
   const balance = invoice.balance ?? 0;
   const isRoomService = invoice.orderType === 'room-service';
-  const title = isRoomService ? `Room ${invoice.roomNumber} · room service` : (invoice.invoiceId || 'Invoice');
+  const title = invoiceTitle(invoice);
+  // Long system references are shortened for reading; the full ones stay in the tooltip.
   const subtitle = isRoomService
     ? [invoice.hotel?.name, invoice.invoiceId?.startsWith('Receipt') ? invoice.invoiceId : null].filter(Boolean).join(' · ')
-    : `${invoice.hotel?.name || 'Hotel'}${invoice.bookingRef ? ` · ${invoice.bookingRef}` : ''}`;
+    : [invoice.hotel?.name || 'Hotel', invoice.invoiceId && (invoice.orderType === 'booking' ? `Invoice ${shortRef(invoice.invoiceId)}` : shortRef(invoice.invoiceId))].filter(Boolean).join(' · ');
+  const fullRefs = [invoice.invoiceId, invoice.bookingRef].filter(Boolean).map((r) => String(r).replace(/^#/, '')).join(' · ');
 
   return (
     <article className="rounded-(--g-radius-md) border border-(--g-border) bg-(--g-surface) shadow-(--g-shadow-sm) p-4 sm:p-5">
@@ -324,7 +338,7 @@ const InvoiceCard = ({ invoice, onPay }) => {
           </span>
           <div className="min-w-0">
             <h3 className="g-body-strong truncate">{title}</h3>
-            <p className="g-small text-(--g-text-muted) truncate">{subtitle || 'Hotel'}</p>
+            <p className="g-small text-(--g-text-muted) truncate" title={fullRefs || undefined}>{subtitle || 'Hotel'}</p>
           </div>
         </div>
         <StatusBadge domain="invoice" status={invoice.status} className="shrink-0" />
@@ -701,7 +715,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
       open
       onClose={onClose}
       dismissible={!(processing || status === 'redirecting')}
-      title={invoice.orderType === 'room-service' ? `Pay room service · Room ${invoice.roomNumber}` : `Pay invoice ${invoice.invoiceId || ''}`.trim()}
+      title={invoice.orderType === 'room-service' ? `Pay room service · Room ${invoice.roomNumber}` : `Pay ${invoiceTitle(invoice)}`}
       description={<><span className="guestNum">{formatMoney(amount)}</span> due</>}
       footer={footer}
     >
