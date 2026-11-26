@@ -23,7 +23,7 @@ test('deleted, suspended and self-deleted accounts', { timeout: 300000 }, async 
     const { generateAccessToken, generateRefreshToken } = await import('../utils/tokenUtils.js');
 
     // Runs a handler or middleware; resolves with the response, or 'next' when it passes the request on.
-    const call = (handler, req = {}) => new Promise((resolve, reject) => {
+    const call = (handler, req = {}) => new Promise((resolve) => {
       const res = {
         statusCode: 200, cookies: {},
         status(code) { this.statusCode = code; return this; },

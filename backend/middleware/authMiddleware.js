@@ -7,6 +7,7 @@ import { STAFF_ROLES } from '../utils/staffRoleRoutes.js';
 import { validateCsrfToken } from './csrf.js';
 import { applyCanonicalRole } from '../utils/roles.js';
 import { accountBlock, sendAccountBlock } from '../utils/accountStatus.js';
+import { isAccessTokenRevoked } from '../utils/tokenRevocation.js';
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -50,6 +51,11 @@ export const protect = asyncHandler(async (req, res, next) => {
         success: false,
         message: "Not authorized, invalid token type",
       });
+    }
+
+    // Signed out: this exact token was ended before its 24-hour expiry.
+    if (await isAccessTokenRevoked(token)) {
+      return res.status(401).json({ success: false, message: 'Session ended. Please sign in again.' });
     }
 
     req.user = await User.findById(decoded.id)

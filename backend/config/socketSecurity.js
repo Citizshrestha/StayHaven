@@ -4,6 +4,7 @@ import { Hotel } from '../models/hotel.schema.js';
 import { Message } from '../models/message.schema.js';
 import { getAccessTokenSecret } from '../utils/tokenUtils.js';
 import { effectiveRole } from '../utils/roles.js';
+import { isAccessTokenRevoked } from '../utils/tokenRevocation.js';
 
 const isId = value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
 const staffRoles = new Set(['owner', 'hoteladmin', 'manager', 'chief', 'kitchen', 'waiter', 'receptionist', 'housekeeping', 'maintenance']);
@@ -13,6 +14,7 @@ export async function authenticateSocket(socket) {
   if (!token) return; // Anonymous QR guests only receive their own session updates.
   const decoded = jwt.verify(token, getAccessTokenSecret(), { algorithms: ['HS256'] });
   if (decoded.type !== 'access' || !isId(decoded.id) || !Number.isFinite(decoded.exp) || !Number.isFinite(decoded.iat)) throw new Error('Invalid access token');
+  if (await isAccessTokenRevoked(token)) throw new Error('Session ended');
   const user = await User.findById(decoded.id).select('role companyRole company assignedProperties fullname isActive isDeleted accountStatus passwordChangedAt').populate('role', 'name');
   if (!user || user.isActive === false || user.isDeleted || user.accountStatus === 'deactivated' ||
       (user.passwordChangedAt && decoded.iat < Math.floor(user.passwordChangedAt.getTime() / 1000))) throw new Error('Account unavailable');
