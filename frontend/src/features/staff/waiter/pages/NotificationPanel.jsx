@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import {
   Bell,
   MapPin,
@@ -9,6 +9,7 @@ import {
 import useRelativeTime from "../../../../core/hooks/useRelativeTime";
 import { formatNotificationContent } from "./notificationFormat";
 import { isMessageNotification, isWaiterCallNotification } from "../../../../shared/utils/notificationChatTarget";
+import { scrollTabIntoCenter } from "../../../../shared/utils/scrollTabIntoCenter";
 
 // Strip leading decorative status emojis from legacy/persisted notification strings
 
@@ -35,7 +36,15 @@ const NotificationPanel = ({
   variant = "waiter",
 }) => {
   const [activeTab, setActiveTab] = useState("all");
+  const tabListRef = useRef(null);
   const isKitchen = variant === "kitchen";
+
+  useEffect(() => {
+    const container = tabListRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector('[aria-selected="true"]');
+    scrollTabIntoCenter(container, activeEl);
+  }, [activeTab]);
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.isRead).length,
@@ -174,9 +183,10 @@ const NotificationPanel = ({
 
           {/* Filter Tabs — Green theme aligned with Waiter Dashboard */}
           <div
+            ref={tabListRef}
             role="tablist"
             aria-label="Filter notifications"
-            className="flex items-center gap-2 mt-4 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap no-scrollbar"
+            className="flex items-center gap-2 mt-4 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {tabs.map((tab) => {
               const isActive = activeTab === tab.key;
@@ -186,7 +196,10 @@ const NotificationPanel = ({
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onClick={() => setActiveTab(tab.key)}
+                  onClick={(e) => {
+                    scrollTabIntoCenter(tabListRef.current, e.currentTarget);
+                    setActiveTab(tab.key);
+                  }}
                   className={`inline-flex items-center gap-2 px-3.5 py-2 min-h-[38px] rounded-lg text-xs sm:text-sm font-semibold transition-all shrink-0 cursor-pointer border ${
                     isActive
                       ? "bg-[#10B981] hover:bg-[#059669] text-white border-[#10B981] shadow-xs"

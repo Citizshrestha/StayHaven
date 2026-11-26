@@ -23,6 +23,14 @@ const teamMemberSchema = new mongoose.Schema(
 
 const aboutContentSchema = new mongoose.Schema(
   {
+    heroImage: {
+      type: String,
+      trim: true,
+    },
+    secondaryImage: {
+      type: String,
+      trim: true,
+    },
     companyStory: {
       type: String,
       trim: true,

@@ -107,7 +107,7 @@ const Footer = () => {
     : [];
 
   return (
-    <footer className="relative">
+    <footer className="relative mt-auto bg-gray-900">
       {/* Newsletter section — Enhanced with gradient and better spacing */}
       {footer?.newsletterEnabled !== false && (
         <div className="bg-gradient-to-br from-teal-50 via-emerald-50 to-cyan-50 border-t border-teal-100">
@@ -183,7 +183,7 @@ const Footer = () => {
       )}
 
       {/* Main footer — Enhanced dark theme */}
-      <div className="bg-gradient-to-b from-gray-900 via-gray-900 to-gray-900">
+      <div className="bg-gray-900">
         <div className="container mx-auto max-w-full px-4 sm:px-6 lg:px-8 xl:px-[6vw] py-16">
           <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-12 lg:gap-x-8 lg:gap-y-10">
 

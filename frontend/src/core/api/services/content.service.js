@@ -60,6 +60,17 @@ export const unpublishContent = (type, id) => apiClient.patch(`${BASE_PATH}/${ty
 
 export const reorderContent = (type, items) => apiClient.patch(`${BASE_PATH}/${type}/reorder`, { items });
 
+/** Uploads a CMS photo (About, Destinations, Hero Banners, Offers) and returns { url }. */
+export const uploadContentImage = (file, section = 'general') => {
+  const form = new FormData();
+  form.append('image', file);
+  form.append('section', section);
+  return apiClient.post(`${BASE_PATH}/upload-image`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  });
+};
+
 /** Returns approved+active hotels for the FeaturedHotels picker (superadmin only). */
 export const getApprovedHotels = () =>
   apiClient.get(`${BASE_PATH}/featured-hotels/approved-hotels`);

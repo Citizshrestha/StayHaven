@@ -164,14 +164,14 @@ const Layout = ({ children }) => {
     !matchesPrefix(location.pathname, [...ownLayoutRoutes, ...DASHBOARD_ROUTE_PREFIXES]);
 
   return (
-    <>
+    <div className="flex min-h-screen w-full flex-1 flex-col bg-white">
       <ScrollToTop />
       {shouldShowLayout && <Navbar />}
-      <div className="bg-white">
+      <div className="flex-1 bg-white">
         {children}
       </div>
       {shouldShowLayout && <Footer />}
-    </>
+    </div>
   );
 };
 
@@ -241,7 +241,7 @@ const App = () => {
               <NotificationProvider>
                 <OrderProvider>
                   {/* Page Routes */}
-                  <div className="w-screen min-h-screen overflow-x-hidden bg-white">
+                  <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-white">
                     <MaintenanceGate>
                     <Layout>
                       <RouteErrorBoundary>
