@@ -654,7 +654,7 @@ const Destinations = () => {
   return (
     <Motion.section
       id="destinations"
-      className="py-24 md:py-32 lg:py-36 relative z-20 bg-white"
+      className="pt-10 md:pt-12 lg:pt-14 pb-4 md:pb-6 lg:pb-8 relative z-20 bg-white"
       initial="hidden"
       whileInView="visible"
       viewport={viewportReveal}
@@ -757,7 +757,7 @@ const FeaturedHotelsSection = () => {
   return (
     <Motion.section
       id="featured"
-      className="py-24 md:py-32 lg:py-36 bg-white relative z-20"
+      className="pt-6 md:pt-8 lg:pt-10 pb-10 md:pb-12 lg:pb-14 bg-white relative z-20"
       initial="hidden"
       whileInView="visible"
       viewport={viewportReveal}
@@ -911,7 +911,7 @@ const HowItWorks = () => {
   return (
     <Motion.section
       id="how-it-works"
-      className="py-24 md:py-32 lg:py-36 relative z-20 bg-white"
+      className="py-10 md:py-12 lg:py-14 relative z-20 bg-white"
       initial="hidden"
       whileInView="visible"
       viewport={viewportReveal}
@@ -979,7 +979,7 @@ const ForEveryone = () => {
   return (
     <Motion.section
       id="for-managers"
-      className="py-24 md:py-32 lg:py-36 relative z-20 bg-white"
+      className="py-10 md:py-12 lg:py-14 relative z-20 bg-white"
       initial="hidden"
       whileInView="visible"
       viewport={viewportReveal}
@@ -1113,7 +1113,7 @@ const WhyChoose = () => {
 
   return (
     <Motion.section
-      className="py-24 md:py-32 lg:py-36 relative z-20"
+      className="py-10 md:py-12 lg:py-14 relative z-20"
       initial="hidden"
       whileInView="visible"
       viewport={viewportReveal}
@@ -1183,7 +1183,7 @@ const Testimonials = ({ testimonials: dynamicTestimonials = [], stats: liveStats
 
   return (
     <Motion.section
-      className="py-24 md:py-32 lg:py-40 relative z-20 bg-white"
+      className="py-10 md:py-12 lg:py-14 relative z-20 bg-white"
       initial="hidden"
       whileInView="visible"
       viewport={viewportReveal}
@@ -1345,7 +1345,7 @@ const Inspiration = ({ categories = [] }) => {
 
   return (
     <Motion.section
-      className="py-24 md:py-32 lg:py-36 relative z-20"
+      className="py-10 md:py-12 lg:py-14 relative z-20"
       initial="hidden"
       whileInView="visible"
       viewport={viewportReveal}

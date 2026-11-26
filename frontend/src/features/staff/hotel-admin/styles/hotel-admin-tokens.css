@@ -215,7 +215,7 @@
 /* Page container padding scale: 16 (mobile) -> 24 (tablet) -> 32 (desktop) */
 .hotelAdminShell .ha-page {
   padding: var(--ha-s4);
-  min-height: 100vh;
+  min-height: 100%;
   background: var(--ha-bg);
   color: var(--ha-text);
 }

@@ -1,51 +1,62 @@
 import React, { useState, useEffect, useRef } from "react";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { Star, Hotel, Filter, MapPin, Calendar, Thermometer, Bed, ChevronLeft, ChevronRight, X } from "lucide-react";
+import {
+  Star,
+  Hotel,
+  Filter,
+  MapPin,
+  Calendar,
+  Thermometer,
+  Bed,
+  ChevronLeft,
+  ChevronRight,
+  X,
+} from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useContent } from "../../../../core/hooks/useContent";
 import { getDestinations as getDestinationsApi } from "../../../../core/api/services/content.service";
-import { usePageMeta } from '../../hotels/lib/pageMeta';
+import { usePageMeta } from "../../hotels/lib/pageMeta";
 import { usePageBanner } from "../../../../core/hooks/usePageBanner";
 import SmartImage from "../../../../shared/components/SmartImage";
+import { scrollTabIntoCenter } from "../../../../shared/utils/scrollTabIntoCenter";
 import "./Destination.css";
 
-gsap.registerPlugin(ScrollTrigger);
-
 const Destination = () => {
-  usePageMeta({ title: "Destinations", description: "Explore popular destinations across Nepal and find the right hotel for your trip." });
+  usePageMeta({
+    title: "Destinations",
+    description:
+      "Explore popular destinations across Nepal and find the right hotel for your trip.",
+  });
   const navigate = useNavigate();
   const [showModal, setShowModal] = useState(false);
   const [selectedDestination, setSelectedDestination] = useState(null);
   const [selectedFilter, setSelectedFilter] = useState("all");
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const filterTrackRef = useRef(null);
 
-  const heroRef = useRef(null);
-  const headerRef = useRef(null);
-  const filterRef = useRef(null);
-  const gridRef = useRef(null);
-
-  const { data: dynamicDestinations, loading } = useContent('destinations', getDestinationsApi);
-  const { banner } = usePageBanner('destinations');
+  const { data: dynamicDestinations, loading } = useContent(
+    "destinations",
+    getDestinationsApi
+  );
+  const { banner } = usePageBanner("destinations");
 
   // Hotel counts come from the server, counted live from approved hotels in that city.
-  const mergedDestinations = (dynamicDestinations || []).map(d => ({
+  const mergedDestinations = (dynamicDestinations || []).map((d) => ({
     id: d._id,
     name: d.name,
-    description: d.description || '',
+    description: d.description || "",
     images: (d.images || []).filter(Boolean),
     popular: d.isPopular || false,
-    category: d.type || 'cultural',
+    category: d.type || "cultural",
     activities: d.activities || [],
-    bestTime: d.bestTime || '',
-    weather: d.weather || '',
+    bestTime: d.bestTime || "",
+    weather: d.weather || "",
     hotelsCount: d.hotelsCount || 0,
-    location: d.province || '',
+    location: d.province || "",
   }));
 
   const handleCardClick = (destination) => {
     setSelectedDestination(destination);
-    setCurrentImageIndex(0); // Reset to first image
+    setCurrentImageIndex(0);
     setShowModal(true);
   };
 
@@ -54,6 +65,20 @@ const Destination = () => {
     setCurrentImageIndex(0);
     setShowModal(false);
   };
+
+  useEffect(() => {
+    if (!showModal) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") closeModal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showModal]);
+
+  useEffect(() => {
+    const active = filterTrackRef.current?.querySelector(".is-active");
+    if (active) scrollTabIntoCenter(filterTrackRef.current, active);
+  }, [selectedFilter]);
 
   const nextImage = () => {
     if (selectedDestination) {
@@ -84,15 +109,16 @@ const Destination = () => {
     window.scrollTo(0, 0);
   };
 
-  // Filter destinations based on selected filter
-  const filteredDestinations = mergedDestinations.map(dest => ({
-    ...dest,
-    image: dest.images[0] // Use first image for grid display
-  })).filter((dest) => {
-    if (selectedFilter === "all") return true;
-    if (selectedFilter === "popular") return dest.popular;
-    return dest.category === selectedFilter;
-  });
+  const filteredDestinations = mergedDestinations
+    .map((dest) => ({
+      ...dest,
+      image: dest.images[0],
+    }))
+    .filter((dest) => {
+      if (selectedFilter === "all") return true;
+      if (selectedFilter === "popular") return dest.popular;
+      return dest.category === selectedFilter;
+    });
 
   const filterButtons = [
     { id: "all", label: "All Destinations" },
@@ -103,369 +129,357 @@ const Destination = () => {
     { id: "spiritual", label: "Spiritual" },
   ];
 
-  // GSAP Animations — fast and smooth
-  useEffect(() => {
-    if (!heroRef.current) return;
+  const count = filteredDestinations.length;
+  const gridMode =
+    count === 1 ? "is-single" : count === 2 ? "is-pair" : "is-bento";
 
-    const ctx = gsap.context(() => {
-      // Header animation — quick fade in on load
-      if (headerRef.current) {
-        gsap.fromTo(
-          headerRef.current,
-          { y: 15, opacity: 0 },
-          {
-            y: 0,
-            opacity: 1,
-            duration: 0.4,
-            ease: 'power2.out',
-          }
-        );
-      }
-
-      // Cards animation — animate when scrolled into view
-      if (gridRef.current) {
-        const cards = gridRef.current.querySelectorAll('.destination-card');
-        if (cards && cards.length > 0) {
-          gsap.fromTo(
-            cards,
-            { y: 20, opacity: 0 },
-            {
-              y: 0,
-              opacity: 1,
-              duration: 0.35,
-              stagger: 0.05,
-              ease: 'power1.out',
-              scrollTrigger: {
-                trigger: gridRef.current,
-                start: 'top 80%',
-                toggleActions: 'play none none none',
-              },
-            }
-          );
-        }
-      }
-    }, heroRef);
-
-    return () => ctx.revert();
-  }, [filteredDestinations]);
+  const getCardSlotClass = (idx) => {
+    if (count === 1) return "is-solo";
+    if (count === 2) return idx === 0 ? "is-pair-lead" : "is-pair-side";
+    if (idx === 0) return "is-bento-hero";
+    if (idx === 1 || idx === 2) return "is-bento-stack";
+    return "is-bento-tile";
+  };
 
   return (
-    <div className="min-h-screen bg-white overflow-x-hidden flex flex-col">
-      {/* Hero Section */}
-      <section
-        ref={heroRef}
-        className="relative min-h-[60vh] w-full overflow-hidden z-10"
+    <main className="dest-page">
+      {/* Compact Editorial Top Band — keeps Nepal destination photography above the fold */}
+      <header
+        className={`dest-top-band${banner?.backgroundImage ? " has-banner" : ""}`}
       >
-        {/* Background: the page banner set in Content → Hero banners, else the brand colour */}
-        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-teal-800 via-teal-700 to-slate-900">
-          {banner?.backgroundImage && (
+        {banner?.backgroundImage && (
+          <div className="dest-hero-media" aria-hidden="true">
             <img
               src={banner.backgroundImage}
               alt=""
-              className="w-full h-full object-cover"
-              style={{ objectPosition: 'center 50%' }}
+              className="dest-hero-img"
             />
-          )}
-          {/* Gradient Overlay */}
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'linear-gradient(180deg, rgba(11,15,28,0.4) 0%, rgba(11,15,28,0.6) 100%)',
-            }}
-          />
-        </div>
-
-        {/* Content */}
-        <div className="relative z-10 container mx-auto px-4 sm:px-6 lg:px-8 xl:px-[6vw] min-h-[60vh] flex flex-col justify-center pt-[72px] pb-20">
-          <div ref={headerRef} className="text-center max-w-3xl mx-auto">
-            <h1 className="text-white font-extrabold text-[clamp(36px,4.5vw,64px)] leading-[1.1] mb-6">
-              {banner?.title || 'Discover Nepal'}
-            </h1>
-            <p className="text-white/90 text-lg md:text-xl leading-relaxed">
-              {banner?.subtitle || "Cultural heritage, adventure, nature and spiritual sites across Nepal's most loved destinations."}
-            </p>
+            <div className="dest-hero-scrim" />
           </div>
-        </div>
-      </section>
+        )}
 
-      {/* Destination Filter */}
-      <div ref={filterRef} className="relative z-20 bg-white py-8 -mt-16">
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 xl:px-[6vw]">
-          <div className="bg-white/95 backdrop-blur-sm rounded-[28px] p-6 shadow-xl border border-gray-100">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4">
-              <div className="flex items-center gap-2 text-gray-700 font-semibold">
-                <Filter className="w-5 h-5 text-teal-600" />
-                <span>Filter destinations</span>
-              </div>
-              <p className="text-sm text-gray-600">
-                Showing {filteredDestinations.length} destination
-                {filteredDestinations.length !== 1 ? 's' : ''}
+        <div className="dest-shell dest-top-inner">
+          <div className="dest-head-row">
+            <div className="dest-hero-copy">
+              <h1>{banner?.title || "Discover Nepal"}</h1>
+              <p>
+                {banner?.subtitle ||
+                  "Cultural heritage, adventure, nature and spiritual sites across Nepal's most loved destinations."}
               </p>
             </div>
-            <div className="flex flex-wrap gap-3">
-              {filterButtons.map((filter) => (
-                <button
-                  key={filter.id}
-                  type="button"
-                  className={`px-6 py-2.5 rounded-full font-medium transition-all ${
-                    selectedFilter === filter.id
-                      ? 'bg-teal-600 text-white shadow-lg'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-                  onClick={() => setSelectedFilter(filter.id)}
-                >
-                  {filter.label}
-                </button>
-              ))}
+
+            {!loading && (
+              <p className="dest-count-pill">
+                Showing {count} destination{count !== 1 ? "s" : ""}
+              </p>
+            )}
+          </div>
+
+          <div className="dest-filter-bar">
+            <div className="dest-toolbar-label">
+              <Filter size={14} strokeWidth={2.2} aria-hidden="true" />
+              <span>Filter destinations</span>
+            </div>
+
+            <div
+              ref={filterTrackRef}
+              className="dest-filter-track"
+              role="tablist"
+              aria-label="Filter destinations"
+            >
+              {filterButtons.map((filter) => {
+                const active = selectedFilter === filter.id;
+                return (
+                  <button
+                    key={filter.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`dest-filter-pill${active ? " is-active" : ""}`}
+                    onClick={(e) => {
+                      setSelectedFilter(filter.id);
+                      scrollTabIntoCenter(filterTrackRef.current, e.currentTarget);
+                    }}
+                  >
+                    {filter.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* Destinations Grid */}
-      <section ref={gridRef} className="py-16 md:py-24 bg-white relative z-20">
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 xl:px-[6vw]">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {loading ? (
-              Array.from({ length: 6 }).map((_, index) => (
-                <div key={index} className="h-[320px] rounded-[28px] bg-gray-200 animate-pulse" />
-              ))
-            ) : filteredDestinations.length === 0 ? (
-              <div className="col-span-full rounded-3xl border border-teal-100 bg-gradient-to-br from-teal-50 to-white p-16 text-center">
-                <div className="w-20 h-20 rounded-full bg-teal-100 flex items-center justify-center mx-auto mb-6">
-                  <MapPin className="w-10 h-10 text-teal-600" />
-                </div>
-                <h3 className="text-2xl font-bold text-gray-900 mb-3">No destinations found</h3>
-                <p className="text-gray-600 mb-6 max-w-md mx-auto">
-                  {selectedFilter === 'all'
-                    ? 'Destination guides are on their way. In the meantime, you can browse every hotel on StayHaven.'
-                    : `No ${selectedFilter} destinations are available yet. Try selecting a different category.`}
-                </p>
-                {selectedFilter === 'all' && (
-                  <button
-                    onClick={() => navigate('/hotels')}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl transition-all"
-                  >
-                    Browse hotels
-                  </button>
-                )}
-                {selectedFilter !== 'all' && (
-                  <button
-                    onClick={() => setSelectedFilter('all')}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl transition-all"
-                  >
-                    View All Destinations
-                  </button>
-                )}
+      {/* Editorial Bento Gallery */}
+      <section className="dest-catalog-section">
+        <div className="dest-shell">
+          {loading ? (
+            <div className="dest-bento-grid is-bento">
+              <div className="dest-skeleton is-bento-hero" aria-hidden="true" />
+              <div className="dest-skeleton is-bento-stack" aria-hidden="true" />
+              <div className="dest-skeleton is-bento-stack" aria-hidden="true" />
+            </div>
+          ) : count === 0 ? (
+            <div className="dest-empty">
+              <div className="dest-empty-icon" aria-hidden="true">
+                <MapPin size={28} strokeWidth={1.75} />
               </div>
-            ) : filteredDestinations.map((dest) => (
-              <div
-                key={dest.id}
-                className="destination-card relative rounded-[28px] overflow-hidden h-[320px] cursor-pointer group shadow-xl hover:shadow-2xl transition-all duration-300 hover:-translate-y-1 bg-gray-100"
-                onClick={() => handleCardClick(dest)}
-              >
-                {/* Popular Badge */}
-                {dest.popular && (
-                  <div className="absolute top-4 right-4 bg-orange-500 text-white px-4 py-1.5 rounded-full text-xs font-semibold z-10 flex items-center gap-1 shadow-lg">
-                    <Star className="w-3 h-3 fill-white" />
-                    Popular
-                  </div>
-                )}
+              <h3>No destinations found</h3>
+              <p>
+                {selectedFilter === "all"
+                  ? "Destination guides are on their way. In the meantime, you can browse every hotel on StayHaven."
+                  : `No ${selectedFilter} destinations are available yet. Try selecting a different category.`}
+              </p>
+              {selectedFilter === "all" ? (
+                <button
+                  type="button"
+                  onClick={() => navigate("/hotels")}
+                  className="dest-primary-btn"
+                >
+                  Browse hotels
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSelectedFilter("all")}
+                  className="dest-primary-btn"
+                >
+                  View All Destinations
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className={`dest-bento-grid ${gridMode}`}>
+              {filteredDestinations.map((dest, idx) => (
+                <article
+                  key={dest.id}
+                  role="button"
+                  tabIndex={0}
+                  className={`destination-card dest-card ${getCardSlotClass(idx)}`}
+                  onClick={() => handleCardClick(dest)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleCardClick(dest);
+                    }
+                  }}
+                >
+                  <div className="dest-card-media">
+                    <SmartImage
+                      src={dest.image}
+                      alt={dest.name}
+                      icon={MapPin}
+                      className="dest-card-img"
+                    />
+                    <div className="dest-card-scrim" aria-hidden="true" />
 
-                {/* Image */}
-                <div className="relative w-full h-full">
-                  <SmartImage
-                    src={dest.image}
-                    alt={dest.name}
-                    icon={MapPin}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent" />
+                    {/* Top metadata row — cue never collides with city title below */}
+                    <span className="dest-card-cue">Click to view details</span>
 
-                  {/* Hover Overlay */}
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center">
-                    <span className="text-white font-semibold text-sm bg-teal-600/90 px-4 py-2 rounded-full">
-                      Click to view details
-                    </span>
-                  </div>
-
-                  {/* Name Overlay */}
-                  <div className="absolute bottom-0 left-0 right-0 p-6">
-                    <h3 className="text-white text-xl font-bold">{dest.name}</h3>
-                    {dest.location && (
-                      <p className="text-white/80 text-sm mt-1 flex items-center gap-1">
-                        <MapPin className="w-3 h-3" />
-                        {dest.location}
-                      </p>
+                    {dest.popular && (
+                      <div className="dest-popular-tag">
+                        <Star
+                          size={12}
+                          strokeWidth={2.2}
+                          fill="currentColor"
+                          aria-hidden="true"
+                        />
+                        <span>Popular</span>
+                      </div>
                     )}
+
+                    <div className="dest-card-footer">
+                      <div className="dest-card-titles">
+                        <h3>{dest.name}</h3>
+                        {dest.location && (
+                          <p className="dest-card-location">
+                            <MapPin size={13} strokeWidth={2} aria-hidden="true" />
+                            <span>{dest.location}</span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            ))}
-          </div>
+                </article>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
-      {/* Detailed Modal */}
+      {/* Detail Modal */}
       {showModal && selectedDestination && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[1000] flex items-center justify-center p-4" onClick={closeModal}>
-          <div className="bg-white rounded-[28px] max-w-6xl w-full max-h-[90vh] overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="dest-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dest-modal-title"
+          onClick={closeModal}
+        >
+          <div
+            className="dest-modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
-              className="absolute top-4 right-4 w-10 h-10 rounded-full bg-gray-900/70 hover:bg-gray-900 text-white flex items-center justify-center z-10 transition-all"
+              type="button"
+              className="dest-modal-close"
               onClick={closeModal}
+              aria-label="Close"
             >
-              <X className="w-5 h-5" />
+              <X size={18} strokeWidth={2} />
             </button>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-0">
-              {/* Left Side: Image Gallery */}
-              <div className="relative h-[400px] md:h-auto bg-gray-100">
+            <div className="dest-modal-layout">
+              {/* Left: Gallery */}
+              <div className="dest-modal-gallery">
                 <SmartImage
                   src={selectedDestination.images[currentImageIndex]}
                   alt={`${selectedDestination.name} - Image ${currentImageIndex + 1}`}
                   icon={MapPin}
-                  className="w-full h-full object-cover"
+                  className="dest-modal-photo"
                 />
 
-                {selectedDestination.images.length > 1 && (<>
-                {/* Navigation Arrows */}
-                <button
-                  className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center z-20 transition-all"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    prevImage();
-                  }}
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-                
-                <button
-                  className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center z-20 transition-all"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    nextImage();
-                  }}
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-                
-                {/* Image Counter */}
-                <div className="absolute top-4 left-4 bg-black/60 text-white px-3 py-1.5 rounded-full text-xs font-semibold z-20">
-                  {currentImageIndex + 1} / {selectedDestination.images.length}
-                </div>
-                
-                {/* Image Dots */}
-                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2 z-20">
-                  {selectedDestination.images.map((_, index) => (
+                {selectedDestination.images.length > 1 && (
+                  <>
                     <button
-                      key={index}
-                      className={`w-2 h-2 rounded-full transition-all ${
-                        index === currentImageIndex
-                          ? 'bg-white w-6'
-                          : 'bg-white/50 hover:bg-white/75'
-                      }`}
+                      type="button"
+                      className="dest-gallery-nav is-prev"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setCurrentImageIndex(index);
+                        prevImage();
                       }}
-                    />
-                  ))}
-                </div>
-                </>)}
-                
+                      aria-label="Previous image"
+                    >
+                      <ChevronLeft size={18} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className="dest-gallery-nav is-next"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        nextImage();
+                      }}
+                      aria-label="Next image"
+                    >
+                      <ChevronRight size={18} />
+                    </button>
+
+                    <div className="dest-gallery-counter">
+                      {currentImageIndex + 1} /{" "}
+                      {selectedDestination.images.length}
+                    </div>
+
+                    <div className="dest-gallery-dots">
+                      {selectedDestination.images.map((_, index) => (
+                        <button
+                          key={index}
+                          type="button"
+                          aria-label={`Image ${index + 1}`}
+                          className={`dest-gallery-dot${
+                            index === currentImageIndex ? " is-active" : ""
+                          }`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCurrentImageIndex(index);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+
                 {selectedDestination.popular && (
-                  <div className="absolute top-4 right-4 bg-orange-500 text-white px-4 py-1.5 rounded-full text-xs font-semibold z-20 flex items-center gap-1 shadow-lg">
-                    <Star className="w-3 h-3 fill-white" />
-                    Popular Destination
+                  <div className="dest-modal-popular">
+                    <Star
+                      size={12}
+                      strokeWidth={2.2}
+                      fill="currentColor"
+                      aria-hidden="true"
+                    />
+                    <span>Popular Destination</span>
                   </div>
                 )}
               </div>
 
-              
-              {/* Right Side: Details */}
-              <div className="p-8 overflow-y-auto max-h-[90vh]">
-                <h2 className="text-3xl font-bold text-gray-900 mb-3">{selectedDestination.name}</h2>
-                
-                <div className="mb-4">
-                  <span className={`inline-block px-4 py-1.5 rounded-full text-xs font-semibold capitalize ${
-                    selectedDestination.category === 'cultural' ? 'bg-teal-50 text-teal-700 border border-teal-200' :
-                    selectedDestination.category === 'adventure' ? 'bg-red-50 text-red-700 border border-red-200' :
-                    selectedDestination.category === 'nature' ? 'bg-green-50 text-green-700 border border-green-200' :
-                    'bg-purple-50 text-purple-700 border border-purple-200'
-                  }`}>
+              {/* Right: Details */}
+              <div className="dest-modal-body">
+                <div className="dest-modal-head">
+                  <span
+                    className={`dest-cat-tag is-${selectedDestination.category}`}
+                  >
                     {selectedDestination.category}
                   </span>
+                  <h2 id="dest-modal-title">{selectedDestination.name}</h2>
+                  {selectedDestination.description && (
+                    <p className="dest-modal-desc">
+                      {selectedDestination.description}
+                    </p>
+                  )}
                 </div>
-                
-                <p className="text-gray-600 mb-6 leading-relaxed">
-                  {selectedDestination.description}
-                </p>
-                
-                {/* Key Info Grid */}
-                <div className="grid grid-cols-2 gap-4 mb-6 bg-gray-50 rounded-2xl p-5">
-                  <div className="flex gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center flex-shrink-0">
-                      <MapPin className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-semibold text-gray-500 mb-1">Location</h4>
-                      <p className="text-sm font-semibold text-gray-900">{selectedDestination.location}</p>
-                    </div>
+
+                <dl className="dest-facts-grid">
+                  <div className="dest-fact">
+                    <dt>
+                      <MapPin size={14} strokeWidth={2} aria-hidden="true" />
+                      <span>Location</span>
+                    </dt>
+                    <dd>{selectedDestination.location}</dd>
                   </div>
-                  <div className="flex gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center flex-shrink-0">
-                      <Calendar className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-semibold text-gray-500 mb-1">Best Time</h4>
-                      <p className="text-sm font-semibold text-gray-900">{selectedDestination.bestTime}</p>
-                    </div>
+                  <div className="dest-fact">
+                    <dt>
+                      <Calendar size={14} strokeWidth={2} aria-hidden="true" />
+                      <span>Best Time</span>
+                    </dt>
+                    <dd>{selectedDestination.bestTime}</dd>
                   </div>
-                  <div className="flex gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center flex-shrink-0">
-                      <Thermometer className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-semibold text-gray-500 mb-1">Weather</h4>
-                      <p className="text-sm font-semibold text-gray-900">{selectedDestination.weather}</p>
-                    </div>
+                  <div className="dest-fact">
+                    <dt>
+                      <Thermometer
+                        size={14}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                      <span>Weather</span>
+                    </dt>
+                    <dd>{selectedDestination.weather}</dd>
                   </div>
-                  <div className="flex gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center flex-shrink-0">
-                      <Bed className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-semibold text-gray-500 mb-1">Hotels</h4>
-                      <p className="text-sm font-semibold text-gray-900">{selectedDestination.hotelsCount > 0 ? `${selectedDestination.hotelsCount} on StayHaven` : 'None listed yet'}</p>
-                    </div>
+                  <div className="dest-fact">
+                    <dt>
+                      <Bed size={14} strokeWidth={2} aria-hidden="true" />
+                      <span>Hotels</span>
+                    </dt>
+                    <dd>
+                      {selectedDestination.hotelsCount > 0
+                        ? `${selectedDestination.hotelsCount} on StayHaven`
+                        : "None listed yet"}
+                    </dd>
                   </div>
-                </div>
-                
-                {/* Activities */}
-                <div className="mb-6">
-                  <h3 className="text-lg font-bold text-gray-900 mb-4">Popular Activities</h3>
-                  <div className="space-y-2">
-                    {selectedDestination.activities.map((activity, index) => (
-                      <div key={index} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
-                        <div className="w-2 h-2 rounded-full bg-teal-600 flex-shrink-0"></div>
-                        <span className="text-sm text-gray-700">{activity}</span>
-                      </div>
-                    ))}
+                </dl>
+
+                {selectedDestination.activities.length > 0 && (
+                  <div className="dest-activities">
+                    <h3>Popular Activities</h3>
+                    <ul>
+                      {selectedDestination.activities.map((activity, index) => (
+                        <li key={index}>{activity}</li>
+                      ))}
+                    </ul>
                   </div>
-                </div>
-                
-                {/* Action Buttons */}
-                <div className="flex gap-3">
+                )}
+
+                <div className="dest-modal-actions">
                   <button
+                    type="button"
                     onClick={handleViewHotels}
-                    className="flex-1 bg-gradient-to-r from-teal-500 to-teal-700 hover:from-teal-600 hover:to-teal-800 text-white font-semibold py-3 px-6 rounded-2xl transition-all duration-300 shadow-lg hover:shadow-xl flex items-center justify-center gap-2"
+                    className="dest-primary-btn is-grow"
                   >
-                    <Hotel className="w-5 h-5" />
-                    View & Book Hotels
+                    <Hotel size={17} strokeWidth={2} aria-hidden="true" />
+                    <span>View & Book Hotels</span>
                   </button>
                   <button
-                    className="px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-2xl transition-all"
+                    type="button"
+                    className="dest-secondary-btn"
                     onClick={closeModal}
                   >
                     Close
@@ -476,7 +490,7 @@ const Destination = () => {
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 };
 

@@ -36,8 +36,10 @@
 .ha-shell__content {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Topbar — only visible on tablet/mobile to host hamburger + theme toggle */
@@ -76,8 +78,27 @@
   .ha-shell__sidebar[data-collapsed='false'] { width: 260px; }
 }
 
-/* ── Mobile: off-canvas drawer + topbar ── */
+/* ── Mobile: off-canvas drawer + topbar + natural document scrolling ──
+   Pinning height: 100dvh + overflow: hidden on mobile clips the bottom of long
+   pages (like Payment Settings QR cards) whenever the mobile browser bar or
+   keyboard/file picker resizes the visual viewport. Let mobile scroll naturally
+   while keeping the topbar sticky and clearing space above the chat FAB. */
 @media (max-width: 767px) {
+  .ha-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .ha-shell__main {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .ha-shell__content {
+    flex: 1 0 auto;
+    overflow: visible;
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
   .ha-topbar { display: flex; }
   .ha-shell__sidebar {
     position: fixed;

@@ -149,3 +149,51 @@ test('Waiter dashboard uses Assigned Areas labels and unified dark theme surface
   assert.match(takeawayCss, /\.dark-theme\s+\.trp/);
   assert.match(tableBillsCss, /\.dark-theme\s+\.tb/);
 });
+
+test('scrollTabIntoCenter centers overflowing tabs cleanly and all four mobile UI/UX fixes are wired', async () => {
+  const { scrollTabIntoCenter } = await import('../src/shared/utils/scrollTabIntoCenter.js');
+
+  // Behavioral test: tab near right edge scrolls smoothly to horizontal center
+  let scrolledTo = null;
+  const container = {
+    scrollLeft: 0,
+    scrollWidth: 640,
+    clientWidth: 320,
+    getBoundingClientRect: () => ({ left: 16, width: 320 }),
+    scrollTo: (opts) => { scrolledTo = opts; },
+  };
+  const rightTab = {
+    getBoundingClientRect: () => ({ left: 296, width: 100 }),
+  };
+  scrollTabIntoCenter(container, rightTab);
+  // Tab center = 346, container center = 176 => delta = 170 => clamped inside [0, 320]
+  assert.equal(scrolledTo.left, 170);
+  assert.equal(scrolledTo.behavior, 'smooth');
+
+  // Clamps cleanly at right boundary without overshooting
+  scrolledTo = null;
+  const farRightTab = {
+    getBoundingClientRect: () => ({ left: 560, width: 100 }),
+  };
+  scrollTabIntoCenter(container, farRightTab);
+  assert.equal(scrolledTo.left, 320);
+
+  // Wired into Hotel Admin FilterTabs, Waiter NotificationPanel, and Waiter DashboardContent
+  const filterTabs = read('src', 'features', 'staff', 'hotel-admin', 'components', 'ui', 'FilterTabs.jsx');
+  const notifPanel = read('src', 'features', 'staff', 'waiter', 'pages', 'NotificationPanel.jsx');
+  const waiterDash = read('src', 'features', 'staff', 'waiter', 'pages', 'DashboardContent.jsx');
+  assert.match(filterTabs, /scrollTabIntoCenter/);
+  assert.match(notifPanel, /scrollTabIntoCenter/);
+  assert.match(waiterDash, /scrollTabIntoCenter/);
+
+  // Hotel Admin mobile shell uses natural document scrolling + bottom FAB clearance (no 100dvh clip)
+  const haShellCss = read('src', 'features', 'staff', 'hotel-admin', 'styles', 'shell.css');
+  assert.match(haShellCss, /@media\s*\(max-width:\s*767px\)[\s\S]*\.ha-shell\s*\{[\s\S]*height:\s*auto;[\s\S]*overflow:\s*visible;/);
+  assert.match(haShellCss, /padding-bottom:\s*calc\(96px\s*\+\s*env\(safe-area-inset-bottom/);
+
+  // Settings Alert Types active chip uses StayHaven green (#10B981) instead of black (#111827)
+  const settingsCss = read('src', 'features', 'staff', 'waiter', 'pages', 'settings', 'WaiterSettings.css');
+  const activeChipRule = settingsCss.match(/\.ws-chip\.active\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(activeChipRule, /background:\s*#10B981;/i);
+  assert.doesNotMatch(activeChipRule, /#111827/);
+});

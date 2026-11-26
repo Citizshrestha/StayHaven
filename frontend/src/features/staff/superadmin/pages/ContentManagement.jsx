@@ -14,6 +14,7 @@ import {
   unpublishContent,
   reorderContent,
   getApprovedHotels,
+  uploadContentImage,
 } from '../../../../core/api/services/content.service';
 import './ContentManagement.css';
 
@@ -47,6 +48,7 @@ const ImagePreview = ({ src }) => {
   return (
     <div className="cm-img-preview">
       <img
+        key={src}
         src={src}
         alt="preview"
         onError={(e) => { e.currentTarget.style.display = 'none'; }}
@@ -56,9 +58,234 @@ const ImagePreview = ({ src }) => {
 };
 
 /* ─────────────────────────────────────────────
+   IMAGE UPLOAD FIELD (single photo: upload or paste URL)
+───────────────────────────────────────────── */
+const ImageField = ({ label, value, onChange, placeholder, section = 'general', hint }) => {
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef(null);
+
+  const handleFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploading(true);
+    try {
+      const res = await uploadContentImage(file, section);
+      const url = res?.data?.data?.url;
+      if (!url) throw new Error('Upload did not return an image URL');
+      onChange(url);
+      toast.success('Photo uploaded — click Save Draft or Publish to save');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err?.message || 'Photo upload failed');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="cm-field-group">
+      <div className="cm-field-head-row">
+        <span className="cm-field-label">{label}</span>
+        {hint && <span className="cm-field-hint">{hint}</span>}
+      </div>
+      <div className="cm-image-input-row">
+        <input
+          type="text"
+          className="cm-input"
+          placeholder={placeholder || 'https://... or upload from device'}
+          value={value || ''}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="cm-hidden-file"
+          onChange={handleFile}
+        />
+        <button
+          type="button"
+          className="cm-btn cm-btn-soft cm-btn-sm"
+          disabled={uploading}
+          onClick={() => fileRef.current?.click()}
+        >
+          <span className="material-symbols-outlined">image</span>
+          {uploading ? 'Uploading…' : 'Upload'}
+        </button>
+        {value && (
+          <button
+            type="button"
+            className="cm-icon-btn delete"
+            onClick={() => onChange('')}
+            title="Remove photo"
+            aria-label="Remove photo"
+          >
+            <span className="material-symbols-outlined">delete</span>
+          </button>
+        )}
+      </div>
+      <ImagePreview src={value} />
+    </div>
+  );
+};
+
+/* ─────────────────────────────────────────────
+   IMAGE GALLERY LIST (Destinations photos: upload, URL, cover reorder, delete)
+───────────────────────────────────────────── */
+const ImageListField = ({ label, items, onChange, placeholder, section = 'destinations', hint }) => {
+  const [urlInput, setUrlInput] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef(null);
+  const list = Array.isArray(items) ? items : [];
+
+  const addUrl = () => {
+    const val = urlInput.trim();
+    if (!val) return;
+    onChange([...list, val]);
+    setUrlInput('');
+  };
+
+  const handleFiles = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    setUploading(true);
+    const added = [];
+    let failed = 0;
+    try {
+      for (const file of files) {
+        try {
+          const res = await uploadContentImage(file, section);
+          const url = res?.data?.data?.url;
+          if (url) added.push(url);
+          else failed += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      if (added.length) {
+        onChange([...list, ...added]);
+        toast.success(
+          failed
+            ? `Uploaded ${added.length} photo(s); ${failed} failed`
+            : `Uploaded ${added.length} photo(s) — click Save Draft or Publish to save`
+        );
+      } else {
+        toast.error('Photo upload failed. Check image format (JPEG, PNG, WEBP, max 5 MB).');
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removeAt = (idx) => onChange(list.filter((_, i) => i !== idx));
+
+  const moveItem = (from, to) => {
+    if (to < 0 || to >= list.length) return;
+    const next = [...list];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    onChange(next);
+  };
+
+  return (
+    <div className="cm-field-group">
+      <div className="cm-field-head-row">
+        <span className="cm-field-label">{label}</span>
+        {hint && <span className="cm-field-hint">{hint}</span>}
+      </div>
+
+      <div className="cm-image-input-row">
+        <input
+          type="text"
+          className="cm-input"
+          placeholder={placeholder || 'Paste image URL (https://...) or upload photos'}
+          value={urlInput}
+          onChange={(e) => setUrlInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              addUrl();
+            }
+          }}
+        />
+        <button type="button" className="cm-btn cm-btn-ghost cm-btn-sm" onClick={addUrl}>
+          Add URL
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          multiple
+          className="cm-hidden-file"
+          onChange={handleFiles}
+        />
+        <button
+          type="button"
+          className="cm-btn cm-btn-soft cm-btn-sm"
+          disabled={uploading}
+          onClick={() => fileRef.current?.click()}
+        >
+          <span className="material-symbols-outlined">image</span>
+          {uploading ? 'Uploading…' : 'Upload'}
+        </button>
+      </div>
+
+      {list.length > 0 ? (
+        <div className="cm-photo-grid">
+          {list.map((url, idx) => (
+            <div key={`${url}-${idx}`} className="cm-photo-card">
+              <div className="cm-photo-thumb">
+                <img
+                  src={url}
+                  alt={`Photo ${idx + 1}`}
+                  onError={(e) => { e.currentTarget.style.opacity = '0.25'; }}
+                />
+                {idx === 0 && <span className="cm-photo-cover-badge">Cover</span>}
+              </div>
+              <div className="cm-photo-actions">
+                <button
+                  type="button"
+                  className="cm-icon-btn reorder"
+                  onClick={() => moveItem(idx, idx - 1)}
+                  disabled={idx === 0}
+                  title="Move earlier (first photo is cover)"
+                >
+                  <span className="material-symbols-outlined">arrow_upward</span>
+                </button>
+                <button
+                  type="button"
+                  className="cm-icon-btn reorder"
+                  onClick={() => moveItem(idx, idx + 1)}
+                  disabled={idx === list.length - 1}
+                  title="Move later"
+                >
+                  <span className="material-symbols-outlined">arrow_downward</span>
+                </button>
+                <button
+                  type="button"
+                  className="cm-icon-btn delete"
+                  onClick={() => removeAt(idx)}
+                  title="Remove photo"
+                >
+                  <span className="material-symbols-outlined">delete</span>
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="cm-repeater-empty">No photos yet. Upload from your device or paste an image URL.</p>
+      )}
+    </div>
+  );
+};
+
+/* ─────────────────────────────────────────────
    REPEATER (dynamic add/remove rows)
 ───────────────────────────────────────────── */
-const Repeater = ({ label, items, onChange, fields }) => {
+const Repeater = ({ label, items, onChange, fields, section = 'general' }) => {
+  const [uploadingKey, setUploadingKey] = useState(null);
   const addRow = () => {
     const blank = {};
     fields.forEach((f) => { blank[f.key] = ''; });
@@ -70,6 +297,24 @@ const Repeater = ({ label, items, onChange, fields }) => {
       i === idx ? { ...row, [key]: val } : row
     );
     onChange(next);
+  };
+  const handleRowImage = async (idx, key, e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const itemKey = `${idx}:${key}`;
+    setUploadingKey(itemKey);
+    try {
+      const res = await uploadContentImage(file, section === 'about' ? 'team' : section);
+      const url = res?.data?.data?.url;
+      if (!url) throw new Error('Upload did not return a URL');
+      updateRow(idx, key, url);
+      toast.success('Photo uploaded');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err?.message || 'Photo upload failed');
+    } finally {
+      setUploadingKey(null);
+    }
   };
 
   return (
@@ -92,6 +337,27 @@ const Repeater = ({ label, items, onChange, fields }) => {
                 rows={2}
                 onChange={(e) => updateRow(idx, f.key, e.target.value)}
               />
+            ) : f.type === 'image' ? (
+              <div key={f.key} className="cm-repeater-img-field">
+                <input
+                  type="text"
+                  className="cm-input"
+                  placeholder={f.placeholder || f.label}
+                  value={row[f.key] || ''}
+                  onChange={(e) => updateRow(idx, f.key, e.target.value)}
+                />
+                <label className="cm-btn cm-btn-soft cm-btn-sm">
+                  <span className="material-symbols-outlined">image</span>
+                  {uploadingKey === `${idx}:${f.key}` ? 'Uploading…' : 'Upload'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="cm-hidden-file"
+                    disabled={uploadingKey === `${idx}:${f.key}`}
+                    onChange={(e) => handleRowImage(idx, f.key, e)}
+                  />
+                </label>
+              </div>
             ) : (
               <input
                 key={f.key}
@@ -171,13 +437,13 @@ const StringList = ({ label, items, onChange, placeholder }) => {
 // What an empty box starts as, for each kind of field.
 const blankFor = (f) => {
   if (f.type === 'checkbox') return false;
-  if (f.type === 'repeater' || f.type === 'string-list') return [];
+  if (f.type === 'repeater' || f.type === 'string-list' || f.type === 'image-list') return [];
   if (f.type === 'group') return {};
   return '';
 };
 
-const FieldRenderer = ({ field, value, onChange }) => {
-  const { label, type, placeholder, options, fields: subFields } = field;
+const FieldRenderer = ({ field, value, onChange, section = 'general' }) => {
+  const { label, type, placeholder, options, fields: subFields, hint } = field;
 
   if (type === 'textarea') {
     return (
@@ -252,17 +518,27 @@ const FieldRenderer = ({ field, value, onChange }) => {
 
   if (type === 'image') {
     return (
-      <div className="cm-field-group">
-        <span className="cm-field-label">{label}</span>
-        <input
-          type="text"
-          className="cm-input"
-          placeholder={placeholder || 'https://...'}
-          value={value || ''}
-          onChange={(e) => onChange(e.target.value)}
-        />
-        <ImagePreview src={value} />
-      </div>
+      <ImageField
+        label={label}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        section={section}
+        hint={hint}
+      />
+    );
+  }
+
+  if (type === 'image-list') {
+    return (
+      <ImageListField
+        label={label}
+        items={value || []}
+        onChange={onChange}
+        placeholder={placeholder}
+        section={section}
+        hint={hint}
+      />
     );
   }
 
@@ -306,6 +582,7 @@ const FieldRenderer = ({ field, value, onChange }) => {
         items={value || []}
         onChange={onChange}
         fields={subFields || []}
+        section={section}
       />
     );
   }
@@ -356,7 +633,7 @@ const FieldRenderer = ({ field, value, onChange }) => {
 /* ─────────────────────────────────────────────
    FORM MODAL (slide-in drawer)
 ───────────────────────────────────────────── */
-const FormModal = ({ title, fields, formData, onChange, onSave, onPublish, onClose, saving }) => (
+const FormModal = ({ title, fields, formData, onChange, onSave, onPublish, onClose, saving, section }) => (
   <div className="cm-modal-backdrop" onClick={onClose}>
     <section
       className="cm-editor-modal"
@@ -381,6 +658,7 @@ const FormModal = ({ title, fields, formData, onChange, onSave, onPublish, onClo
             field={field}
             value={formData[field.key]}
             onChange={(val) => onChange(field.key, val)}
+            section={section}
           />
         ))}
       </div>
@@ -684,6 +962,7 @@ const ContentListTab = ({ contentType, fields, cardTitle, cardSubtitle, accent }
           onPublish={handlePublish}
           onClose={() => setFormOpen(false)}
           saving={saving}
+          section={contentType}
         />
       )}
 
@@ -795,6 +1074,7 @@ const SingletonTab = ({ contentType, fields, autoPublish }) => {
             field={field}
             value={formData[field.key]}
             onChange={(val) => handleFieldChange(field.key, val)}
+            section={contentType}
           />
         ))}
       </div>
@@ -1247,7 +1527,13 @@ const DESTINATION_FIELDS = [
     { value: 'spiritual', label: 'Spiritual' },
   ]},
   { key: 'description', label: 'Description', type: 'textarea', placeholder: 'Brief description of the destination' },
-  { key: 'images', label: 'Image URLs', type: 'string-list', placeholder: 'https://...' },
+  {
+    key: 'images',
+    label: 'Destination Photos',
+    type: 'image-list',
+    placeholder: 'Paste image URL or upload photos',
+    hint: 'First photo is used as the main card cover',
+  },
   { key: 'bestTime', label: 'Best Time to Visit', type: 'text', placeholder: 'e.g. Oct – Dec' },
   { key: 'weather', label: 'Weather', type: 'text', placeholder: 'e.g. Mild, 18°C – 28°C' },
   { key: 'activities', label: 'Activities', type: 'string-list', placeholder: 'e.g. Trekking' },
@@ -1289,6 +1575,20 @@ const MEMBERSHIP_FIELDS = [
 ];
 
 const ABOUT_FIELDS = [
+  {
+    key: 'heroImage',
+    label: 'Primary About Photo',
+    type: 'image',
+    placeholder: 'https://... or upload from device',
+    hint: 'Main photograph shown in the About Us opening section',
+  },
+  {
+    key: 'secondaryImage',
+    label: 'Secondary Showcase Photo (optional)',
+    type: 'image',
+    placeholder: 'https://... or upload from device',
+    hint: 'Overlapping accent photograph on the About Us opening section',
+  },
   { key: 'companyStory', label: 'Company Story', type: 'textarea', placeholder: 'The story behind StayHaven…' },
   { key: 'mission', label: 'Mission Statement', type: 'textarea', placeholder: 'Our mission is to…' },
   { key: 'vision', label: 'Vision Statement', type: 'textarea', placeholder: 'We envision…' },
@@ -1301,7 +1601,7 @@ const ABOUT_FIELDS = [
   { key: 'teamMembers', label: 'Team Members', type: 'repeater', fields: [
     { key: 'name', label: 'Name', placeholder: 'Full name' },
     { key: 'role', label: 'Role', placeholder: 'e.g. CEO' },
-    { key: 'image', label: 'Photo URL', placeholder: 'https://...' },
+    { key: 'image', label: 'Photo URL', type: 'image', placeholder: 'https://...' },
     { key: 'bio', label: 'Bio', type: 'textarea', placeholder: 'Short bio…' },
   ]},
 ];

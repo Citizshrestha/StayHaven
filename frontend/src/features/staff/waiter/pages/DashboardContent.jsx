@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   RefreshCw,
   List,
@@ -10,11 +10,20 @@ import {
 import OrderCard from "./order/OrderCard";
 import TakeawayRequestsPanel from "../../../../shared/components/dining/TakeawayRequestsPanel";
 import { useTheme } from "../../../../core/hooks/useTheme";
+import { scrollTabIntoCenter } from "../../../../shared/utils/scrollTabIntoCenter";
 
 const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMarkServed, onDeleteOrder, onRefresh, isRefreshing, onUpdateOrder, onMenuToggle, onOpenBill }) => {
   const { isDark } = useTheme();
   const [isMobile, setIsMobile] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
+  const filterListRef = useRef(null);
+
+  useEffect(() => {
+    const container = filterListRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector('[aria-pressed="true"]');
+    scrollTabIntoCenter(container, activeEl);
+  }, [activeFilter]);
 
   // Handle responsive breakpoints
   useEffect(() => {
@@ -234,7 +243,7 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
         </div>
 
         {/* Filter Tabs */}
-        <div style={filterContainerStyle} className="scrollbar-hide">
+        <div ref={filterListRef} style={filterContainerStyle} className="scrollbar-hide">
           {filters.map((filter) => {
             const Icon = filter.icon;
             const isActive = activeFilter === filter.id;
@@ -242,7 +251,10 @@ const DashboardContent = ({ orders, error, activeFilter, setActiveFilter, onMark
             return (
               <button
                 key={filter.id}
-                onClick={() => setActiveFilter(filter.id)}
+                onClick={(e) => {
+                  scrollTabIntoCenter(filterListRef.current, e.currentTarget);
+                  setActiveFilter(filter.id);
+                }}
                 aria-pressed={isActive}
                 className={`waiter-filter-btn${isActive ? " is-active" : ""}`}
                 style={getFilterButtonStyle(isActive)}

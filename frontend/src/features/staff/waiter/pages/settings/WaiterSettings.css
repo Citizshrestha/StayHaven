@@ -330,8 +330,14 @@
 }
 
 .ws-chip.active {
-    background: #111827;
-    border-color: #111827;
+    background: #10B981;
+    border-color: #10B981;
+    color: white;
+}
+
+.ws-chip.active:hover {
+    background: #059669;
+    border-color: #059669;
     color: white;
 }
 

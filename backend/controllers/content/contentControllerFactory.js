@@ -164,7 +164,7 @@ const sanitizePayload = (Model, body = {}) => {
     else if (typeof value === "string") payload[key] = value.trim();
   });
 
-  ["image", "backgroundImage", "ctaLink"].forEach((key) => {
+  ["image", "backgroundImage", "heroImage", "secondaryImage", "ctaLink"].forEach((key) => {
     if (key in payload) payload[key] = normalizeUrl(payload[key]);
   });
 

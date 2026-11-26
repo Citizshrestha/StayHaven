@@ -739,9 +739,20 @@
   .ha-toolbar__group { width: 100%; }
   .ha-toolbar__group > .ha-field,
   .ha-toolbar__group > .ha-search { flex: 1 1 140px; max-width: none; }
-  .ha-filter-tabs { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; padding-bottom: 2px; scrollbar-width: thin; }
+  .ha-filter-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    max-width: 100%;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .ha-filter-tabs::-webkit-scrollbar { display: none; }
   .ha-filter-chip { flex-shrink: 0; }
-  .ha-segment { max-width: 100%; overflow-x: auto; }
+  .ha-segment { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .ha-segment::-webkit-scrollbar { display: none; }
   .ha-statcard { padding: 16px; }
   .ha-statcard__value { font-size: 24px; line-height: 30px; overflow-wrap: anywhere; }
 }
