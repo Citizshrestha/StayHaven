@@ -7,6 +7,8 @@
  */
 
 import mongoose from "mongoose";
+import { activeReservationFilter } from "../services/bookingAvailability.js";
+import { userTotalSpent } from "../services/guestRecords.js";
 import { openStayTab, recalculateSession, liveTotals, guestRoomTabFilter, findGuestRoomTab, ensureSessionsForOrphanOrders } from "../services/diningSessionService.js";
 import { Booking } from "../models/booking.schema.js";
 import {
@@ -45,7 +47,7 @@ const resolveActiveStay = async (userId, hotelId = null) => {
   // always takes precedence over a future Confirmed booking.
   return Booking.findOne(filter)
     .sort({ status: 1, checkIn: 1 })
-    .populate("hotel", "name location policies contact")
+    .populate("hotel", "name location policies contact logo")
     .populate("room", "roomNumber type roomName title")
     .lean();
 };
@@ -95,7 +97,8 @@ export const getDashboardOverview = asyncHandler(async (req, res) => {
         .lean(),
 
       // Stale bookings whose stay already ended are not "upcoming".
-      Booking.find({ user: userId, status: { $in: ["Confirmed", "Checked-In", "Pending"] }, checkOut: { $gte: new Date() } })
+      // Unpaid checkouts whose payment window has closed are not reservations.
+      Booking.find({ user: userId, checkOut: { $gte: new Date() }, ...activeReservationFilter() })
         .sort({ checkIn: 1 })
         .limit(3)
         .populate("hotel", "name")
@@ -492,7 +495,7 @@ export const getUserInvoices = asyncHandler(async (req, res) => {
   const [invoices, invoiceTotal, balanceAgg] = await Promise.all([
     Invoice.find(invoiceQuery)
       .populate("hotel", "name bankTransferAccount paymentQrProviders")
-      .populate("booking", "bookingId status")
+      .populate({ path: "booking", select: "bookingId status checkIn checkOut room", populate: { path: "room", select: "roomNumber" } })
       .sort({ issuedAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -635,6 +638,10 @@ export const getUserInvoices = asyncHandler(async (req, res) => {
     dueDate: inv.dueDate,
     paidAt: inv.paidAt,
     bankTransferPending: invoiceTransfers.has(String(inv._id)),
+    // What the guest recognises the bill by: the room and the dates of the stay.
+    roomNumber: inv.room?.number || inv.booking?.room?.roomNumber || null,
+    checkIn: inv.checkIn || inv.booking?.checkIn || null,
+    checkOut: inv.checkOut || inv.booking?.checkOut || null,
     orderType: 'booking', // Flag to identify this is a booking invoice
   })), ...extraRows].sort((a, b) => new Date(b.issuedAt) - new Date(a.issuedAt));
 
@@ -1274,20 +1281,13 @@ export const getProfile = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: "User not found" });
   }
 
-  // Get booking stats - only count paid bookings for totalSpent
-  const [activeBookingCount, totalBookings, totalSpent] = await Promise.all([
+  // Total spent is what the guest has actually paid: stays, room-service and
+  // food bills (less refunds), the same money the Billing page lists as paid.
+  const [activeBookingCount, totalBookings, totalStays, totalSpent] = await Promise.all([
     Booking.countDocuments({ user: req.user._id, status: { $in: ["Confirmed", "Checked-In"] } }),
-    Booking.countDocuments({ user: req.user._id }),
-    Booking.aggregate([
-      { 
-        $match: { 
-          user: req.user._id, 
-          status: "Checked-Out",
-          paymentStatus: "paid"
-        } 
-      },
-      { $group: { _id: null, total: { $sum: "$totalAmount" } } },
-    ]),
+    Booking.countDocuments({ user: req.user._id, status: { $nin: ["Cancelled"] } }),
+    Booking.countDocuments({ user: req.user._id, status: { $in: ["Checked-In", "Checked-Out"] } }),
+    userTotalSpent(req.user._id),
   ]);
 
   res.status(200).json({
@@ -1308,7 +1308,8 @@ export const getProfile = asyncHandler(async (req, res) => {
       stats: {
         activeBookings: activeBookingCount,
         totalBookings,
-        totalSpent: totalSpent[0]?.total || 0,
+        totalStays,
+        totalSpent,
       },
     },
   });

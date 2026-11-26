@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { ensureBookingGuest } from './guestRecords.js';
 import crypto from 'node:crypto';
 import { WalletPaymentAttempt as Attempt } from '../models/walletPaymentAttempt.schema.js';
 import { Booking } from '../models/booking.schema.js';
@@ -360,14 +361,8 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
     if (!reason) attempt.activeTarget = undefined;
     let invoice = attempt.targetType === 'invoice' ? target : null;
     if (!reason && attempt.targetType === 'booking') {
-      if (!target.guest) {
-        const [guest] = await Guest.create([{
-          hotel: target.hotel, company: target.company, guestId: `G-${crypto.randomUUID()}`,
-          fullName: target.guestInfo?.name || 'Guest', email: target.guestInfo?.email, phone: target.guestInfo?.phone,
-          status: 'Reserved', currentBooking: target._id,
-        }], { session });
-        target.guest = guest._id;
-      }
+      // A returning guest keeps one record per hotel, so their stays and spend add up.
+      if (!target.guest) await ensureBookingGuest(target, { session });
       // Attempts created here always snapshot the quote before contacting the gateway.
       const quote = target.priceBreakdown;
       if (!quote || quote.totalPaisa !== attempt.amountPaisa) throw new AppError('Stored booking quote is unavailable', 409);

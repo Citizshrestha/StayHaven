@@ -105,7 +105,8 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
             service.finalizeVerifiedPayment(attempt._id, verified(attempt))));
           assert.ok(results.every(result => result.status === 'succeeded'));
           await service.finalizeVerifiedPayment(attempt._id, verified(attempt));
-          assert.deepEqual(await counts(), { guests: baseline.guests + 1,
+          // The fixture guest (same email, same hotel) is reused, not duplicated.
+          assert.deepEqual(await counts(), { guests: baseline.guests,
             invoices: 1, captures: 1, logs: 1 });
           const saved = await Attempt.findById(attempt._id);
           assert.equal(saved.checkCount, 1);
