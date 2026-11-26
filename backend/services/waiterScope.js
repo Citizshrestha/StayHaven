@@ -9,7 +9,9 @@ import { Hotel } from "../models/hotel.schema.js";
 export const STAFF_ROLES = ["waiter", "chief", "receptionist", "manager", "owner", "hoteladmin"];
 // Everyone on a hotel's team can use staff messaging, floor staff included.
 export const MESSAGING_ROLES = [...STAFF_ROLES, "housekeeping", "maintenance"];
-const COMPANY_WIDE_ROLES = ["owner", "manager"];
+// Only owners work across the company; managers are limited to their
+// assigned hotels, like everywhere else (reception, dining, sockets).
+const COMPANY_WIDE_ROLES = ["owner"];
 
 export const roleOf = (req) => req.user?.role?.name || req.user?.companyRole;
 
@@ -25,7 +27,7 @@ const scopeError = (status, message) => Object.assign(new Error(message), { stat
  * Returns the hotel id (string) this request may act on.
  * - No hotel named: the user's first assigned property.
  * - A hotel named: it must be one of the user's assigned properties, or (for
- *   owner/manager/admin roles) a hotel of the user's own company.
+ *   owners) a hotel of the user's own company.
  * Throws an error with `.status` (400/403/404) otherwise.
  */
 export async function resolveHotelId(req, requested, allowedRoles = STAFF_ROLES) {
