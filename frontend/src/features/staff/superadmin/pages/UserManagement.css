@@ -388,9 +388,13 @@
   flex-shrink: 0;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
   overflow: hidden;
+  position: relative;
 }
 
+/* The photo covers the initials; if it fails to load the initials show. */
 .um-avatar img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -882,12 +886,12 @@
 .um-deleted-chip {
   display: inline-block;
   max-width: 9.5rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.3;
+  text-align: center;
   vertical-align: middle;
   padding: 0.25rem 0.65rem;
-  border-radius: 999px;
+  border-radius: 0.6rem;
   background: rgba(239, 68, 68, 0.12);
   color: #DC2626;
   font-size: 0.78rem;
@@ -939,7 +943,14 @@
 .um-hotel-none--warn { color: #B45309; font-weight: 600; }
 
 /* Deleted tab: restore + delete permanently */
-.um-deleted-actions { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
+.um-deleted-actions { display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; flex-wrap: nowrap; }
+.um-deleted-actions button { white-space: nowrap; flex-shrink: 0; min-height: 36px; }
+.um-label-short { display: none; }
+@media (max-width: 1023px) {
+  .um-label-long { display: none; }
+  .um-label-short { display: inline; }
+  .um-deleted-actions button { min-height: 44px; }
+}
 .um-purge-btn {
   display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.8rem;
   background: rgba(220, 38, 38, 0.08); color: #B91C1C;
