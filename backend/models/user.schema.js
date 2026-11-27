@@ -178,6 +178,11 @@ const userSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+    // A person who deleted their own account gets their email and username
+    // freed so they can sign up again; the originals are kept here so the
+    // StayHaven Admin still sees whose account it was.
+    deletedEmail: { type: String, default: null },
+    deletedUsername: { type: String, default: null },
     lastLoginAt: {
       type: Date,
       default: null,

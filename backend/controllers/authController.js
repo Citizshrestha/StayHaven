@@ -31,6 +31,7 @@ import { logAudit } from "../middleware/auditLogger.js";
 import { accountBlock, staffAccountBlock, sendAccountBlock } from "../utils/accountStatus.js";
 import { effectiveRole } from "../utils/roles.js";
 import { assertEmailAllowed } from "../services/blockedEmails.js";
+import { hasLiveStay, releaseAccountIdentity } from "../services/accountIdentity.js";
 
 import { getFrontendUrl } from "../utils/frontendUrl.js";
 // Signing up means agreeing to the Terms of Service and Privacy Policy. The
@@ -1180,7 +1181,8 @@ export const register = registerUser;
 // Any signed-in person (guest, hotel staff, owner, superadmin) deletes their
 // own account. Same soft delete as the superadmin's: history (bookings,
 // orders, audit) is kept, the account can no longer sign in, and every
-// session is revoked.
+// session is revoked. The email and username are freed, so the person can
+// sign up again on their own, as a new account, whenever they like.
 export const deleteMyAccount = asyncHandler(async (req, res) => {
   const confirm = typeof req.body?.confirm === "string" ? req.body.confirm.trim() : "";
   const password = typeof req.body?.password === "string" ? req.body.password : "";
@@ -1218,6 +1220,14 @@ export const deleteMyAccount = asyncHandler(async (req, res) => {
     });
   }
 
+  // A stay in progress or still to come would be left with nobody able to see it.
+  if (await hasLiveStay(user._id)) {
+    return res.status(409).json({
+      success: false,
+      message: "You have a current or upcoming stay. Cancel it or wait until it ends before deleting your account.",
+    });
+  }
+
   const before = { _id: user._id, email: user.email, fullname: user.fullname, role, isActive: user.isActive, isDeleted: user.isDeleted };
   user.isDeleted = true;
   user.deletedAt = new Date();
@@ -1226,6 +1236,7 @@ export const deleteMyAccount = asyncHandler(async (req, res) => {
   user.passwordChangedAt = new Date();
   user.refreshToken = null;
   await user.save();
+  await releaseAccountIdentity(user);
   await logAudit(user._id, "delete_own_account", "user", user._id, before, { ...before, isActive: false, isDeleted: true }, req);
 
   const expired = { ...authCookieBase(), expires: new Date(0) };
