@@ -30,6 +30,7 @@ import MaintenanceManagement from './MaintenanceManagement';
 import HotelSettings from './HotelSettings';
 import HotelListing from './HotelListing';
 import { getManagedHotels } from '../../../../core/api/services/hotelBranding.service';
+import { FIELD_STAFF_ENABLED } from '../../../../core/config/features';
 
 const SECTION_TITLES = {
   dashboard: 'Dashboard',
@@ -40,7 +41,7 @@ const SECTION_TITLES = {
   roomqr: 'Room QR Codes',
   orders: 'Orders',
   stock: 'Stock / Inventory',
-  maintenance: 'Maintenance',
+  ...(FIELD_STAFF_ENABLED ? { maintenance: 'Maintenance' } : {}),
   staff: 'Staff Management',
   billing: 'Billing & Payments',
   payments: 'Payment Settings',

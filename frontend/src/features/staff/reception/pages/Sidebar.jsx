@@ -5,6 +5,7 @@ import {
   LayoutDashboard, CalendarRange, LogIn, DoorOpen, Sparkles,
   Users, Receipt, BarChart3, UserCog, Settings, UtensilsCrossed,
   LogOut, PanelLeftClose, PanelLeft, MessageCircle, Wallet, MailCheck } from 'lucide-react';
+import { FIELD_STAFF_ENABLED } from '../../../../core/config/features';
 
 const Sidebar = ({ activeView, onViewChange, collapsed, onToggleCollapse }) => {
   const navigate = useNavigate();
@@ -31,7 +32,7 @@ const Sidebar = ({ activeView, onViewChange, collapsed, onToggleCollapse }) => {
     {
       label: 'Operations',
       items: [
-        { id: 'housekeeping', label: 'Housekeeping', icon: Sparkles },
+        ...(FIELD_STAFF_ENABLED ? [{ id: 'housekeeping', label: 'Housekeeping', icon: Sparkles }] : []),
         { id: 'guests', label: 'Guests', icon: Users },
         { id: 'orders', label: 'Orders', icon: UtensilsCrossed },
         { id: 'restaurantBills', label: 'Restaurant Bills', icon: Wallet },

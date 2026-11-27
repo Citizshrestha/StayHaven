@@ -3,6 +3,7 @@ import {
   LayoutDashboard, CalendarRange, LogIn, Sparkles, Users, Settings, UtensilsCrossed, Wallet,
   DoorOpen, Receipt, BarChart3, UserCog, MessageCircle, MoreHorizontal, X, MailCheck,
 } from 'lucide-react';
+import { FIELD_STAFF_ENABLED } from '../../../../core/config/features';
 
 // Four primary destinations + "More" (thumb-reachable, ≤ 5 tabs on phones).
 const PRIMARY = [
@@ -12,7 +13,7 @@ const PRIMARY = [
   { id: 'rooms', label: 'Rooms', icon: DoorOpen },
 ];
 const MORE = [
-  { id: 'housekeeping', label: 'Housekeeping', icon: Sparkles },
+  ...(FIELD_STAFF_ENABLED ? [{ id: 'housekeeping', label: 'Housekeeping', icon: Sparkles }] : []),
   { id: 'guests', label: 'Guests', icon: Users },
   { id: 'orders', label: 'Orders', icon: UtensilsCrossed },
   { id: 'restaurantBills', label: 'Restaurant Bills', icon: Wallet },

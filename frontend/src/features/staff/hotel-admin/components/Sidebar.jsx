@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import ThemeToggle from '../../../../shared/ui/ThemeToggle';
 import styles from './Sidebar.module.css';
+import { FIELD_STAFF_ENABLED } from '../../../../core/config/features';
 
 /**
  * HotelAdmin Sidebar
@@ -150,7 +151,7 @@ const Sidebar = ({
         <NavItem {...nav} id="roomqr" label="Room QR Codes" Icon={QrCode} iconClass="iconRoomQR" />
         <NavItem {...nav} id="orders" label="Orders" Icon={ShoppingBag} iconClass="iconOrders" badge={activeOrders} badgeClass="badgeAmber" />
         <NavItem {...nav} id="stock" label="Stock / Inventory" Icon={Package} iconClass="iconStock" />
-        <NavItem {...nav} id="maintenance" label="Maintenance" Icon={Wrench} iconClass="iconOrders" />
+        {FIELD_STAFF_ENABLED && <NavItem {...nav} id="maintenance" label="Maintenance" Icon={Wrench} iconClass="iconOrders" />}
 
         <span className={styles.sectionLabel}>People</span>
         <NavItem {...nav} id="staff" label="Staff Management" Icon={Users} iconClass="iconStaff" />
