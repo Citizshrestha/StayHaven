@@ -59,8 +59,9 @@ export const updateHousekeepingTask = (taskId, updates) =>
 
 /* ═══ Guest Requests ═══ */
 export const getGuestRequests = () => axiosClient.get(`${BASE}/guest-requests`, { params: withHotelParam() }).then(r => r.data);
-export const assignGuestRequest = (requestId) =>
-  axiosClient.patch(`${BASE}/guest-requests/${requestId}/assign`).then(r => r.data);
+// assignedTo: a staff member of this hotel; left out, the request is yours.
+export const assignGuestRequest = (requestId, assignedTo) =>
+  axiosClient.patch(`${BASE}/guest-requests/${requestId}/assign`, assignedTo ? { assignedTo } : {}).then(r => r.data);
 export const ignoreGuestRequest = (requestId) =>
   axiosClient.patch(`${BASE}/guest-requests/${requestId}/ignore`).then(r => r.data);
 export const resolveGuestRequest = (requestId) =>

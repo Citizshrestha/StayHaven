@@ -6,6 +6,9 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { getIO } from "../config/socket.js";
 import { assignedHotelIds, roleOf } from "../services/waiterScope.js";
 
+// Live events carry a plain object, so the bell can route by payload at once.
+const plainPayload = (payload) => (payload instanceof Map ? Object.fromEntries(payload) : payload || undefined);
+
 const isSafeActionUrl = (url) => {
     if (url === undefined || url === null || url === "") return true;
     if (typeof url !== "string" || url.length > 512) return false;
@@ -169,7 +172,7 @@ export const createNotification = asyncHandler(async (req, res) => {
             message: notification.message,
             priority: notification.priority,
             actionUrl: notification.actionUrl,
-            payload: notification.payload,
+            payload: plainPayload(notification.payload),
             createdAt: notification.createdAt,
         });
     }
@@ -214,7 +217,7 @@ export const createNotificationInternal = async ({
                 message: notification.message,
                 priority: notification.priority,
                 actionUrl: notification.actionUrl,
-                payload: notification.payload,
+                payload: plainPayload(notification.payload),
                 senderId: senderId ? String(senderId) : undefined,
                 createdAt: notification.createdAt,
             });

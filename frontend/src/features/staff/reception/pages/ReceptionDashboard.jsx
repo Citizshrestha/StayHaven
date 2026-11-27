@@ -1,9 +1,10 @@
-import React, { useReducer, useEffect, useCallback } from 'react';
+import React, { useReducer, useEffect, useCallback, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import './ReceptionDashboard.css';
 import './ReceptionMobile.css';
 import Sidebar from './Sidebar';
 import DashboardContent from './DashboardContent';
+import ReceptionTopbar from './ReceptionTopbar';
 import MobileBottomNav from './MobileBottomNav';
 import BookingsView from './BookingsView';
 import CheckInOutView from './CheckInOutView';
@@ -245,9 +246,22 @@ const ReceptionDashboard = () => {
     dispatch({ type: 'TOGGLE_MESSAGING' });
   }, []);
 
+  // A guest request picked from the bell: the dashboard shows it, ready to assign.
+  const [focusRequest, setFocusRequest] = useState(null);
+  // "New booking" / "Walk-in guest" from search: the dashboard opens that form.
+  const [dashboardCommand, setDashboardCommand] = useState(null);
+  const handleOpenRequest = useCallback((requestId) => {
+    setFocusRequest({ id: requestId, at: Date.now() });
+    handleViewChange('dashboard');
+  }, [handleViewChange]);
+  const handleCommand = useCallback((command) => {
+    setDashboardCommand({ type: command, at: Date.now() });
+    handleViewChange('dashboard');
+  }, [handleViewChange]);
+
   const renderContent = () => {
     switch (state.activeView) {
-      case 'dashboard': return <DashboardContent onNavigate={handleViewChange} onOpenMessageNotification={handleOpenMessageNotification} />;
+      case 'dashboard': return <DashboardContent onNavigate={handleViewChange} focusRequest={focusRequest} command={dashboardCommand} />;
       case 'bookings': return <BookingsView />;
       case 'checkinout': return <CheckInOutView />;
       case 'rooms': return <RoomsView />;
@@ -263,7 +277,7 @@ const ReceptionDashboard = () => {
       case 'reports': return <ReportsView />;
       case 'staff': return <StaffView onMessageStaff={handleOpenMessageFor} />;
       case 'settings': return <ReceptionSettings onClose={() => handleViewChange('dashboard')} />;
-      default: return <DashboardContent onNavigate={handleViewChange} onOpenMessageNotification={handleOpenMessageNotification} />;
+      default: return <DashboardContent onNavigate={handleViewChange} focusRequest={focusRequest} command={dashboardCommand} />;
     }
   };
 
@@ -279,6 +293,14 @@ const ReceptionDashboard = () => {
       )}
 
       <main className="reception-main-content">
+        <ReceptionTopbar
+          activeView={state.activeView}
+          views={VIEWS}
+          onNavigate={handleViewChange}
+          onOpenMessageNotification={handleOpenMessageNotification}
+          onOpenRequest={handleOpenRequest}
+          onCommand={handleCommand}
+        />
         {renderContent()}
       </main>
 
