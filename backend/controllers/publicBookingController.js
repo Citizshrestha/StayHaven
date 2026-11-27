@@ -13,6 +13,7 @@ import { getBookingTaxRate } from "../services/bookingTax.js";
 import { getMemberDiscount } from "../services/membershipService.js";
 import { acceptsDirectPayment } from "../utils/hotelPayments.js";
 import { buildBookingConfirmationPdf } from "../services/bookingConfirmationService.js";
+import { announceNewBooking } from "../services/bookingAlerts.js";
 
 const logger = createLogger('PublicBookingController');
 import {
@@ -350,6 +351,8 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
         );
 
         await session.commitTransaction();
+        // The front desk has a transfer to check and a booking to expect.
+        announceNewBooking(booking._id, { stage: "awaiting_transfer" }).catch(() => {});
 
         return res.status(200).json({
           success: true,

@@ -6,6 +6,7 @@ import { hotelBillingTick } from './hotelBillingService.js';
 import { guestReminderTick } from './guestReminders.js';
 import { releaseExpiredHolds } from './bookingHolds.js';
 import { sendBookingConfirmationEmail } from './bookingConfirmationService.js';
+import { announceNewBooking } from './bookingAlerts.js';
 import { createLogger } from '../utils/logger.js';
 import { emailConfigured } from '../config/nodemailer.js';
 
@@ -63,6 +64,8 @@ export async function deliverWalletNotification(attemptOrId) {
       // Stable attempt id lets subscribers deduplicate at-least-once events.
       emitToUser(String(attempt.user), 'payment-confirmed', event);
       emitToHotel(String(attempt.hotel), attempt.targetType === 'booking' ? 'booking-confirmed' : 'payment-received', event);
+      // The front desk hears about the new booking (once, even if this retries).
+      if (attempt.targetType === 'booking') await announceNewBooking(attempt.targetId, { stage: 'paid' });
       if (attempt.targetType === 'booking' && emailConfigured()) {
         await sendBookingConfirmationEmail(attempt.targetId, {
           messageId: `<wallet-${attempt._id}@stayhaven>`,

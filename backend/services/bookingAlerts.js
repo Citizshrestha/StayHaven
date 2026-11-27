@@ -1,0 +1,118 @@
+/**
+ * Tells a hotel's front desk about a booking a guest made online.
+ *
+ * Called once a booking is paid (wallet, card) or as soon as a bank-transfer
+ * booking is submitted (it waits for the front desk to verify the transfer).
+ * Each receptionist, hotel admin and manager assigned to the hotel, plus the
+ * hotel owner, gets a notification in their bell; a booking is announced at
+ * most once per stage, so payment retries never repeat it.
+ */
+
+import { Booking } from "../models/booking.schema.js";
+import { Hotel } from "../models/hotel.schema.js";
+import { User } from "../models/user.schema.js";
+import { Role } from "../models/role.schema.js";
+import { Company } from "../models/company.schema.js";
+import { Notification } from "../models/notification.schema.js";
+import { createNotificationInternal } from "../controllers/notificationController.js";
+import { emitToHotelStaff } from "../config/socket.js";
+import { formatPaymentMethod } from "./bookingConfirmationService.js";
+
+const DESK_ROLES = ["receptionist", "hoteladmin", "admin", "manager"];
+const DEFAULT_TZ = "Asia/Kathmandu";
+
+const money = (amount) => {
+  const n = Math.round((Number(amount) || 0) * 100) / 100;
+  return `Rs ${n.toLocaleString("en-IN", Number.isInteger(n) ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+
+const dayLabel = (value, tz) => {
+  try {
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: tz }).format(new Date(value));
+  } catch {
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: DEFAULT_TZ }).format(new Date(value));
+  }
+};
+
+const guestCount = (guests = {}) => {
+  const adults = Number(guests.adults) || 0;
+  const children = Number(guests.children) || 0;
+  const total = adults + children;
+  return `${total || 1} guest${total === 1 ? "" : "s"}`;
+};
+
+/** Front-desk people for a hotel: assigned desk roles plus the owner. */
+export const findDeskRecipients = async (hotel) => {
+  const roles = await Role.find({ name: { $in: DESK_ROLES } }).select("_id").lean();
+  const staff = await User.find({
+    assignedProperties: hotel._id,
+    isActive: { $ne: false },
+    isDeleted: { $ne: true },
+    $or: [{ companyRole: { $in: DESK_ROLES } }, { role: { $in: roles.map((r) => r._id) } }],
+  }).select("_id").lean();
+  const ids = new Set(staff.map((u) => String(u._id)));
+  if (hotel.owner) ids.add(String(hotel.owner));
+  return [...ids];
+};
+
+/**
+ * @param {string|object} bookingOrId
+ * @param {{ stage?: "paid" | "awaiting_transfer" }} options
+ */
+export async function announceNewBooking(bookingOrId, { stage = "paid" } = {}) {
+  try {
+    const bookingId = bookingOrId?._id || bookingOrId;
+    const booking = await Booking.findById(bookingId)
+      .select("hotel company room user guestInfo checkIn checkOut guests totalAmount paidAmount paymentMethod bookingId confirmationCode durationNights")
+      .populate("room", "roomNumber roomName type")
+      .populate("user", "fullname email")
+      .lean();
+    if (!booking) return { sent: 0 };
+
+    // One notice per booking and stage, whatever retried the payment step.
+    const already = await Notification.exists({ "payload.bookingId": String(booking._id), "payload.stage": stage, type: "booking_confirmed" });
+    if (already) return { sent: 0, duplicate: true };
+
+    const hotel = await Hotel.findById(booking.hotel).select("_id name owner company").lean();
+    if (!hotel) return { sent: 0 };
+    const company = await Company.findById(hotel.company || booking.company).select("settings.timezone").lean().catch(() => null);
+    const tz = company?.settings?.timezone || DEFAULT_TZ;
+
+    const guestName = String(booking.guestInfo?.name || booking.user?.fullname || "A guest").trim();
+    const nights = Math.max(1, Number(booking.durationNights) || Math.round((new Date(booking.checkOut) - new Date(booking.checkIn)) / 86400000));
+    const roomLabel = booking.room?.roomNumber ? `Room ${booking.room.roomNumber}` : (booking.room?.roomName || "a room");
+    const stay = `${dayLabel(booking.checkIn, tz)} – ${dayLabel(booking.checkOut, tz)} · ${nights} night${nights === 1 ? "" : "s"} · ${guestCount(booking.guests)}`;
+    const awaiting = stage === "awaiting_transfer";
+    const amount = awaiting ? booking.totalAmount : (booking.paidAmount ?? booking.totalAmount);
+
+    const title = (awaiting ? `New booking to verify: ${guestName}` : `New booking: ${guestName}`).slice(0, 100);
+    const message = (awaiting
+      ? `${roomLabel} · ${stay}. Bank transfer of ${money(amount)} to verify in Billing.`
+      : `${roomLabel} · ${stay}. Paid ${money(amount)} by ${formatPaymentMethod(booking.paymentMethod)}.`).slice(0, 500);
+    const payload = {
+      bookingId: String(booking._id),
+      bookingRef: booking.confirmationCode || booking.bookingId || "",
+      stage,
+      hotelId: String(hotel._id),
+    };
+
+    const recipients = await findDeskRecipients(hotel);
+    await Promise.all(recipients.map((userId) => createNotificationInternal({
+      userId,
+      type: "booking_confirmed",
+      title,
+      message,
+      priority: awaiting ? "high" : "medium",
+      payload,
+    })));
+    try {
+      emitToHotelStaff(String(hotel._id), "new-booking", { ...payload, title, message });
+    } catch {
+      /* the stored notifications are what matter */
+    }
+    return { sent: recipients.length };
+  } catch {
+    // Never let an alert failure undo or delay a booking.
+    return { sent: 0, failed: true };
+  }
+}

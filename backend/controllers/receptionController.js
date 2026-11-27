@@ -202,10 +202,12 @@ export const getDashboardSummary = async (req, res) => {
         { type: "refund", status: "refunded" },
       ],
     });
-    const revenueFacet = { today: [], yesterday: [] };
+    const revenueFacet = { today: [], yesterday: [], allTime: [] };
     const sumNet = [{ $group: { _id: null, total: { $sum: { $cond: [{ $eq: ["$type", "refund"] }, { $multiply: ["$amount", -1] }, "$amount"] } } } }];
     revenueFacet.today = [{ $match: moneyIn(start, end) }, ...sumNet];
     revenueFacet.yesterday = [{ $match: moneyIn(yesterday, yesterdayEnd) }, ...sumNet];
+    // Everything the hotel has ever received, net of refunds.
+    revenueFacet.allTime = [{ $match: { $or: moneyIn(start, end).$or } }, ...sumNet];
     sparkDayBounds.forEach((d, idx) => { revenueFacet[`d_${idx}`] = [{ $match: moneyIn(d.dayStart, d.dayEnd) }, ...sumNet]; });
     const [revenueResult] = await PaymentTransaction.aggregate([
       { $match: filter },
@@ -257,6 +259,8 @@ export const getDashboardSummary = async (req, res) => {
         checkOuts: { value: todayCheckOuts, total: todayCheckOuts + totalDepartures, trend: calcDelta(todayCheckOuts, yesterdayCheckOuts_), up: todayCheckOuts >= yesterdayCheckOuts_, sparkline: sparklineData.checkOuts },
         occupancy: { value: occupancy, trend: calcDelta(occToday, yOccupancy), up: occToday >= yOccupancy, sparkline: sparklineData.occupancy },
         revenue: { value: formatRevenue(revenue), amount: revenue, trend: calcDelta(revenue, yRevenue), up: revenue >= yRevenue, sparkline: sparklineData.revenue },
+        // All money ever received (the card's headline); today's amount is its trend line.
+        totalRevenue: { value: formatRevenue(moneyFor("allTime")), amount: moneyFor("allTime"), today: revenue, sparkline: sparklineData.revenue },
         // No day-over-day history is tracked for these two, so no trend is reported.
         pendingPayments: { value: pendingPayments, trend: null, up: false },
         availableRooms: { value: availableRooms, trend: null, up: false },
