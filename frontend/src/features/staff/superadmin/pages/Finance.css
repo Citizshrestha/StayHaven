@@ -570,12 +570,14 @@
   outline-offset: 2px;
 }
 
-/* Money/counts: right-aligned tabular numerals on desktop (rules G). */
+/* Money/counts: right-aligned tabular numerals on desktop (rules G).
+   The header over a number column is right-aligned too, so both share one edge. */
 .fin-num {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.fin-table th.fin-num { text-align: right; }
 
 .status-under_review { background: #fef3c7; color: #d97706; }
 .status-chargeback { background: #fee2e2; color: #dc2626; }

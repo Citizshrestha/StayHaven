@@ -70,6 +70,7 @@ const UserManagement = () => {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [purgeTarget, setPurgeTarget] = useState(null);
   const [purgeEmail, setPurgeEmail] = useState('');
+  const [purgeMode, setPurgeMode] = useState('remove'); // 'remove' | 'block'
   const [isPurging, setIsPurging] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -223,10 +224,11 @@ const UserManagement = () => {
     if (!purgeTarget) return;
     setIsPurging(true);
     try {
-      await permanentlyDeleteUser(purgeTarget._id, purgeEmail.trim());
-      toast.success(USER_COPY.purgeDone);
+      await permanentlyDeleteUser(purgeTarget._id, purgeEmail.trim(), purgeMode);
+      toast.success(purgeMode === 'block' ? USER_COPY.purgeBlockDone : USER_COPY.purgeDone);
       setPurgeTarget(null);
       setPurgeEmail('');
+      setPurgeMode('remove');
       loadUsers();
     } catch (error) {
       toast.error(apiError(error, USER_COPY.purgeFail));
@@ -512,13 +514,11 @@ const UserManagement = () => {
                               <button
                                 type="button"
                                 className="um-purge-btn"
-                                onClick={() => { setPurgeEmail(''); setPurgeTarget(user); }}
+                                onClick={() => { setPurgeEmail(''); setPurgeMode('remove'); setPurgeTarget(user); }}
                                 aria-label={`${USER_COPY.purge}: ${user.fullname || user.username}`}
                               >
                                 <span className="material-symbols-outlined" aria-hidden="true">delete</span>
-                                {/* "Delete permanently" on wide screens, "Delete" where the sticky column must stay narrow. */}
-                                <span className="um-label-long">{USER_COPY.purge}</span>
-                                <span className="um-label-short" aria-hidden="true">Delete</span>
+                                {USER_COPY.purge}
                               </button>
                             </div>
                           ) : (
@@ -637,18 +637,39 @@ const UserManagement = () => {
 
       <DeleteConfirmModal
         isOpen={Boolean(purgeTarget)}
-        onClose={() => { if (!isPurging) { setPurgeTarget(null); setPurgeEmail(''); } }}
+        onClose={() => { if (!isPurging) { setPurgeTarget(null); setPurgeEmail(''); setPurgeMode('remove'); } }}
         onConfirm={handlePurge}
         title={USER_COPY.purgeTitle}
         message={USER_COPY.purgeMessage(purgeTarget?.fullname || purgeTarget?.username || purgeTarget?.email || '')}
         itemName={purgeTarget?.email}
         warningText={USER_COPY.purgeWarning}
-        confirmText={USER_COPY.purge}
+        confirmText={purgeMode === 'block' ? USER_COPY.purgeBlockLabel : USER_COPY.purgeRemoveLabel}
         confirmIcon="delete"
         busyText={USER_COPY.purgeBusy}
         isDeleting={isPurging}
         confirmDisabled={purgeEmail.trim().toLowerCase() !== String(purgeTarget?.email || '').toLowerCase()}
       >
+        <div className="um-purge-choice" role="group" aria-label="How to delete">
+          {[
+            { id: 'remove', label: USER_COPY.purgeRemoveLabel, text: USER_COPY.purgeRemoveText },
+            { id: 'block', label: USER_COPY.purgeBlockLabel, text: USER_COPY.purgeBlockText },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={purgeMode === opt.id}
+              disabled={isPurging}
+              onClick={() => setPurgeMode(opt.id)}
+              className={`um-purge-opt${purgeMode === opt.id ? ' is-on' : ''}${opt.id === 'block' ? ' is-danger' : ''}`}
+            >
+              <span className="um-purge-dot" aria-hidden="true" />
+              <span className="um-purge-opt-text">
+                <strong>{opt.label}</strong>
+                <span>{opt.text}</span>
+              </span>
+            </button>
+          ))}
+        </div>
         <div className="um-purge-confirm">
           <label htmlFor="um-purge-email">{USER_COPY.purgeTypeLabel(purgeTarget?.email || '')}</label>
           <input
