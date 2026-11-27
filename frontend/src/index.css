@@ -258,3 +258,9 @@ section.Toastify {
    context that counts, so raise it there. */
 :root { --toastify-z-index: 10050; }
 .Toastify { z-index: 10050; }
+
+/* Booking box date fields: the box's own border shows focus; phones must not
+   draw a second rectangle around the field. */
+.bk-date-input { -webkit-tap-highlight-color: transparent; }
+.bk-date-input:focus,
+.bk-date-input:focus-visible { outline: none !important; box-shadow: none !important; }

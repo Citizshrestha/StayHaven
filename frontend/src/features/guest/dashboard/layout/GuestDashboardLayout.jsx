@@ -44,6 +44,9 @@ const navItems = [
   { path: '/guest-dashboard/settings', icon: Settings, label: 'Settings', tone: 'bg-(--g-neutral-bg) text-(--g-neutral-text)' },
 ];
 
+// Reached from the mobile "More" tab (the bottom bar has room for four pages).
+const MORE_ITEMS = ['/guest-dashboard/profile', '/guest-dashboard/reviews', '/guest-dashboard/billing', '/guest-dashboard/membership', '/guest-dashboard/requests', '/guest-dashboard/settings'];
+
 const rowClass = 'w-full flex items-center gap-3 px-4 min-h-[44px] rounded-(--g-radius-sm) g-body transition-colors duration-150 ease-out';
 
 const Brand = () => (
@@ -253,7 +256,7 @@ const GuestDashboardLayout = () => {
           </div>
         </main>
 
-        <GuestBottomNav chatUnread={chatUnread} locked={servicesLocked} />
+        <GuestBottomNav chatUnread={chatUnread} locked={servicesLocked} onMore={() => setAccountOpen(true)} moreOpen={accountOpen} />
 
         {/* Mobile account sheet */}
         <Sheet open={accountOpen} onClose={() => setAccountOpen(false)} title={displayName} description={displayEmail || 'Guest account'}>
@@ -265,6 +268,24 @@ const GuestDashboardLayout = () => {
                 {displayEmail && <p className="g-small text-(--g-text-muted) truncate">{displayEmail}</p>}
               </div>
             </div>
+            {/* Every page without a bottom tab, in sidebar order */}
+            {navItems.filter((item) => MORE_ITEMS.includes(item.path)).map((item) => {
+              const RowIcon = item.icon;
+              const locked = item.stayOnly && servicesLocked;
+              return (
+                <button
+                  key={item.path}
+                  type="button"
+                  onClick={() => { setAccountOpen(false); navigate(item.path); }}
+                  className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
+                >
+                  <RowIcon className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
+                  <span className="flex-1 text-left">{item.label}</span>
+                  {locked && <Lock className="w-4 h-4 text-(--g-text-muted)" aria-label="Opens when you check in" />}
+                </button>
+              );
+            })}
+            <div className="my-2 border-t border-(--g-border)" aria-hidden="true" />
             <Link to="/" className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}>
               <Globe className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
               <span>StayHaven website</span>
@@ -276,47 +297,6 @@ const GuestDashboardLayout = () => {
             >
               <Hotel className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
               <span>Browse hotels</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setAccountOpen(false); navigate('/guest-dashboard/settings'); }}
-              className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
-            >
-              <Settings className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
-              <span>Settings</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setAccountOpen(false); navigate('/guest-dashboard/billing'); }}
-              className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
-            >
-              <Receipt className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
-              <span>Billing</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setAccountOpen(false); navigate('/guest-dashboard/membership'); }}
-              className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
-            >
-              <Crown className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
-              <span>Membership</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setAccountOpen(false); navigate('/guest-dashboard/reviews'); }}
-              className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
-            >
-              <Star className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
-              <span>Reviews</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setAccountOpen(false); navigate('/guest-dashboard/requests'); }}
-              className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
-            >
-              <HelpCircle className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
-              <span className="flex-1 text-left">Help &amp; Support</span>
-              {servicesLocked && <Lock className="w-4 h-4 text-(--g-text-muted)" aria-label="Opens when you check in" />}
             </button>
             <button type="button" onClick={toggleTheme} className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}>
               <ThemeIcon className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />

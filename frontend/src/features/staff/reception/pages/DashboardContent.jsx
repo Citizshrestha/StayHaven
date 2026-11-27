@@ -581,7 +581,7 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
           { title: "Check-ins", value: String(s.checkIns?.value ?? 0), sub: `/${s.checkIns?.total ?? 0}`, trend: s.checkIns?.trend ?? '+0%', up: !String(s.checkIns?.trend).startsWith('-'), icon: CalendarCheck, color: '#6366f1', sparkline: s.checkIns?.sparkline ?? [0,0,0,0,0,0,0] },
           { title: "Check-outs", value: String(s.checkOuts?.value ?? 0), sub: `/${s.checkOuts?.total ?? 0}`, trend: s.checkOuts?.trend ?? '+0%', up: !String(s.checkOuts?.trend).startsWith('-'), icon: LogOutIcon, color: '#f97316', sparkline: s.checkOuts?.sparkline ?? [0,0,0,0,0,0,0] },
           { title: "Occupancy", value: String(s.occupancy?.value ?? 0), sub: '%', trend: s.occupancy?.trend ?? '+0%', up: !String(s.occupancy?.trend).startsWith('-'), icon: Building2, color: '#10b981', sparkline: s.occupancy?.sparkline ?? [0,0,0,0,0,0,0] },
-          { title: "Revenue today", value: formatRupees(s.revenue?.amount), currency: 'Rs', note: 'Money received today', trend: s.revenue?.trend ?? '+0%', up: !String(s.revenue?.trend).startsWith('-'), icon: DollarSign, color: '#8b5cf6', sparkline: s.revenue?.sparkline ?? [0,0,0,0,0,0,0] },
+          { title: "Total revenue", value: formatRupees(s.totalRevenue?.amount ?? s.revenue?.amount), currency: 'Rs', note: 'All money received', trend: s.revenue?.amount ?? 0, trendText: (s.revenue?.amount ?? 0) > 0 ? `+Rs ${formatRupees(s.revenue.amount)} today` : 'Nothing received today', up: (s.revenue?.amount ?? 0) > 0, neutral: !((s.revenue?.amount ?? 0) > 0), icon: DollarSign, color: '#8b5cf6', sparkline: s.totalRevenue?.sparkline ?? s.revenue?.sparkline ?? [0,0,0,0,0,0,0] },
           { title: "Pending Pay", value: String(s.pendingPayments?.value ?? 0), sub: '', trend: s.pendingPayments?.trend ?? null, up: false, icon: CreditCard, color: '#f59e0b', sparkline: s.pendingPayments?.sparkline ?? [0,0,0,0,0,0,0] },
           { title: "Available", value: String(s.availableRooms?.value ?? 0), sub: '', trend: s.availableRooms?.trend ?? null, up: false, icon: Bed, color: '#06b6d4', sparkline: s.availableRooms?.sparkline ?? [0,0,0,0,0,0,0] },
         ]);
@@ -964,7 +964,7 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
                 </div>
                 <div className="sh-kpi-value-row">
                   {kpi.currency ? (
-                    <h2 className={`sh-kpi-value is-money${String(kpi.value).length > 8 ? ' is-long' : ''}`}>
+                    <h2 className={`sh-kpi-value is-money${String(kpi.value).length > 11 ? ' is-xlong' : String(kpi.value).length > 8 ? ' is-long' : ''}`} title={`${kpi.currency} ${kpi.value}`}>
                       <span className="sh-kpi-currency">{kpi.currency}</span>{kpi.value}
                     </h2>
                   ) : (
@@ -975,9 +975,9 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
                 {kpi.note && <p className="sh-kpi-note">{kpi.note}</p>}
                 <Sparkline data={kpi.sparkline} color={kpi.color} />
                 {kpi.trend != null && (
-                  <div className={`sh-kpi-trend ${kpi.up ? 'up' : 'down'}`}>
-                    {kpi.up ? <ArrowUpRight size={13} aria-hidden="true" /> : <ArrowDownRight size={13} aria-hidden="true" />}
-                    <span>{kpi.trend} vs yesterday</span>
+                  <div className={`sh-kpi-trend ${kpi.neutral ? 'neutral' : kpi.up ? 'up' : 'down'}`}>
+                    {!kpi.neutral && (kpi.up ? <ArrowUpRight size={13} aria-hidden="true" /> : <ArrowDownRight size={13} aria-hidden="true" />)}
+                    <span>{kpi.trendText || `${kpi.trend} vs yesterday`}</span>
                   </div>
                 )}
               </div>
