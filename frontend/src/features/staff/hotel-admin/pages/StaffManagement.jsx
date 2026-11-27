@@ -41,6 +41,7 @@ import {
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import { exportToCsv } from '../utils/csv';
 import '../styles/hotel-admin-tokens.css';
+import { FIELD_STAFF_ENABLED, FIELD_STAFF_ROLES, withoutFieldRoles } from '../../../../core/config/features';
 
 /* Roles use lucide icons instead of emoji (§1.6 / §2.3) */
 const ROLES = [
@@ -53,6 +54,7 @@ const ROLES = [
 ];
 
 const DEPTS = ['all', 'Front Office', 'Housekeeping', 'Food & Beverage', 'Maintenance'];
+const FIELD_DEPTS = ['Housekeeping', 'Maintenance'];
 
 const roleMeta = (role) => ROLES.find((r) => r.value === role?.toLowerCase()) || { label: role || 'Staff', Icon: User };
 const initials = (name) => (name || '').split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase() || '?';
@@ -76,7 +78,7 @@ const StaffManagement = () => {
   const hotelId = useHotelId();
   const { staffUser } = useStaffAuth();
   const actorRole = typeof staffUser?.role === 'string' ? staffUser.role : staffUser?.role?.name;
-  const selectableRoles = ROLES.filter((role) => role.value !== 'manager' || ['owner', 'hoteladmin'].includes(actorRole));
+  const selectableRoles = withoutFieldRoles(ROLES.filter((role) => role.value !== 'manager' || ['owner', 'hoteladmin'].includes(actorRole)));
 
   const [staff, setStaff] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -130,6 +132,12 @@ const StaffManagement = () => {
     }),
     [staff]
   );
+
+  // Housekeeping/Maintenance stay in the filters only while someone still holds that role.
+  const filterRoles = useMemo(() => ROLES.filter((r) => FIELD_STAFF_ENABLED || !FIELD_STAFF_ROLES.includes(r.value)
+    || staff.some((m) => m.role?.toLowerCase() === r.value)), [staff]);
+  const visibleDepts = useMemo(() => DEPTS.filter((d) => FIELD_STAFF_ENABLED || !FIELD_DEPTS.includes(d)
+    || staff.some((m) => m.department === d)), [staff]);
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -311,11 +319,11 @@ const StaffManagement = () => {
             <div className="ha-toolbar__group">
               <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or email…" ariaLabel="Search staff" />
               <Select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} aria-label="Filter by department">
-                {DEPTS.map((d) => <option key={d} value={d}>{d === 'all' ? 'All Departments' : d}</option>)}
+                {visibleDepts.map((d) => <option key={d} value={d}>{d === 'all' ? 'All Departments' : d}</option>)}
               </Select>
               <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Filter by role">
                 <option value="all">All Roles</option>
-                {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                {filterRoles.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </Select>
               <Segmented
                 options={[
@@ -496,7 +504,9 @@ const StaffManagement = () => {
           <p className="ha-small">Email changes require a new verified invitation.</p>
           <Input label="Contact" value={editForm.contact} onChange={(e) => setEditForm((p) => ({ ...p, contact: e.target.value }))} />
           <Select aria-label="Staff role" value={editForm.role} onChange={(e) => setEditForm((p) => ({ ...p, role: e.target.value }))}>
-            {selectableRoles.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
+            {/* Someone already in a hidden role keeps it as an option, so saving doesn't change it. */}
+            {(selectableRoles.some((r) => r.value === editTarget?.role?.toLowerCase()) || !editTarget?.role ? selectableRoles : [...selectableRoles, roleMeta(editTarget.role.toLowerCase())].filter((r) => r.value))
+              .map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
           </Select>
         </form>
       </Modal>
