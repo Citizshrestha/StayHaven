@@ -12,6 +12,7 @@ import { STAFF_ROLES } from "../utils/staffRoleRoutes.js";
 import { normalizeRole, effectiveRole } from "../utils/roles.js";
 import { getCommissionRates } from "../services/platformFinance.js";
 import { blockEmail } from "../services/blockedEmails.js";
+import { shownEmail, shownUsername, findLiveStay } from "../services/accountIdentity.js";
 import { randomBytes } from "crypto";
 import { sendEmail, emailConfigured } from "../config/nodemailer.js";
 
@@ -125,6 +126,7 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
         { fullname: regex },
         { username: regex },
         { email: regex },
+        { deletedEmail: regex },
         { contact: regex },
       ],
     });
@@ -158,7 +160,9 @@ export const getAdminUsers = asyncHandler(async (req, res) => {
 
   const total = await User.countDocuments(query);
   const hotelMap = await hotelsForUsers(users);
-  const rows = users.map((u) => ({ ...u.toObject(), hotels: hotelMap.get(String(u._id)) || [] }));
+  // A person who deleted their own account has their email freed for a new
+  // signup; the Deleted tab still shows the address it had.
+  const rows = users.map((u) => ({ ...u.toObject(), email: shownEmail(u), username: shownUsername(u), hotels: hotelMap.get(String(u._id)) || [] }));
 
   // Whole-platform figures for the cards (not just this page of the list).
   const everyone = { isDeleted: { $ne: true }, _id: { $ne: req.user._id } };
@@ -837,6 +841,22 @@ export const restoreUser = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: "No deleted account found" });
   }
   const before = auditUser(user);
+  // Their email was freed when they deleted the account themselves. If someone
+  // (usually the same person) signed up with it since, it can't be given back.
+  if (user.deletedEmail) {
+    if (await User.exists({ email: user.deletedEmail, _id: { $ne: user._id } })) {
+      return res.status(409).json({
+        success: false,
+        message: `${user.deletedEmail} is now used by a newer account, so this one can't be restored. The person is already signed up again.`,
+      });
+    }
+    user.email = user.deletedEmail;
+    user.username = user.deletedUsername && !(await User.exists({ username: user.deletedUsername, _id: { $ne: user._id } }))
+      ? user.deletedUsername
+      : await slugUsername(user.deletedEmail);
+    user.deletedEmail = null;
+    user.deletedUsername = null;
+  }
   user.isDeleted = false;
   user.deletedAt = null;
   user.deletedBy = null;
@@ -876,8 +896,9 @@ export const permanentlyDeleteUser = asyncHandler(async (req, res) => {
   if (mode !== "remove" && mode !== "block") {
     return res.status(400).json({ success: false, message: "Choose Delete or Delete permanently" });
   }
+  const realEmail = shownEmail(user);
   const confirm = typeof req.body?.confirmEmail === "string" ? req.body.confirmEmail.trim().toLowerCase() : "";
-  if (!confirm || confirm !== String(user.email || "").toLowerCase()) {
+  if (!confirm || confirm !== String(realEmail || "").toLowerCase()) {
     return res.status(400).json({ success: false, message: "Type the account’s email address to confirm" });
   }
 
@@ -885,29 +906,33 @@ export const permanentlyDeleteUser = asyncHandler(async (req, res) => {
   const [ownsHotel, ownsCompany, currentStay] = await Promise.all([
     Hotel.exists({ owner: user._id, deletedAt: null }),
     Company.exists({ owner: user._id }),
-    Booking.exists({ user: user._id, status: { $in: ["Pending", "Confirmed", "Checked-In"] }, checkOut: { $gte: new Date() } }),
+    findLiveStay(user._id),
   ]);
   if (ownsHotel || ownsCompany) {
     return res.status(409).json({ success: false, message: "This account owns a hotel company. Give the hotels a new owner or delete them first." });
   }
   if (currentStay) {
-    return res.status(409).json({ success: false, message: "This guest has a current or upcoming stay. Cancel or finish it first." });
+    const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    return res.status(409).json({
+      success: false,
+      message: `This guest has a current or upcoming stay (${currentStay.bookingId || "booking"}, ${currentStay.status}, ${day(currentStay.checkIn)} to ${day(currentStay.checkOut)}). Cancel or finish it first.`,
+    });
   }
 
   // Keep the guest's name and contact on their bookings before the account goes.
   await Booking.updateMany(
     { user: user._id, $or: [{ "guestInfo.name": { $in: [null, ""] } }, { guestInfo: { $exists: false } }] },
-    { $set: { "guestInfo.name": user.fullname || user.username || "Former guest", "guestInfo.email": user.email, ...(user.contact ? { "guestInfo.phone": user.contact } : {}) } },
+    { $set: { "guestInfo.name": user.fullname || shownUsername(user) || "Former guest", "guestInfo.email": realEmail, ...(user.contact ? { "guestInfo.phone": user.contact } : {}) } },
   );
   await Notification.deleteMany({ user: user._id }).catch(() => {});
   const before = auditUser(user);
   await User.deleteOne({ _id: user._id, isDeleted: true });
   if (mode === "block") {
-    await blockEmail(user.email, { blockedBy: req.user._id, fullname: user.fullname, role: effectiveRole(user) });
+    await blockEmail(realEmail, { blockedBy: req.user._id, fullname: user.fullname, role: effectiveRole(user) });
   }
   await logAudit(req.user._id, "permanently_delete_user", "user", user._id, before, { permanentlyDeleted: true, mode }, req);
 
-  const who = user.fullname || user.email;
+  const who = user.fullname || realEmail;
   res.status(200).json({
     success: true,
     mode,

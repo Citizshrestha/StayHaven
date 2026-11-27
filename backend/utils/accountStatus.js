@@ -11,7 +11,7 @@ export const accountBlock = (user) => {
     return {
       code: 'ACCOUNT_DELETED',
       message: selfDeleted
-        ? 'You deleted this account. If this was a mistake, contact StayHaven support.'
+        ? 'You deleted this account. You can sign up again with the same email whenever you like.'
         : 'Your account has been deleted by the StayHaven Admin. If you think this is a mistake, contact StayHaven support.',
     };
   }

@@ -2,6 +2,10 @@ import { useState } from 'react';
 import { AlertTriangle, Trash2, X } from 'lucide-react';
 import axiosClient, { signOutWithNotice } from '../../core/api/client';
 
+// The site-wide focus outline is teal; here the red border alone shows focus,
+// so the field never wears two colours. Inline, because it must beat that rule.
+const NO_OUTLINE = { outline: 'none' };
+
 // "Delete my account", shared by every dashboard's settings. `scope` picks the
 // session the request is signed with: 'staff' (staff dashboards, superadmin)
 // or 'guest' (guest dashboard). Google accounts confirm by typing DELETE only.
@@ -32,7 +36,7 @@ const DeleteAccountSection = ({ scope = 'staff', isGoogleUser = false, className
         data: { password, confirm: confirm.trim() },
         _authScope: scope,
       });
-      signOutWithNotice('ACCOUNT_DELETED', 'Your StayHaven account has been deleted and you have been signed out. Thank you for staying with us.');
+      signOutWithNotice('ACCOUNT_DELETED', 'Your StayHaven account has been deleted and you have been signed out. You can sign up again any time.');
     } catch (err) {
       setError(err.response?.data?.message || 'Could not delete your account. Please try again.');
       setBusy(false);
@@ -46,7 +50,7 @@ const DeleteAccountSection = ({ scope = 'staff', isGoogleUser = false, className
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-red-700 dark:text-red-300">Delete my account</h3>
           <p className="mt-1 text-xs leading-5 text-red-700/80 dark:text-red-300/80">
-            You will be signed out everywhere and won't be able to sign in again. Your past bookings and records stay with the hotel.
+            You will be signed out everywhere and this account will be closed. You can sign up again with the same email whenever you like. Your past bookings and records stay with the hotel.
           </p>
           <button
             type="button"
@@ -74,7 +78,7 @@ const DeleteAccountSection = ({ scope = 'staff', isGoogleUser = false, className
                 <X size={18} />
               </button>
             </div>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">This can't be undone from your side. Only StayHaven support can restore it.</p>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">This closes your account and signs you out everywhere. You can sign up again with the same email any time.</p>
 
             {!isGoogleUser && (
               <label className="mt-4 block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -84,7 +88,8 @@ const DeleteAccountSection = ({ scope = 'staff', isGoogleUser = false, className
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  style={NO_OUTLINE}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-red-500 focus:ring-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </label>
             )}
@@ -95,7 +100,8 @@ const DeleteAccountSection = ({ scope = 'staff', isGoogleUser = false, className
                 autoComplete="off"
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                style={NO_OUTLINE}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-red-500 focus:ring-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </label>
 

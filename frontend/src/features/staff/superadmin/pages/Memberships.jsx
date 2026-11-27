@@ -271,7 +271,6 @@ const Memberships = () => {
         itemName={action?.row?.bankReference || ''}
         confirmText="Approve and start membership"
         confirmIcon="task_alt"
-        headerIcon="task_alt"
         tone="success"
         busyText="Approving…"
         warningText="Only approve after you have seen this exact amount and reference in StayHaven’s bank statement. The membership starts immediately."

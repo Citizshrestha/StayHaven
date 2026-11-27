@@ -120,6 +120,112 @@ test('deleted, suspended and self-deleted accounts', { timeout: 300000 }, async 
         assert.equal((await call(auth.deleteMyAccount, req({ password: PASSWORD, confirm: 'DELETE' }))).status, 404);
       });
 
+      await scenario('after deleting their own account the person can sign up again by themselves', async ({ make, superadmin }) => {
+        const { Booking } = await import('../models/booking.schema.js');
+        const guest = await make('comeback');
+        await Booking.create({
+          user: guest._id, hotel: new mongoose.Types.ObjectId(), room: new mongoose.Types.ObjectId(),
+          checkIn: new Date('2020-01-01'), checkOut: new Date('2020-01-03'), status: 'Checked-Out', totalAmount: 1000,
+          company: new mongoose.Types.ObjectId(), guests: { adults: 1 },
+        });
+        const body = { password: PASSWORD, confirm: 'DELETE' };
+        assert.equal((await call(auth.deleteMyAccount, { ...asUser(guest), user: guest, body })).status, 200);
+
+        const old = await User.findById(guest._id);
+        assert.equal(old.isDeleted, true);
+        assert.equal(old.deletedEmail, 'comeback@acct.test', 'the original email is kept on the record');
+        assert.notEqual(old.email, 'comeback@acct.test', 'but no longer held');
+        const kept = await Booking.findOne({ user: guest._id });
+        assert.equal(kept.guestInfo.email, 'comeback@acct.test', 'past bookings keep the guest contact');
+
+        // Same email, same username: no superadmin needed.
+        const signup = await call(auth.registerUser, {
+          body: { fullname: 'Test comeback again', username: 'comeback', email: 'comeback@acct.test', password: PASSWORD, acceptTerms: true },
+        });
+        assert.ok(signup.status < 300, `signup works again (got ${signup.status}: ${signup.body?.message})`);
+        const fresh = await User.findOne({ email: 'comeback@acct.test' });
+        assert.ok(fresh && String(fresh._id) !== String(guest._id), 'a brand new account, not the old one');
+        assert.equal(fresh.isDeleted, false);
+
+        // The StayHaven Admin still sees whose old account it was.
+        const list = await call(admin.getAdminUsers, { user: { _id: superadmin._id, role: { name: 'superadmin' } }, query: { deleted: 'true' } });
+        const row = list.body.users.find((u) => String(u._id) === String(guest._id));
+        assert.equal(row.email, 'comeback@acct.test');
+        assert.equal(row.username, 'comeback');
+
+        // The old account can't be restored on top of the new one.
+        const restore = await call(admin.restoreUser, { params: { id: String(guest._id) }, user: { _id: superadmin._id, role: { name: 'superadmin' } } });
+        assert.equal(restore.status, 409);
+        assert.match(restore.body.message, /already signed up again/);
+        assert.equal((await User.findById(guest._id)).isDeleted, true);
+      });
+
+      await scenario('a self-deleted account is restored with its own email while it is free', async ({ make, superadmin }) => {
+        const guest = await make('restoreme');
+        await call(auth.deleteMyAccount, { ...asUser(guest), user: guest, body: { password: PASSWORD, confirm: 'DELETE' } });
+        const res = await call(admin.restoreUser, { params: { id: String(guest._id) }, user: { _id: superadmin._id, role: { name: 'superadmin' } } });
+        assert.equal(res.status, 200);
+        const back = await User.findById(guest._id);
+        assert.equal(back.isDeleted, false);
+        assert.equal(back.email, 'restoreme@acct.test');
+        assert.equal(back.username, 'restoreme');
+        assert.equal(back.deletedEmail, null);
+        assert.equal(await call(protect, asUser(back)), 'next');
+      });
+
+      await scenario('a stay in progress or coming up stops self-deletion', async ({ make }) => {
+        const { Booking } = await import('../models/booking.schema.js');
+        const guest = await make('traveller');
+        const soon = new Date(Date.now() + 5 * 24 * 3600 * 1000);
+        const later = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+        const booking = await Booking.create({
+          user: guest._id, hotel: new mongoose.Types.ObjectId(), room: new mongoose.Types.ObjectId(),
+          checkIn: soon, checkOut: later, status: 'Confirmed', totalAmount: 5000,
+          company: new mongoose.Types.ObjectId(), guests: { adults: 1 },
+        });
+        const req = { ...asUser(guest), user: guest, body: { password: PASSWORD, confirm: 'DELETE' } };
+        const blocked = await call(auth.deleteMyAccount, req);
+        assert.equal(blocked.status, 409);
+        assert.match(blocked.body.message, /upcoming stay/);
+        assert.equal((await User.findById(guest._id)).isDeleted, false);
+
+        // An unpaid checkout whose time ran out does not count.
+        await Booking.updateOne({ _id: booking._id }, { status: 'Pending', paymentHoldExpiresAt: new Date(Date.now() - 60000) });
+        assert.equal((await call(auth.deleteMyAccount, req)).status, 200);
+      });
+
+      await scenario('the admin can delete a deleted guest whose only checkout ran out of time', async ({ make, superadmin }) => {
+        const { Booking } = await import('../models/booking.schema.js');
+        const guest = await make('stale', { isDeleted: true, isActive: false, deletedAt: new Date() });
+        await User.updateOne({ _id: guest._id }, { deletedBy: guest._id });
+        const soon = new Date(Date.now() + 5 * 24 * 3600 * 1000);
+        const base = { user: guest._id, hotel: new mongoose.Types.ObjectId(), room: new mongoose.Types.ObjectId(), company: new mongoose.Types.ObjectId(), guests: { adults: 1 }, checkIn: soon, checkOut: new Date(soon.getTime() + 2 * 24 * 3600 * 1000), totalAmount: 3000 };
+        const live = await Booking.create({ ...base, status: 'Confirmed' });
+        const as = { user: { _id: superadmin._id, role: { name: 'superadmin' } }, params: { id: String(guest._id) }, body: { confirmEmail: 'stale@acct.test', mode: 'remove' } };
+
+        const blocked = await call(admin.permanentlyDeleteUser, as);
+        assert.equal(blocked.status, 409);
+        assert.match(blocked.body.message, new RegExp(live.bookingId), 'names the booking in the way');
+
+        await Booking.updateOne({ _id: live._id }, { status: 'Pending', paymentHoldExpiresAt: new Date(Date.now() - 60000) });
+        const ok = await call(admin.permanentlyDeleteUser, as);
+        assert.equal(ok.status, 200);
+        assert.equal(await User.exists({ _id: guest._id }), null);
+      });
+
+      await scenario('accounts the person deleted before this existed are released at startup', async ({ make }) => {
+        const { releaseSelfDeletedAccounts } = await import('../services/accountIdentity.js');
+        const legacy = await make('legacy', { isDeleted: true, isActive: false, deletedAt: new Date() });
+        await User.updateOne({ _id: legacy._id }, { deletedBy: legacy._id });
+        const byAdmin = await make('byadmin', { isDeleted: true, isActive: false, deletedAt: new Date(), deletedBy: new mongoose.Types.ObjectId() });
+
+        assert.equal(await releaseSelfDeletedAccounts(), 1);
+        assert.equal(await releaseSelfDeletedAccounts(), 0, 'safe to run twice');
+        assert.equal((await User.findById(legacy._id)).deletedEmail, 'legacy@acct.test');
+        assert.equal((await User.findById(byAdmin._id)).email, 'byadmin@acct.test', 'accounts the admin deleted keep their email');
+        assert.equal(await User.exists({ email: 'legacy@acct.test' }), null);
+      });
+
       await scenario('Google accounts confirm with DELETE only', async ({ make }) => {
         const google = await make('googler', { isGoogleUser: true });
         const res = await call(auth.deleteMyAccount, { user: google, body: { confirm: 'DELETE' } });
