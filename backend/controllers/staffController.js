@@ -1681,3 +1681,25 @@ export const updateStaffProfile = asyncHandler(async (req, res) => {
     },
   });
 });
+
+// @desc    The hotel a staff member works at, as shown at the top of their
+//          dashboard: name, city and the logo the hotel admin uploaded.
+// @route   GET /api/v1/staff/hotel-brand?hotel=<id>
+// @access  Staff assigned to that hotel (or its owner)
+export const getStaffHotelBrand = asyncHandler(async (req, res) => {
+  const user = req.user;
+  const assigned = (user.assignedProperties || []).map((p) => String(p?._id || p));
+  const companyId = user.company?._id || user.company || null;
+  const wanted = typeof req.query.hotel === "string" && /^[a-f\d]{24}$/i.test(req.query.hotel) ? req.query.hotel : null;
+  let filter;
+  if (wanted && assigned.includes(wanted)) filter = { _id: wanted };
+  // Owners and hotel admins are not always "assigned": their own company's hotel.
+  else if (wanted && companyId) filter = { _id: wanted, company: companyId };
+  else if (assigned.length) filter = { _id: assigned[0] };
+  else if (companyId) filter = { company: companyId };
+  else return res.json({ success: true, data: null });
+  filter.deletedAt = null;
+  const hotel = await Hotel.findOne(filter).select("name logo location.city").lean();
+  res.set("Cache-Control", "private, max-age=60");
+  res.json({ success: true, data: hotel ? { _id: hotel._id, name: hotel.name, logo: hotel.logo || "", city: hotel.location?.city || "" } : null });
+});

@@ -23,6 +23,19 @@ import SafeActivityText from '../components/SafeActivityText';
 
 /* ── Guest request rows (portal, room QR) for the dashboard queue ── */
 const REQUEST_ICONS = { 'Room Service': ConciergeBell, 'Checkout': Clock, 'Maintenance': Wrench, 'Amenities': Coffee, 'Other': AlertTriangle };
+const formatTime = (date) => {
+  const d = new Date(date);
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 60) return 'Just now';
+  if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} hr ago`;
+  return d.toLocaleDateString();
+};
+
+// Who a guest request can go to, most likely first.
+const ROLE_ORDER = ['waiter', 'housekeeping', 'maintenance', 'receptionist', 'manager', 'chief'];
+const ROLE_NAMES = { waiter: 'Waiter', housekeeping: 'Housekeeping', maintenance: 'Maintenance', receptionist: 'Front desk', manager: 'Manager', chief: 'Kitchen' };
+
 const mapGuestRequests = (list = []) => list.map((r, i) => ({
   id: r._id || i,
   room: `Room ${r.roomNumber}`,
@@ -30,7 +43,8 @@ const mapGuestRequests = (list = []) => list.map((r, i) => ({
   time: new Date(r.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
   priority: r.urgency, category: r.category, catIcon: REQUEST_ICONS[r.category] || AlertTriangle,
   sla: r.isOverdue ? 'Overdue' : r.timeRemainingMinutes > 0 ? `${r.timeRemainingMinutes} min left` : 'Overdue',
-  overdue: r.isOverdue, actions: r.urgency === 'urgent' ? ['Assign', 'Ignore'] : ['Approve', 'Deny'], _id: r._id,
+  overdue: r.isOverdue, _id: r._id, status: r.status,
+  assignee: r.assignedTo?.fullname || r.assignedToName || '',
 }));
 
 /* ── Sparkline Component ── */
@@ -56,23 +70,6 @@ const Sparkline = ({ data, color, height = 32 }) => {
         <polygon points={`0,${height} ${points} ${w},${height}`} fill={`url(#sg-${color.replace('#', '')})`} />
         <polyline points={points} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
-    </div>
-  );
-};
-
-/* ── Occupancy Ring ── */
-const OccupancyRing = ({ pct }) => {
-  const r = 14; const circ = 2 * Math.PI * r;
-  const offset = circ - (pct / 100) * circ;
-  return (
-    <div className="sh-occ-ring">
-      <svg width="38" height="38" viewBox="0 0 38 38">
-        <circle cx="19" cy="19" r={r} fill="none" stroke="var(--border-primary)" strokeWidth="3" />
-        <circle cx="19" cy="19" r={r} fill="none" stroke="#6366f1" strokeWidth="3"
-          strokeDasharray={circ} strokeDashoffset={offset}
-          strokeLinecap="round" style={{ transition: 'stroke-dashoffset 1s ease' }} />
-      </svg>
-      <span className="sh-occ-ring-label">{pct}%</span>
     </div>
   );
 };
@@ -367,41 +364,18 @@ const AnimatedNumber = ({ value, suffix = '' }) => {
   return <>{display}{suffix}</>;
 };
 
-/* ── Real-time Clock ── */
-const LiveClock = () => {
-  const [now, setNow] = useState(new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const time = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-  const date = now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-  return (
-    <div className="sh-clock">
-      <div className="sh-clock-time">{time}</div>
-      <div className="sh-clock-date">{date}</div>
-    </div>
-  );
-};
-
 /* ══════════════════════════════════════════
    MAIN DASHBOARD CONTENT
    ══════════════════════════════════════════ */
-const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
-  const { isDark, toggleTheme } = useTheme();
+const DashboardContent = ({ onNavigate, focusRequest = null, command = null }) => {
+  const { isDark } = useTheme();
   let staffUser = null;
   try { const auth = useStaffAuth(); staffUser = auth?.staffUser; } catch { /* auth context unavailable */ }
 
-  const [showNotifications, setShowNotifications] = useState(false);
-  const [notifTab, setNotifTab] = useState('all');
-  const [showCmdPalette, setShowCmdPalette] = useState(false);
-  const [cmdSearch, setCmdSearch] = useState('');
   const [showMessaging, setShowMessaging] = useState(false);
   const [msgRecipient, setMsgRecipient] = useState('guest');
   const [msgText, setMsgText] = useState('');
   const [messages, setMessages] = useState([]);
-  const [notifications, setNotifications] = useState([]);
-  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [activeRoomFilter, setActiveRoomFilter] = useState('all');
   const [callingChannel, setCallingChannel] = useState(null);
   const [_contacts, setContacts] = useState({ waiters: [], chefs: [], receptionists: [], managers: [] });
@@ -430,23 +404,17 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
   const [roomStatus, setRoomStatus] = useState([]);
   const [activityFeed, setActivityFeed] = useState([]);
   const [guestRequests, setGuestRequests] = useState([]);
+  // Assigning a guest request: which card's staff list is open, and the list.
+  const [assigningId, setAssigningId] = useState(null);
+  const [highlightId, setHighlightId] = useState(null);
+  const [staffOptions, setStaffOptions] = useState(null);
+  const [requestBusy, setRequestBusy] = useState(null);
   const [arrivals, setArrivals] = useState([]);
   const [departures, setDepartures] = useState([]);
   const [housekeepingData, setHousekeepingData] = useState([]);
   const [revenueSegments, setRevenueSegments] = useState([]);
   const [weeklyOccupancy, setWeeklyOccupancy] = useState([]);
-  const [occupancyPct, setOccupancyPct] = useState(0);
   const [totalRooms, setTotalRooms] = useState(0);
-
-  // Close notifications on outside click
-  const notifRef = useRef(null);
-  useEffect(() => {
-    const handler = (e) => {
-      if (notifRef.current && !notifRef.current.contains(e.target)) setShowNotifications(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
 
   // ── Socket.io Connection using SocketContext ──
   const { socket, isConnected, subscribe } = useSocket();
@@ -461,11 +429,6 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
       setMessages(prev => [...prev, msg]);
     });
 
-    // Subscribe to notifications
-    const unsubscribeNotifications = subscribe('notification', (notif) => {
-      setNotifications(prev => [notif, ...prev]);
-      setUnreadNotifCount(c => c + 1);
-    });
 
     // Subscribe to incoming calls
     const unsubscribeCalls = subscribe('incoming-call', (callData) => {
@@ -492,27 +455,11 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
 
     return () => {
       unsubscribeMessages();
-      unsubscribeNotifications();
       unsubscribeCalls();
       unsubscribeNewRequest();
       unsubscribeRequestUpdate();
     };
   }, [socket, isConnected, subscribe]);
-
-  // ── Fetch Notifications from API ──
-  useEffect(() => {
-    if (!isLoggedIn) return;
-    const fetchNotifs = async () => {
-      try {
-        const res = await msgService.getNotifications({ limit: 20 });
-        if (res.success) {
-          setNotifications(res.data);
-          setUnreadNotifCount(res.unreadCount);
-        }
-      } catch { /* silently ignore */ }
-    };
-    fetchNotifs();
-  }, [isLoggedIn]);
 
   // ── Fetch Messages when channel changes ──
   useEffect(() => {
@@ -545,15 +492,87 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
     }
   }, [messages, msgRecipient]);
 
-  // Cmd+K shortcut
+  // Staff who can take a guest request (loaded the first time it is needed).
+  const loadStaffOptions = React.useCallback(async () => {
+    if (staffOptions) return;
+    try {
+      const res = await receptionApi.getStaffList();
+      const me = String(staffUser?._id || '');
+      const list = (res?.data || [])
+        .map((u) => ({ _id: u._id, fullname: u.name || u.fullname || 'Staff', role: u.role || u.companyRole, online: u.status === 'on-duty', away: u.status === 'on-leave' }))
+        .filter((u) => u._id && String(u._id) !== me && !u.away && ROLE_ORDER.includes(u.role))
+        // People signed in right now first, then by who usually handles requests.
+        .sort((a, b) => Number(b.online) - Number(a.online) || ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || a.fullname.localeCompare(b.fullname));
+      setStaffOptions(list);
+    } catch {
+      setStaffOptions([]);
+    }
+  }, [staffOptions, staffUser?._id]);
+
+  const openAssign = React.useCallback((id) => {
+    setAssigningId((current) => (current === id ? null : id));
+    loadStaffOptions();
+  }, [loadStaffOptions]);
+
+  const updateRequest = (request) => {
+    if (!request?._id) return;
+    setGuestRequests((prev) => (['resolved', 'ignored'].includes(request.status)
+      ? prev.filter((x) => x._id !== request._id)
+      : prev.map((x) => (x._id === request._id ? { ...x, status: request.status, assignee: request.assignedToName || x.assignee } : x))));
+  };
+
+  const assignRequest = async (r, staff) => {
+    setRequestBusy(r._id);
+    try {
+      const res = await receptionApi.assignGuestRequest(r._id, staff?._id);
+      updateRequest(res?.data);
+      setAssigningId(null);
+      toast.success(staff ? `Sent to ${staff.fullname}. They have been notified.` : 'Assigned to you.');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not assign this request. Try again.');
+    } finally {
+      setRequestBusy(null);
+    }
+  };
+
+  const closeRequest = async (r, done) => {
+    setRequestBusy(r._id);
+    try {
+      const res = done ? await receptionApi.resolveGuestRequest(r._id) : await receptionApi.ignoreGuestRequest(r._id);
+      updateRequest(res?.data || { _id: r._id, status: done ? 'resolved' : 'ignored' });
+      toast.success(done ? 'Marked as done. The guest has been told.' : 'Request closed.');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not update this request. Try again.');
+    } finally {
+      setRequestBusy(null);
+    }
+  };
+
+  // Opened from a notification: show that request and its staff list.
   useEffect(() => {
-    const handler = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); setShowCmdPalette(v => !v); }
-      if (e.key === 'Escape') { setShowCmdPalette(false); setShowNotifications(false); }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, []);
+    if (!focusRequest?.id) return undefined;
+    let alive = true;
+    let timer;
+    receptionApi.getGuestRequests().then((res) => {
+      if (!alive || !res?.success) return;
+      const rows = mapGuestRequests(res.data);
+      setGuestRequests(rows);
+      const row = rows.find((x) => String(x._id) === String(focusRequest.id));
+      if (!row) { toast.info('That request is already done or closed.'); return; }
+      setHighlightId(row._id);
+      if (row.status === 'open') { setAssigningId(row._id); loadStaffOptions(); }
+      requestAnimationFrame(() => document.getElementById(`guest-request-${row._id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      timer = setTimeout(() => { if (alive) setHighlightId(null); }, 4000);
+    }).catch(() => {});
+    return () => { alive = false; clearTimeout(timer); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.id, focusRequest?.at]);
+
+  // "New booking" / "Walk-in guest" chosen from search on any page.
+  useEffect(() => {
+    if (command?.type === 'newBooking') setShowNewBookingModal(true);
+    if (command?.type === 'walkIn') setShowWalkInModal(true);
+  }, [command?.type, command?.at]);
 
   // ── Fetch Dashboard Data from API ──
   const fetchDashboard = React.useCallback(async () => {
@@ -585,7 +604,6 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
           { title: "Pending Pay", value: String(s.pendingPayments?.value ?? 0), sub: '', trend: s.pendingPayments?.trend ?? null, up: false, icon: CreditCard, color: '#f59e0b', sparkline: s.pendingPayments?.sparkline ?? [0,0,0,0,0,0,0] },
           { title: "Available", value: String(s.availableRooms?.value ?? 0), sub: '', trend: s.availableRooms?.trend ?? null, up: false, icon: Bed, color: '#06b6d4', sparkline: s.availableRooms?.sparkline ?? [0,0,0,0,0,0,0] },
         ]);
-        setOccupancyPct(s.occupancy?.value ?? 0);
       }
 
       // Room status
@@ -720,100 +738,6 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
     }
   };
 
-  // ── Mark Notifications Read ──
-  const handleMarkAllRead = async () => {
-    if (!isLoggedIn) {
-      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
-      setUnreadNotifCount(0);
-      return;
-    }
-    try {
-      await msgService.markNotificationsRead();
-      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
-      setUnreadNotifCount(0);
-    } catch { /* silently ignore */ }
-  };
-
-  // Which reception view a notification belongs to. Backend actionUrls like
-  // `/staff/orders/:id` aren't real routes here, so map by type instead.
-  const notifTargetView = (n) => {
-    switch (n.type) {
-      case 'new_order':
-      case 'order_status':
-      case 'order_delivered':
-        return 'orders';
-      case 'payment_received':
-      case 'payment_failed':
-        return 'billing';
-      case 'booking_confirmed':
-      case 'booking_cancelled':
-      case 'booking_reminder':
-        return 'bookings';
-      case 'message':
-        return 'messages';
-      default:
-        return null; // waiter_call, system, etc. stay on the dashboard
-    }
-  };
-
-  // ── Click a notification: mark it read, then go to its page ──
-  const handleNotificationClick = async (n) => {
-    if (!n.isRead) {
-      // Optimistic: update the list and badge immediately
-      setNotifications(prev => prev.map(x => (x._id === n._id ? { ...x, isRead: true } : x)));
-      setUnreadNotifCount(c => Math.max(0, c - 1));
-      if (isLoggedIn && n._id) {
-        try {
-          await msgService.markNotificationsRead([n._id]);
-        } catch {
-          // Roll back if the server didn't record it
-          setNotifications(prev => prev.map(x => (x._id === n._id ? { ...x, isRead: false } : x)));
-          setUnreadNotifCount(c => c + 1);
-        }
-      }
-    }
-    const view = notifTargetView(n);
-    setShowNotifications(false);
-    if (view === 'messages' && onOpenMessageNotification) {
-      onOpenMessageNotification(n);
-      return;
-    }
-    if (view && onNavigate) onNavigate(view);
-  };
-
-  // Filter notifications by tab
-  const notifTypeMap = { payment: ['payment_received', 'payment_failed'], request: ['waiter_call', 'order_status'], system: ['system', 'hotel_approved', 'booking_confirmed'] };
-  const filteredNotifs = notifTab === 'all'
-    ? notifications
-    : notifications.filter(n => (notifTypeMap[notifTab] || []).includes(n.type));
-
-  // Use real notification data only — no mock fallback in production
-  const displayNotifs = filteredNotifs;
-  const displayUnreadCount = unreadNotifCount;
-
-  // Helper: format notification time
-  const formatTime = (date) => {
-    const d = new Date(date);
-    const diff = (Date.now() - d.getTime()) / 1000;
-    if (diff < 60) return 'Just now';
-    if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)} hr ago`;
-    return d.toLocaleDateString();
-  };
-
-  // Notification icon map
-  const notifIconMap = {
-    payment_received: { icon: DollarSign, color: '#10b981' },
-    payment_failed: { icon: AlertTriangle, color: '#ef4444' },
-    waiter_call: { icon: ConciergeBell, color: '#6366f1' },
-    guest_request: { icon: ConciergeBell, color: '#06b6d4' },
-    order_status: { icon: Clock, color: '#f59e0b' },
-    system: { icon: CheckCircle, color: '#10b981' },
-    booking_confirmed: { icon: CalendarCheck, color: '#6366f1' },
-    hotel_approved: { icon: Building2, color: '#10b981' },
-    default: { icon: Bell, color: '#64748b' },
-  };
-
   // ── Data (fetched from API via state) ──
 
   const quickActions = [
@@ -842,101 +766,6 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
 
   return (
     <div className="rd-content">
-      {/* ── Topbar ── */}
-      <header className="sh-topbar">
-        <div className="sh-topbar-left">
-          <div className="sh-breadcrumb">
-            <span className="sh-breadcrumb-item">Home</span>
-            <span className="sh-breadcrumb-sep">/</span>
-            <span className="sh-breadcrumb-item active">Dashboard</span>
-          </div>
-        </div>
-
-        <div className="sh-topbar-center">
-          <div className="sh-search-box">
-            <Search size={16} />
-            <input type="text" placeholder='Search guest, booking ID, room…' onClick={() => setShowCmdPalette(true)} readOnly />
-            <span className="sh-search-kbd">⌘K</span>
-          </div>
-        </div>
-
-        <div className="sh-topbar-right">
-          <LiveClock />
-          <OccupancyRing pct={occupancyPct} />
-          <div ref={notifRef} style={{ position: 'relative' }}>
-            <button className="sh-topbar-btn" onClick={() => setShowNotifications(!showNotifications)}>
-              <Bell size={18} />
-              {displayUnreadCount > 0 && <span className="sh-notif-badge">{displayUnreadCount}</span>}
-            </button>
-            {showNotifications && (
-              <div className="sh-notif-panel">
-                <div className="sh-notif-header">
-                  <h3>Notifications</h3>
-                  <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{displayUnreadCount} unread</span>
-                </div>
-                <div className="sh-notif-tabs">
-                  {[{ id: 'all', label: 'All' }, { id: 'payment', label: 'Payments' }, { id: 'request', label: 'Requests' }, { id: 'system', label: 'System' }].map(tab => (
-                    <button key={tab.id} className={`sh-notif-tab ${notifTab === tab.id ? 'active' : ''}`} onClick={() => setNotifTab(tab.id)}>{tab.label}</button>
-                  ))}
-                </div>
-                <div className="sh-notif-list">
-                  {displayNotifs.length === 0 ? (
-                    <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-tertiary)', fontSize: 13 }}>No notifications</div>
-                  ) : displayNotifs.map(n => {
-                    const iconInfo = notifIconMap[n.type] || notifIconMap.default;
-                    const NIcon = iconInfo.icon;
-                    return (
-                      <div
-                        key={n._id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => handleNotificationClick(n)}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleNotificationClick(n); } }}
-                        aria-label={`${n.isRead ? '' : 'Unread: '}${n.title}. ${n.message}`}
-                        className={`sh-notif-item ${!n.isRead ? 'unread' : ''}`}
-                        style={{ cursor: 'pointer' }}
-                      >
-                        <div className="sh-notif-icon" style={{ background: `${iconInfo.color}14` }}>
-                          <NIcon size={16} style={{ color: iconInfo.color }} />
-                        </div>
-                        <div className="sh-notif-content">
-                          <div className="sh-notif-text">
-                            <strong>{n.title}</strong> — {n.message}
-                          </div>
-                          <div className="sh-notif-time">{formatTime(n.createdAt)}</div>
-                        </div>
-                        {!n.isRead && <div className="sh-notif-dot" />}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="sh-notif-footer">
-                  <button onClick={handleMarkAllRead}>Mark all as read</button>
-                </div>
-              </div>
-            )}
-          </div>
-          <button className="sh-topbar-btn" onClick={toggleTheme}>{isDark ? <Sun size={18} /> : <Moon size={18} />}</button>
-          {staffUser?.profilePicture ? (
-            <img
-              src={staffUser.profilePicture}
-              alt={staffUser.fullname}
-              className="sh-avatar-btn"
-              style={{ padding: 0, objectFit: 'cover' }}
-            />
-          ) : (
-            <button className="sh-avatar-btn">
-              {staffUser?.fullname
-                ? (function (name) {
-                  const parts = name.trim().split(/\s+/);
-                  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
-                  return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
-                })(staffUser.fullname)
-                : 'S'}
-            </button>
-          )}
-        </div>
-      </header>
 
       {/* ── No Hotel Warning ── */}
       {!hotelId && (
@@ -1117,14 +946,19 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
             <div className="sh-card" style={{ animationDelay: '0.25s' }}>
               <div className="sh-card-header">
                 <h3 className="sh-card-title">Guest Requests</h3>
-                <span className="sh-card-badge" style={{ background: 'var(--accent-red-light)', color: 'var(--accent-red)' }}>{guestRequests.length} New</span>
+                <span className="sh-card-badge" style={{ background: 'var(--accent-red-light)', color: 'var(--accent-red)' }}>{guestRequests.filter((x) => x.status !== 'assigned').length} New</span>
               </div>
               <div className="sh-card-body">
                 <div className="sh-request-list">
                   {guestRequests.length === 0 ? (
                     <div style={{ padding: '16px 0', textAlign: 'center', fontSize: 13, color: 'var(--text-tertiary)' }}>No active guest requests</div>
                   ) : guestRequests.map(r => (
-                    <div key={r.id} className={`sh-request-card ${r.priority} ${r.overdue ? 'overdue' : ''}`}>
+                    <div
+                      key={r.id}
+                      id={`guest-request-${r._id}`}
+                      className={`sh-request-card ${r.priority} ${r.overdue ? 'overdue' : ''}`}
+                      style={highlightId === r._id ? { boxShadow: '0 0 0 3px #6366f1', transition: 'box-shadow .3s' } : undefined}
+                    >
                       <div className="sh-request-top">
                         <div className="sh-request-room-row">
                           <div className="sh-request-room-icon"><r.catIcon size={14} /></div>
@@ -1137,16 +971,38 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
                       </div>
                       <p className="sh-request-body">{r.req}</p>
                       <div className={`sh-request-sla ${r.overdue ? 'overdue' : ''}`}>
-                        <Clock size={12} /><span>{r.sla}</span>
+                        <Clock size={12} /><span>{r.status === 'assigned' ? `With ${r.assignee || 'staff'}` : r.sla}</span>
                       </div>
                       <div className="sh-request-actions">
-                        <button className="sh-req-btn approve" onClick={async () => {
-                          if (r._id) { try { await receptionApi.assignGuestRequest(r._id); setGuestRequests(prev => prev.filter(x => x._id !== r._id)); } catch { /* silent */ } }
-                        }}>{r.actions[0]}</button>
-                        <button className="sh-req-btn deny" onClick={async () => {
-                          if (r._id) { try { await receptionApi.ignoreGuestRequest(r._id); setGuestRequests(prev => prev.filter(x => x._id !== r._id)); } catch { /* silent */ } }
-                        }}>{r.actions[1]}</button>
+                        {r.status === 'assigned' ? (
+                          <>
+                            <button type="button" className="sh-req-btn approve" disabled={requestBusy === r._id} onClick={() => closeRequest(r, true)}>Done</button>
+                            <button type="button" className="sh-req-btn deny" disabled={requestBusy === r._id} aria-expanded={assigningId === r._id} onClick={() => openAssign(r._id)}>Reassign</button>
+                          </>
+                        ) : (
+                          <>
+                            <button type="button" className="sh-req-btn approve" disabled={requestBusy === r._id} aria-expanded={assigningId === r._id} onClick={() => openAssign(r._id)}>Assign</button>
+                            <button type="button" className="sh-req-btn deny" disabled={requestBusy === r._id} onClick={() => closeRequest(r, false)}>Close</button>
+                          </>
+                        )}
                       </div>
+                      {assigningId === r._id && (
+                        <div role="listbox" aria-label="Choose who handles this request" style={{ marginTop: 10, borderTop: '1px solid var(--border-primary)', paddingTop: 8, display: 'grid', gap: 4, maxHeight: 220, overflowY: 'auto' }}>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-tertiary)' }}>Who should handle it?</div>
+                          <button type="button" role="option" aria-selected={false} className="sh-req-assignee" disabled={requestBusy === r._id} onClick={() => assignRequest(r, null)}
+                            style={{ textAlign: 'left', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-primary)', background: 'var(--bg-secondary, transparent)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 13 }}>
+                            <strong>Me</strong> <span style={{ color: 'var(--text-tertiary)' }}>· front desk</span>
+                          </button>
+                          {staffOptions === null && <div style={{ fontSize: 12, color: 'var(--text-tertiary)', padding: 6 }}>Loading staff…</div>}
+                          {staffOptions?.length === 0 && <div style={{ fontSize: 12, color: 'var(--text-tertiary)', padding: 6 }}>No other staff at this hotel yet. Add waiters in Staff.</div>}
+                          {staffOptions?.map((u) => (
+                            <button type="button" role="option" aria-selected={false} key={u._id} disabled={requestBusy === r._id} onClick={() => assignRequest(r, u)}
+                              style={{ textAlign: 'left', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-primary)', background: 'var(--bg-secondary, transparent)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 13 }}>
+                              <strong>{u.fullname}</strong> <span style={{ color: 'var(--text-tertiary)' }}>· {ROLE_NAMES[u.role] || u.role}{u.online ? ' · online' : ''}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1187,45 +1043,6 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
           </div>
         </div>
       </div>
-
-      {/* ── Command Palette ── */}
-      {showCmdPalette && (
-        <div className="sh-cmd-overlay" onClick={() => setShowCmdPalette(false)}>
-          <div className="sh-cmd-box" onClick={e => e.stopPropagation()}>
-            <input
-              className="sh-cmd-input"
-              placeholder="Search guests, rooms, bookings…"
-              value={cmdSearch}
-              onChange={(e) => setCmdSearch(e.target.value)}
-              autoFocus
-            />
-            <div className="sh-cmd-results">
-              {[
-                { icon: Plus, label: 'New Booking', hint: 'Create a reservation', action: () => setShowNewBookingModal(true) },
-                { icon: UserPlus, label: 'Walk-in Guest', hint: 'Quick check-in', action: () => setShowWalkInModal(true) },
-                { icon: Search, label: 'Search Guest', hint: 'Find by name or ID', action: () => onNavigate?.('guests') },
-                { icon: Bed, label: 'Room Status', hint: 'View room availability', action: () => onNavigate?.('rooms') },
-                { icon: FileText, label: 'Generate Invoice', hint: 'Create billing', action: () => onNavigate?.('billing') },
-              ]
-                .filter(item => !cmdSearch.trim() || item.label.toLowerCase().includes(cmdSearch.toLowerCase()) || item.hint.toLowerCase().includes(cmdSearch.toLowerCase()))
-                .map((item, i) => (
-                  <div
-                    className="sh-cmd-item"
-                    key={i}
-                    role="button"
-                    tabIndex={0}
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => { setShowCmdPalette(false); setCmdSearch(''); item.action(); }}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowCmdPalette(false); setCmdSearch(''); item.action(); } }}
-                  >
-                    <item.icon size={18} />
-                    <div><div style={{ fontWeight: 600 }}>{item.label}</div><div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{item.hint}</div></div>
-                  </div>
-                ))}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ── Messaging Panel ── */}
       {showMessaging && (

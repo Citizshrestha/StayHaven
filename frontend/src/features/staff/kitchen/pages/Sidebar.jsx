@@ -5,6 +5,8 @@ import { staffLogout, getActiveProperty } from "../../../../core/api/services/st
 import { toast } from "react-toastify";
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import StaffSettings from "../../../../shared/components/StaffSettings";
+import HotelBrandMark from "../../../../shared/components/HotelBrandMark";
+import { useHotelBrand } from "../../../../shared/hooks/useHotelBrand";
 
 const Sidebar = ({
   activeView,
@@ -16,7 +18,10 @@ const Sidebar = ({
 }) => {
   const navigate = useNavigate();
   const { staffUser, logout } = useStaffAuth();
-  const hotelName = getActiveProperty()?.name || staffUser?.activeProperty?.name || "";
+  const signedInHotel = getActiveProperty() || staffUser?.activeProperty || null;
+  // Name, city and the logo the hotel admin uploaded.
+  const hotel = useHotelBrand(signedInHotel) || signedInHotel;
+  const hotelName = hotel?.name || "";
   const displayName = staffUser?.fullname || "Kitchen staff";
   const initials = displayName.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   const [showSettings, setShowSettings] = useState(false);
@@ -72,6 +77,17 @@ const Sidebar = ({
           transition: "background-color 0.3s ease",
         }}
       >
+        {/* The hotel */}
+        {hotelName && (
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", paddingBottom: "16px", marginBottom: "16px", borderBottom: `1px solid ${colors.border}` }}>
+            <HotelBrandMark name={hotelName} logo={hotel?.logo} size={40} radius={10} fallbackBackground={isDarkMode ? "#064E3B" : "#10B981"} />
+            <div style={{ minWidth: 0 }}>
+              <div title={hotelName} style={{ fontSize: "16px", fontWeight: 800, color: colors.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{hotelName}</div>
+              <div style={{ fontSize: "12px", color: colors.textSecondary }}>{hotel?.city ? `${hotel.city} · Kitchen` : "Kitchen"}</div>
+            </div>
+          </div>
+        )}
+
         {/* User Profile */}
         <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "24px" }}>
           {staffUser?.profilePicture ? (
@@ -93,11 +109,6 @@ const Sidebar = ({
               {/* "chief" is the kitchen role's stored name */}
               {['chief', 'kitchen'].includes(String(staffUser?.role || '').toLowerCase()) || !staffUser?.role ? 'Kitchen' : staffUser.role}
             </p>
-            {hotelName && (
-              <p style={{ fontSize: "12px", color: "#10B981" }}>
-                🏨 {hotelName}
-              </p>
-            )}
           </div>
         </div>
 

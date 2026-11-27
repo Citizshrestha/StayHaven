@@ -29,6 +29,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { uploadToCloudinary } from "../middleware/upload.js";
 import { emitToHotel, emitToUser } from "../config/socket.js";
 import { announceGuestOrder } from "../services/guestOrderAlerts.js";
+import { notifyDesk, deskMoney } from "../services/bookingAlerts.js";
 import { announce as announceGuestRequest } from "./roomRequestController.js";
 import { priceMenuLines, sendPricingError } from "../services/orderPricing.js";
 import * as Sentry from "@sentry/node";
@@ -936,6 +937,13 @@ export const payOrder = asyncHandler(async (req, res) => {
         order.paymentReference = paymentResult.transactionId;
         await order.save();
 
+        notifyDesk(order.hotel, {
+          type: "payment_received", priority: "high",
+          title: `Payment to verify: ${deskMoney(paymentAmount)}`,
+          message: `${order.customerName || "A guest"} says they paid order #${order.orderNumber} by bank transfer / QR (ref ${paymentResult.bankDetails.transactionId}). Check your account, then confirm it in Billing.`,
+          payload: { orderId: String(order._id), verify: true, view: "billing" },
+        }).catch(() => {});
+
         // Notify hotel staff about pending bank transfer
         emitToHotel(order.hotel.toString(), "bank-transfer-pending", {
           orderId: order._id,
@@ -978,6 +986,12 @@ export const payOrder = asyncHandler(async (req, res) => {
           processedByName: req.user.fullname,
           notes: `Room ${roomTab.roomNumber} room service. Bank transfer from ${paymentResult.bankDetails.bankName} - Account: ${paymentResult.bankDetails.accountNumber} - Ref: ${paymentResult.bankDetails.transactionId}`,
         });
+        notifyDesk(roomTab.hotel, {
+          type: "payment_received", priority: "high",
+          title: `Payment to verify: ${deskMoney(paymentAmount)}`,
+          message: `${req.user.fullname || "A guest"} (Room ${roomTab.roomNumber}) says they paid their room service bill by bank transfer / QR (ref ${paymentResult.bankDetails.transactionId}). Check your account, then confirm it in Billing.`,
+          payload: { tabId: String(roomTab._id), verify: true, view: "billing" },
+        }).catch(() => {});
         emitToHotel(roomTab.hotel.toString(), "bank-transfer-pending", {
           tabId: roomTab._id,
           roomNumber: roomTab.roomNumber,
@@ -1015,6 +1029,13 @@ export const payOrder = asyncHandler(async (req, res) => {
           processedByName: req.user.fullname,
           notes: `Bank transfer from ${paymentResult.bankDetails.bankName} - Account: ${paymentResult.bankDetails.accountNumber} - Ref: ${paymentResult.bankDetails.transactionId}`,
         });
+
+        notifyDesk(invoice.hotel, {
+          type: "payment_received", priority: "high",
+          title: `Payment to verify: ${deskMoney(paymentAmount)}`,
+          message: `${req.user.fullname || "A guest"} says they paid invoice ${invoice.invoiceId || ""} by bank transfer / QR (ref ${paymentResult.bankDetails.transactionId}). Check your account, then confirm it in Billing.`,
+          payload: { invoiceId: String(invoice._id), verify: true, view: "billing" },
+        }).catch(() => {});
 
         // Notify hotel staff
         emitToHotel(invoice.hotel.toString(), "bank-transfer-pending", {
