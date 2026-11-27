@@ -61,6 +61,7 @@ test('room-service bills against an owned ephemeral replica set', { timeout: 600
           restaurantBilling: { taxRate: 13, serviceChargeRate: 10, taxOnServiceCharge: true },
           bankTransferAccount: { enabled: true, accountName: 'Room Bill Hotel', bankName: 'Test Bank', accountNumber: 'TEST1234' },
         });
+        await (await import('./helpers/walletFixtures.js')).connectHotelWallets(hotel);
         const staffOf = (role, name) => mkUser(role, name, { companyRole: role, company, assignedProperties: [hotel._id], isActive: true });
         const waiter = await staffOf('waiter', 'Wendy');
         const receptionist = await staffOf('receptionist', 'Rita');

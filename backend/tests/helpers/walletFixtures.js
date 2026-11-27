@@ -6,6 +6,16 @@ import { Guest } from '../../models/guest.schema.js';
 import { Booking } from '../../models/booking.schema.js';
 import { Order } from '../../models/order.schema.js';
 import { Invoice } from '../../models/invoice.schema.js';
+import { HotelGatewayAccount } from '../../models/hotelGatewayAccount.schema.js';
+import { sealSecret } from '../../services/credentialVault.js';
+
+// The hotel's own Khalti and eSewa merchant accounts (guests pay the hotel directly).
+export async function connectHotelWallets(hotel, { khalti = 'hotel_own_khalti_key_for_tests_only', esewa = 'hotel-own-esewa', productCode = 'EPAYTEST' } = {}) {
+  return HotelGatewayAccount.create([
+    { hotel: hotel._id, company: hotel.company, gateway: 'khalti', environment: 'sandbox', secret: sealSecret(khalti), secretHint: khalti.slice(-4) },
+    { hotel: hotel._id, company: hotel.company, gateway: 'esewa', environment: 'sandbox', secret: sealSecret(esewa), productCode, secretHint: esewa.slice(-4) },
+  ]);
+}
 
 export async function walletFixtures() {
   const company = new mongoose.Types.ObjectId();
@@ -20,6 +30,7 @@ export async function walletFixtures() {
     bankTransferAccount: { enabled: true, accountName: 'Ephemeral Hotel', bankName: 'Test Bank', accountNumber: 'TEST12345678' },
     images: ['https://wallet-tests.invalid/hotel.jpg'], priceRange: { min: 1000, max: 1000 },
     status: 'approved', isActive: true, totalRooms: 2, availableRooms: 2 });
+  await connectHotelWallets(hotel);
   const room = await Room.create({ hotel: hotel._id, company, roomName: 'Test Double',
     roomNumber: '101', type: 'double', price: 1000, status: 'available',
     capacity: { adults: 2, children: 1 }, maxGuests: 3 });

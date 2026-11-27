@@ -116,3 +116,29 @@ export async function announceNewBooking(bookingOrId, { stage = "paid" } = {}) {
     return { sent: 0, failed: true };
   }
 }
+
+/**
+ * Tells the hotel's front desk it owes a guest a refund (the guest paid the
+ * hotel directly, so the hotel sends it back). Best-effort; never throws.
+ */
+export async function announceRefundDue(refund, booking) {
+  try {
+    if (!refund || refund.payer !== "hotel") return;
+    const hotel = await Hotel.findById(refund.hotel).select("name owner").lean();
+    if (!hotel) return;
+    const recipients = await findDeskRecipients(hotel);
+    // Receptionists open their own dashboard; owners and admins the hotel admin one.
+    const desk = new Set((await User.find({ _id: { $in: recipients }, companyRole: "receptionist" }).select("_id").lean()).map((u) => String(u._id)));
+    const guest = booking?.guestInfo?.name || "a guest";
+    const ref = booking?.confirmationCode || booking?.bookingId || "";
+    await Promise.all(recipients.map((userId) => createNotificationInternal({
+      userId,
+      type: "booking_cancelled",
+      priority: "high",
+      title: `Refund to send: ${money(refund.amount)}`.slice(0, 100),
+      message: `${guest} cancelled${ref ? ` booking ${ref}` : ""}. The guest paid your hotel, so send ${money(refund.amount)} back and mark it as returned in Billing.`.slice(0, 500),
+      actionUrl: desk.has(String(userId)) ? "/reception-dashboard#billing" : "/hoteladmin-dashboard#billing",
+      payload: { refundId: String(refund._id), bookingId: String(refund.booking) },
+    }).catch(() => null)));
+  } catch { /* a missed notice must not undo the cancellation */ }
+}

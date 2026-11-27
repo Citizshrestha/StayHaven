@@ -79,6 +79,11 @@ export const approveBankTransfer = (id, notes) =>
   axiosClient.post(`${BASE}/payments/bank-transfers/${id}/approve`, { notes }, { params: withHotelParam() }).then(r => r.data);
 export const rejectBankTransfer = (id, reason) =>
   axiosClient.post(`${BASE}/payments/bank-transfers/${id}/reject`, { reason }, { params: withHotelParam() }).then(r => r.data);
+// Refunds the hotel owes guests (the guest paid the hotel, so the hotel sends it back).
+export const getRefundsToReturn = () =>
+  axiosClient.get(`${BASE}/refunds`, { params: withHotelParam({ status: 'open' }) }).then(r => r.data);
+export const markRefundReturned = (id, body) =>
+  axiosClient.post(`${BASE}/refunds/${encodeURIComponent(id)}/returned`, body, { params: withHotelParam() }).then(r => r.data);
 
 /* ═══ Staff ═══ */
 export const getStaffList = () => axiosClient.get(`${BASE}/staff`, { params: withHotelParam() }).then(r => r.data);

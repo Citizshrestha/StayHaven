@@ -17,14 +17,27 @@ import { DiningSession } from '../models/diningSession.schema.js';
 import { MembershipPurchase } from '../models/membershipPurchase.schema.js';
 import { getMemberDiscount, findPurchasableTier, openPurchase, activatePurchase, closePurchase, sendMembershipConfirmation } from './membershipService.js';
 import { findGuestRoomTab, liveTotals, applyTabPaymentInTransaction, settleTabAfterPayment } from './diningSessionService.js';
-import { initiateKhaltiPayment, generateEsewaPaymentData, verifyKhaltiPayment, checkEsewaTransactionStatus, getPaymentGatewayConfig } from './paymentGatewayService.js';
+import { initiateKhaltiPayment, generateEsewaPaymentData, verifyKhaltiPayment, checkEsewaTransactionStatus, getPaymentGatewayConfig, gatewayEnvironment } from './paymentGatewayService.js';
+import { accountForNewPayment, credentialsForAccount } from './hotelGatewayAccounts.js';
 import { createLogger } from '../utils/logger.js';
 
 const logger = createLogger('WalletPaymentService');
 const unresolved = ['initiated', 'pending'];
 const same = (a, b) => String(a) === String(b);
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const environment = gateway => getPaymentGatewayConfig()[gateway]?.testMode ? 'sandbox' : 'production';
+const environment = gateway => gatewayEnvironment(gateway) || 'production';
+// Who received the money for an attempt. Attempts made before hotels had their
+// own accounts went to StayHaven's merchant account.
+export const collectorOf = attempt => attempt?.collector || (attempt?.gatewayAccount ? 'hotel' : 'stayhaven');
+// Keys for an attempt: the hotel's own account it started with, else StayHaven's.
+async function attemptCredentials(attempt) {
+  if (!attempt.gatewayAccount) return undefined;
+  try { return await credentialsForAccount(attempt.gatewayAccount); }
+  catch (error) {
+    logger.error('Hotel payment account keys unavailable', { attemptId: String(attempt._id), reason: error?.message });
+    throw new AppError('This hotel\'s payment account cannot be reached right now. Try again later or choose another way to pay.', 503);
+  }
+}
 function walletCustomer({ name, email, phone } = {}) {
   const info = {};
   if (typeof name === 'string' && name.trim()) info.name = name.trim().slice(0, 254);
@@ -36,6 +49,9 @@ export const isWallet = method => ['esewa', 'khalti'].includes(method);
 export function objectId(value) {
   if (typeof value !== 'string' || !/^[a-f\d]{24}$/i.test(value)) throw new AppError('Invalid payment resource identifier', 400);
   return value;
+}
+function walletOnly(gateway) {
+  if (!isWallet(gateway)) throw new AppError('Unsupported wallet', 400);
 }
 function enabled(gateway) {
   if (!isWallet(gateway)) throw new AppError('Unsupported wallet', 400);
@@ -62,9 +78,10 @@ async function existingRequest(user, idempotencyKey, requestHash) {
   if (existing && existing.requestHash !== requestHash) throw new AppError('This checkout key was already used for different payment details', 409);
   return existing;
 }
-function attemptData({ user, gateway, targetType, targetId, hotel, company, amountPaisa, idempotencyKey, requestHash }) {
+function attemptData({ user, gateway, targetType, targetId, hotel, company, amountPaisa, idempotencyKey, requestHash, account }) {
   return {
-    user: user._id, hotel, company, gateway, environment: environment(gateway), targetType, targetId,
+    user: user._id, hotel, company, gateway, environment: account?.environment || environment(gateway), targetType, targetId,
+    collector: 'hotel', gatewayAccount: account?._id,
     amountPaisa, idempotencyKey, requestHash, merchantReference: crypto.randomUUID(),
     activeTarget: `${targetType}:${targetId}`, expiresAt: new Date(Date.now() + 60 * 60 * 1000),
   };
@@ -77,7 +94,7 @@ async function transaction(work) {
 
 export async function createWalletBooking({ user, body, idempotencyKey }) {
   const gateway = body.paymentMethod;
-  enabled(gateway);
+  walletOnly(gateway);
   key(idempotencyKey);
   await ensureWalletIndexes();
   objectId(body.hotelId); objectId(body.roomId);
@@ -97,6 +114,8 @@ export async function createWalletBooking({ user, body, idempotencyKey }) {
   const requestHash = hash(details);
   let attempt = await existingRequest(user, idempotencyKey, requestHash);
   if (!attempt) {
+    // The money goes to the hotel's own Khalti / eSewa account.
+    const { account } = await accountForNewPayment(body.hotelId, gateway);
     const taxRate = await getBookingTaxRate();
     try {
       attempt = await transaction(async session => {
@@ -121,7 +140,7 @@ export async function createWalletBooking({ user, body, idempotencyKey }) {
           currency: 'NPR', paymentMethod: gateway, specialRequests: details.specialRequests,
           paymentHoldExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
         }], { session });
-        const [record] = await Attempt.create([attemptData({ user, gateway, targetType: 'booking', targetId: booking._id, hotel: hotel._id, company: hotel.company, amountPaisa: priceBreakdown.totalPaisa, idempotencyKey, requestHash })], { session });
+        const [record] = await Attempt.create([attemptData({ user, gateway, targetType: 'booking', targetId: booking._id, hotel: hotel._id, company: hotel.company, amountPaisa: priceBreakdown.totalPaisa, idempotencyKey, requestHash, account })], { session });
         return record;
       });
     } catch (error) {
@@ -134,7 +153,7 @@ export async function createWalletBooking({ user, body, idempotencyKey }) {
 }
 
 export async function initiateWalletTarget({ user, targetId, gateway, idempotencyKey }) {
-  enabled(gateway); key(idempotencyKey); objectId(targetId);
+  walletOnly(gateway); key(idempotencyKey); objectId(targetId);
   await ensureWalletIndexes();
   const requestHash = hash({ targetId, gateway });
   let attempt = await existingRequest(user, idempotencyKey, requestHash);
@@ -172,7 +191,8 @@ export async function initiateWalletTarget({ user, targetId, gateway, idempotenc
         const hotel = await Hotel.findById(target.hotel).select('company').session(session);
         if (!hotel?.company) throw new AppError('Hotel account is unavailable', 409);
         if (targetType === 'invoice' && !same(target.company, hotel.company)) throw new AppError('Invoice account is inconsistent', 409);
-        const [record] = await Attempt.create([attemptData({ user, gateway, targetType, targetId: target._id, hotel: target.hotel, company: hotel.company, amountPaisa, idempotencyKey, requestHash })], { session });
+        const { account } = await accountForNewPayment(target.hotel, gateway);
+        const [record] = await Attempt.create([attemptData({ user, gateway, targetType, targetId: target._id, hotel: target.hotel, company: hotel.company, amountPaisa, idempotencyKey, requestHash, account })], { session });
         return record;
       });
     } catch (error) {
@@ -204,7 +224,7 @@ export async function initiateMembershipWallet({ user, tierId, gateway, idempote
         const tier = await findPurchasableTier(tierId, session);
         const purchase = await openPurchase({ user, tier, method: gateway, session });
         const [record] = await Attempt.create([{
-          user: user._id, gateway, environment: environment(gateway), targetType: 'membership', targetId: purchase._id,
+          user: user._id, gateway, environment: environment(gateway), targetType: 'membership', targetId: purchase._id, collector: 'stayhaven',
           amountPaisa: purchase.pricePaisa, idempotencyKey, requestHash, merchantReference: crypto.randomUUID(),
           activeTarget: `membership:${purchase._id}`, expiresAt: new Date(Date.now() + 60 * 60 * 1000),
         }], { session });
@@ -233,18 +253,20 @@ async function checkoutResult(attempt) {
 }
 async function initiateAttempt(attempt, customer) {
   if (attempt.checkout || !unresolved.includes(attempt.status)) return checkoutResult(attempt);
+  // Open the hotel's keys first: if they can't be read, nothing reaches the gateway.
+  const credentials = await attemptCredentials(attempt);
   // A crashed/timed-out initiate may already exist at the provider. Never repeat it blindly.
   const claimed = await Attempt.findOneAndUpdate({ _id: attempt._id, initiationStartedAt: { $exists: false } }, { $set: { initiationStartedAt: new Date() } }, { new: true });
   if (!claimed) return checkoutResult(await Attempt.findById(attempt._id).select('+checkout'));
   try {
     let checkout; let providerReference; let merchantProductCode; let expiresAt = claimed.expiresAt;
     if (claimed.gateway === 'khalti') {
-      const data = await initiateKhaltiPayment({ amount: claimed.amountPaisa / 100, orderId: claimed.merchantReference, orderName: `StayHaven ${claimed.targetType}`, customer });
+      const data = await initiateKhaltiPayment({ amount: claimed.amountPaisa / 100, orderId: claimed.merchantReference, orderName: `StayHaven ${claimed.targetType}`, customer, credentials });
       providerReference = data.pidx;
       if (data.expiresAt && Number.isFinite(+new Date(data.expiresAt))) expiresAt = new Date(data.expiresAt);
       checkout = { requiresRedirect: true, redirectType: 'url', paymentUrl: data.paymentUrl, expiresAt };
     } else {
-      const data = generateEsewaPaymentData({ amount: claimed.amountPaisa / 100, orderId: claimed.merchantReference });
+      const data = generateEsewaPaymentData({ amount: claimed.amountPaisa / 100, orderId: claimed.merchantReference, credentials });
       providerReference = data.transactionUuid;
       merchantProductCode = data.formData.product_code;
       checkout = { requiresRedirect: true, redirectType: 'form-post', formUrl: data.formUrl, formData: data.formData };
@@ -301,9 +323,10 @@ export async function reconcilePayment(attemptId) {
     }
     return attempt;
   }
+  const credentials = await attemptCredentials(attempt);
   const verified = attempt.gateway === 'khalti'
-    ? await verifyKhaltiPayment(attempt.providerReference)
-    : await checkEsewaTransactionStatus(attempt.providerReference, attempt.amountPaisa / 100);
+    ? await verifyKhaltiPayment(attempt.providerReference, {}, credentials)
+    : await checkEsewaTransactionStatus(attempt.providerReference, attempt.amountPaisa / 100, {}, credentials);
   return finalizeVerifiedPayment(attempt._id, verified);
 }
 
@@ -391,6 +414,7 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
         target.paid = paid; target.balance = 0; target.status = 'paid'; target.paymentMethod = 'Online Payment';
       } else {
         target.paymentStatus = 'paid'; target.paymentMethod = attempt.gateway;
+        if (attempt.targetType === 'booking') target.paymentCollector = collectorOf(attempt);
         target.paymentReference = attempt.providerReference; target.paidAmount = attempt.amountPaisa / 100;
         target.paidAt = new Date();
         await target.save({ session });
@@ -401,7 +425,7 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
       hotel: attempt.hotel, company: attempt.company,
       ...(attempt.targetType === 'booking' ? { booking: target._id } : attempt.targetType === 'order' ? { order: target._id } : { booking: target.booking }),
       ...(invoice ? { invoice: invoice._id } : {}), guest: target.guest,
-      type: 'capture', amount: attempt.amountPaisa / 100, currency: 'NPR', method: attempt.gateway,
+      type: 'capture', amount: attempt.amountPaisa / 100, currency: 'NPR', method: attempt.gateway, collectedBy: collectorOf(attempt),
       reference: attempt.providerReference, status: reason ? 'disputed' : 'captured', processedBy: attempt.user,
       notes: reason ? `Verified charge requires merchant review: ${reason}` : 'Gateway lookup verified',
     }], { session });
@@ -467,7 +491,7 @@ async function finalizeTabAttempt(attempt, providerTransactionId, session) {
   await PaymentTransaction.create([{
     _id: ledgerId, transactionId: `TXN-${crypto.randomUUID()}`, paymentAttempt: attempt._id,
     hotel: attempt.hotel, company: attempt.company, diningSession: tab._id,
-    type: 'capture', amount: attempt.amountPaisa / 100, currency: 'NPR', method: attempt.gateway,
+    type: 'capture', amount: attempt.amountPaisa / 100, currency: 'NPR', method: attempt.gateway, collectedBy: collectorOf(attempt),
     reference: attempt.providerReference, status: reason ? 'disputed' : 'captured', processedBy: attempt.user,
     notes: reason ? `Verified room-service payment requires merchant review: ${reason}` : 'Room-service bill paid online (gateway lookup verified)',
   }], { session });

@@ -1,10 +1,11 @@
 // StayHaven's monthly bill to each hotel.
 //
 // On the 1st (Nepal time) every listed hotel gets a bill for the month before:
-//  - 10% (or the hotel's own rate) of the room price of each stay StayHaven
-//    brought in that the guest paid to the hotel directly (bank transfer, the
-//    hotel's QR, cash at the desk). Online payments already passed through
-//    StayHaven, so their commission comes out of the payout instead.
+//  - the commission rate (or the hotel's own rate) on the room price of each
+//    stay StayHaven brought in. Guests pay hotels directly (the hotel's own
+//    Khalti/eSewa, bank transfer, QR, cash), so StayHaven bills its share.
+//    Late cancellations count for the money the hotel kept. Older online
+//    payments that went through StayHaven are settled by payout instead.
 //  - an optional flat listing fee, pro-rated for the days the hotel was listed
 //  - 13% VAT on StayHaven's charges
 // The hotel pays StayHaven's bank account within the due days and tells us
@@ -13,6 +14,8 @@ import mongoose from 'mongoose';
 import { HotelBill } from '../models/hotelBill.schema.js';
 import { Hotel } from '../models/hotel.schema.js';
 import { Booking } from '../models/booking.schema.js';
+import { Refund } from '../models/refund.model.js';
+import { paidForBooking } from '../utils/cancellationPolicy.js';
 import { User } from '../models/user.schema.js';
 import { PlatformSettings } from '../models/platformSettings.model.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -65,22 +68,46 @@ export const getBillingSettings = async () => {
 // ── Building one bill ────────────────────────────────────────────────────
 const billNumber = (hotelId, key, n = 1) => `SHB-${key.replace('-', '')}-${String(hotelId).slice(-6).toUpperCase()}${n > 1 ? `-${n}` : ''}`;
 
-// Stays StayHaven brought in, checked out in the period, paid to the hotel directly.
-const directStays = (hotelIds, start, end) => Booking.find({
-  ...(hotelIds && { hotel: { $in: hotelIds } }),
-  bookingSource: { $in: STAYHAVEN_SOURCES },
-  status: 'Checked-Out',
-  paymentStatus: 'paid',
-  checkOut: { $gte: start, $lt: end },
-}).select(`${COMMISSION_BOOKING_FIELDS} confirmationCode bookingId checkIn checkOut guestInfo user`)
-  .populate('user', 'fullname').sort({ checkOut: 1 }).lean()
-  .then((rows) => rows.filter((b) => !isCollectedByStayHaven(b)));
+// Stays StayHaven brought in that the guest paid to the hotel directly:
+//  - completed stays that checked out in the period
+//  - bookings cancelled in the period too late for a full refund (the hotel
+//    kept part of the money). Commission is only on what the hotel kept.
+const directStays = async (hotelIds, start, end) => {
+  const fields = `${COMMISSION_BOOKING_FIELDS} confirmationCode bookingId checkIn checkOut cancelledAt status paymentStatus paidAmount guestInfo user`;
+  const rows = await Booking.find({
+    ...(hotelIds && { hotel: { $in: hotelIds } }),
+    bookingSource: { $in: STAYHAVEN_SOURCES },
+    $or: [
+      { status: 'Checked-Out', paymentStatus: 'paid', checkOut: { $gte: start, $lt: end } },
+      { status: 'Cancelled', paymentStatus: { $in: ['paid', 'partial'] }, cancelledAt: { $gte: start, $lt: end } },
+    ],
+  }).select(fields).populate('user', 'fullname').sort({ checkOut: 1 }).lean();
+  const direct = rows.filter((b) => !isCollectedByStayHaven(b));
+  if (!direct.length) return [];
+  // Refunds given back (or still to give back) reduce what the hotel kept.
+  const refunds = await Refund.aggregate([
+    { $match: { booking: { $in: direct.map((b) => b._id) }, status: { $ne: 'rejected' } } },
+    { $group: { _id: '$booking', total: { $sum: '$amount' } } },
+  ]);
+  const refunded = new Map(refunds.map((r) => [String(r._id), Math.round(r.total * 100)]));
+  return direct.map((b) => {
+    const paidPaisa = Math.round(paidForBooking(b) * 100);
+    const keptPaisa = Math.max(0, paidPaisa - (refunded.get(String(b._id)) || 0));
+    return { ...b, paidPaisa, keptPaisa };
+  }).filter((b) => b.keptPaisa > 0);
+};
 
 export function computeBill({ hotel, key, stays, pricer, settings, now = new Date() }) {
   const { start, end, daysInMonth } = periodBounds(key);
   const lines = stays.map((b) => {
-    const l = pricer.line(b);
+    const full = pricer.line(b);
+    // Only the share the hotel kept is commissionable (all of it when nothing was refunded).
+    const share = b.paidPaisa > 0 && b.keptPaisa !== undefined && b.keptPaisa < b.paidPaisa ? b.keptPaisa / b.paidPaisa : 1;
+    const basePaisa = Math.round(full.basePaisa * share);
+    const l = { ...full, basePaisa, commissionPaisa: Math.round((basePaisa * full.rate) / 100) };
     return {
+      kind: b.status === 'Cancelled' ? 'late_cancellation' : 'stay',
+      keptPaisa: b.keptPaisa,
       booking: b._id,
       reference: b.confirmationCode || b.bookingId || String(b._id).slice(-8),
       guestName: b.guestInfo?.name || b.user?.fullname || 'Guest',
@@ -239,7 +266,7 @@ export function billEmail(bill, settings, kind = 'issued') {
     paid: `Thank you. We have received ${rupees(bill.totalPaisa)} for ${label}.`,
   }[kind];
   const rows = [
-    ...bill.lines.map((l) => [`${l.reference} · ${l.guestName} · ${nptDate(l.checkIn)}–${nptDate(l.checkOut)} · paid by ${l.paymentMethod || 'direct'}`, `${rupees(l.roomChargePaisa)} × ${l.ratePercent}%`, rupees(l.commissionPaisa)]),
+    ...bill.lines.map((l) => [`${l.reference} · ${l.guestName} · ${nptDate(l.checkIn)}–${nptDate(l.checkOut)} · ${l.kind === 'late_cancellation' ? `late cancellation, hotel kept ${rupees(l.keptPaisa || 0)}` : `paid by ${l.paymentMethod || 'direct'}`}`, `${rupees(l.roomChargePaisa)} × ${l.ratePercent}%`, rupees(l.commissionPaisa)]),
     ...(bill.listingFeePaisa > 0 ? [[`Listing fee (${bill.listedDays} of ${bill.daysInMonth} days)`, '', rupees(bill.listingFeePaisa)]] : []),
     [`VAT ${bill.vatRate}%`, '', rupees(bill.vatPaisa)],
     ['Total', '', rupees(bill.totalPaisa)],
@@ -251,7 +278,7 @@ export function billEmail(bill, settings, kind = 'issued') {
     : '\nOpen StayHaven Bills in your hotel dashboard for payment details.\n';
   const link = appUrl() ? `${appUrl()}/hoteladmin-dashboard#stayhaven-bills` : '';
   const text = [`${bill.hotelName}`, `Bill ${bill.number}`, '', intro, '',
-    ...(bill.lines.length ? ['Stays booked through StayHaven and paid to the hotel:'] : []),
+    ...(bill.lines.length ? ['Stays booked through StayHaven (guests paid the hotel):'] : []),
     ...rows.map((r) => `- ${r.filter(Boolean).join('  ')}`), payText, link].join('\n');
   const td = 'padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:13px';
   const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111827;max-width:640px">
@@ -440,6 +467,7 @@ export const billView = (b, { now = new Date() } = {}) => ({
   lines: (b.lines || []).map((l) => ({
     booking: l.booking, reference: l.reference, guestName: l.guestName, checkIn: l.checkIn, checkOut: l.checkOut,
     paymentMethod: l.paymentMethod, roomCharge: l.roomChargePaisa / 100, ratePercent: l.ratePercent, commission: l.commissionPaisa / 100,
+    kind: l.kind || 'stay', kept: l.keptPaisa != null ? l.keptPaisa / 100 : null,
   })),
   commission: b.commissionPaisa / 100,
   listingFee: b.listingFeePaisa / 100,

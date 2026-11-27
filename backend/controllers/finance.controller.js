@@ -38,7 +38,7 @@ export const getFinanceOverview = async (req, res) => {
 
     const [pendingPayouts, outstandingRefunds, failedPayments, bookings, pricer] = await Promise.all([
       Payout.find({ status: { $in: ["pending", "scheduled", "processing"] } }).select("netPayout").lean(),
-      Refund.find({ status: { $in: ["requested", "under_review", "approved"] } }).select("amount").lean(),
+      Refund.find({ status: { $in: ["requested", "under_review", "approved"] }, payer: { $ne: "hotel" } }).select("amount").lean(),
       PaymentTransaction.find({ createdAt: { $gte: startDate, $lte: endDate }, status: "failed" }).select("amount").lean(),
       Booking.find(paidRevenueMatch(startDate, endDate)).select(COMMISSION_BOOKING_FIELDS).lean(),
       commissionPricer(endDate),
@@ -513,6 +513,7 @@ export const createRefund = async (req, res) => {
       booking: bookingId,
       hotel: booking.hotel,
       guest: booking.user || booking.guest,
+      payer: isCollectedByStayHaven(booking) ? "stayhaven" : "hotel",
       amount: fromPaisa(toPaisa(amountNumber)),
       currency: booking.currency || "NPR",
       reason,
@@ -556,6 +557,10 @@ export const updateRefundStatus = async (req, res) => {
     const refund = await Refund.findById(id).lean();
     if (!refund) return res.status(404).json({ success: false, message: "Refund not found" });
 
+    // The hotel received this money, so the hotel returns it (Billing & Payments).
+    if (refund.payer === "hotel" && ["approved", "processed"].includes(status)) {
+      return res.status(409).json({ success: false, message: "The hotel received this payment, so the hotel returns it and marks it in its own Billing & Payments." });
+    }
     if (!REFUND_TRANSITIONS[refund.status]?.includes(status)) {
       return badRequest(res, `Cannot move a refund from ${refund.status} to ${status}`);
     }

@@ -55,7 +55,7 @@ function BillDetail({ bill, onClose }) {
           <button ref={closeRef} type="button" className="btn-small btn-secondary" onClick={onClose}>Close</button>
         </div>
         <p><span className={`status-badge ${STATUS[bill.status][1]}`}>{STATUS[bill.status][0]}</span>{bill.overdue && <span className="status-badge hb-overdue">Overdue</span>} <span className="mem-sub">Issued {date(bill.issuedAt)} · due {date(bill.dueAt)}</span></p>
-        <h3 className="hb-h3">Stays paid to the hotel directly ({bill.lines.length})</h3>
+        <h3 className="hb-h3">Stays booked on StayHaven ({bill.lines.length})</h3>
         {bill.lines.length === 0 ? <p className="mem-sub">None this month.</p> : (
           <div className="fin-table-wrap">
             <table className="fin-table hb-lines">
@@ -65,7 +65,7 @@ function BillDetail({ bill, onClose }) {
                   <tr key={String(l.booking)}>
                     <td data-label="Booking"><span className="mem-mono">{l.reference}</span><br /><span className="mem-sub">{l.guestName}</span></td>
                     <td data-label="Stay">{date(l.checkIn)} – {date(l.checkOut)}</td>
-                    <td data-label="Paid by">{l.paymentMethod || 'Direct'}</td>
+                    <td data-label="Paid by">{l.kind === 'late_cancellation' ? `Late cancellation (hotel kept ${formatRs(l.kept)})` : (l.paymentMethod || 'Direct')}</td>
                     <td className="fin-num" data-label="Room price">{formatRs(l.roomCharge)}</td>
                     <td className="fin-num" data-label="Rate">{l.ratePercent}%</td>
                     <td className="fin-num" data-label="Commission">{formatRs(l.commission)}</td>

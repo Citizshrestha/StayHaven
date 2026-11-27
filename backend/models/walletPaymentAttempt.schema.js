@@ -17,6 +17,11 @@ const schema = new mongoose.Schema({
   merchantReference: { type: String, required: true, unique: true },
   providerReference: String,
   merchantProductCode: String,
+  // Whose merchant account takes the money: the hotel's own (hotel payments)
+  // or StayHaven's (memberships, and hotel payments made before hotels had
+  // their own accounts). gatewayAccount is the hotel's account record.
+  collector: { type: String, enum: ['hotel', 'stayhaven'] },
+  gatewayAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'HotelGatewayAccount' },
   providerTransactionId: String,
   status: { type: String, enum: ['initiated', 'pending', 'succeeded', 'failed', 'cancelled', 'expired', 'review', 'refunded'], default: 'initiated' },
   // At most one unresolved wallet attempt may exist per target, across gateways.
