@@ -244,7 +244,11 @@ export const getDashboardSummary = async (req, res) => {
       return diff >= 0 ? `+${diff}%` : `${diff}%`;
     };
 
-    const formatRevenue = (v) => `Rs. ${Math.round(Number(v) || 0).toLocaleString("en-IN")}`;
+    // Exact: whole rupees without decimals, otherwise two (Rs 1,469 / Rs 1,751.50).
+    const formatRevenue = (v) => {
+      const n = Math.round((Number(v) || 0) * 100) / 100;
+      return `Rs ${n.toLocaleString("en-IN", Number.isInteger(n) ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
 
     res.json({
       success: true,

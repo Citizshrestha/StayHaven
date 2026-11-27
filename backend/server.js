@@ -190,7 +190,7 @@ app.use(
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token", "Idempotency-Key", "X-Idempotency-Key"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token", "Idempotency-Key", "X-Idempotency-Key", "X-Stay-Pass"],
     exposedHeaders: ["Set-Cookie", "API-Version"],
     maxAge: 86400, // 24 hours
     preflightContinue: false,
