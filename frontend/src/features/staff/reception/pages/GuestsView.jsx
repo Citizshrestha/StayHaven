@@ -59,9 +59,21 @@ const GuestAvatar = ({ guest, className = '', modal = false }) => {
 };
 
 // Shape a guest from the API for this screen.
+// Messages go to the guest's account on the front desk thread, which they see in
+// their portal Chat (also after checkout, as a follow-up from this hotel).
+const guestChatContact = (guest) => ({
+  _id: guest.userId,
+  fullname: guest.fullName,
+  companyRole: 'guest',
+  email: guest.email,
+  profilePicture: guest.avatarUrl,
+  guestChannel: 'reception',
+});
+
 const mapGuest = (g) => ({
   id: g.guestId || g._id,
   _id: g._id,
+  userId: g.userId || null, // their StayHaven account, if they have one
   firstName: g.fullName?.split(' ')[0] || '',
   lastName: g.fullName?.split(' ').slice(1).join(' ') || '',
   fullName: g.fullName || '',
@@ -514,9 +526,11 @@ const GuestsView = ({ onMessageGuest }) => {
                           <Eye size={16} />
                         </button>
                         <button
-                          className="gv-action-btn message w-9 h-9 rounded-lg flex items-center justify-center transition-all duration-200"
-                          title="Send Message"
-                          onClick={() => onMessageGuest && onMessageGuest({ _id: guest._id, fullname: guest.fullName, companyRole: 'guest', email: guest.email, profilePicture: guest.avatarUrl })}
+                          className="gv-action-btn message w-9 h-9 rounded-lg flex items-center justify-center transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={guest.userId ? 'Send Message' : 'No StayHaven account. Contact them by email or phone.'}
+                          aria-label={guest.userId ? `Message ${guest.fullName}` : `${guest.fullName} has no StayHaven account to message`}
+                          disabled={!guest.userId}
+                          onClick={() => onMessageGuest && onMessageGuest(guestChatContact(guest))}
                         >
                           <MessageSquare size={16} />
                         </button>
@@ -721,10 +735,12 @@ const GuestsView = ({ onMessageGuest }) => {
                 Close
               </button>
               <button
-                className="gv-modal-btn primary flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200"
+                className="gv-modal-btn primary flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={!selectedGuest.userId}
+                title={selectedGuest.userId ? undefined : 'No StayHaven account. Contact them by email or phone.'}
                 onClick={() => {
                   setSelectedGuest(null);
-                  onMessageGuest && onMessageGuest({ _id: selectedGuest._id, fullname: selectedGuest.fullName, companyRole: 'guest', email: selectedGuest.email, profilePicture: selectedGuest.avatarUrl });
+                  onMessageGuest && onMessageGuest(guestChatContact(selectedGuest));
                 }}
               >
                 <MessageSquare size={16} />

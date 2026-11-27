@@ -20,6 +20,7 @@
 import mongoose from "mongoose";
 import { Message } from "../models/message.schema.js";
 import { Booking } from "../models/booking.schema.js";
+import { Hotel } from "../models/hotel.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { getIO } from "../config/socket.js";
 import { createNotificationInternal } from "./notificationController.js";
@@ -32,23 +33,54 @@ import { User } from "../models/user.schema.js";
 
 const MAX_CONTENT_LENGTH = 2000;
 
+// After checkout the guest can't start a chat, but when the hotel messages them
+// (lost property, a bill question) they can read and answer on the front desk
+// thread for this long after that hotel's last message.
+const FOLLOW_UP_DAYS = 30;
+const FOLLOW_UP_CHANNELS = ["reception"];
+
 /**
- * Resolve the guest's active hotel + room from their current booking.
- * Returns { hotelId, roomNumber } or null when the guest has no active stay.
+ * Which hotel the guest's chat belongs to.
+ * - Checked in: that hotel, every guest channel.
+ * - Otherwise: the hotel whose staff last messaged them in the past 30 days,
+ *   front desk only (followUp: true).
+ * Returns null when neither applies.
  */
 const resolveGuestContext = async (userId) => {
   const booking = await Booking.findOne({
     user: userId,
-    status: { $in: ["Confirmed", "Checked-In"] },
+    status: "Checked-In",
   })
-    .sort({ checkIn: 1 })
+    .sort({ checkIn: -1 })
     .populate("room", "roomNumber")
     .lean();
 
-  if (!booking) return null;
+  if (booking) {
+    return {
+      hotelId: booking.hotel?.toString?.() || booking.hotel,
+      roomNumber: booking.room?.roomNumber || null,
+      channels: GUEST_CHANNELS,
+      followUp: false,
+    };
+  }
+
+  const since = new Date(Date.now() - FOLLOW_UP_DAYS * 86400000);
+  const fromHotel = await Message.findOne({
+    guestUser: userId,
+    sender: { $ne: userId },
+    channel: { $in: FOLLOW_UP_CHANNELS },
+    isDeleted: { $ne: true },
+    createdAt: { $gte: since },
+  }).sort({ createdAt: -1 }).select("hotel").lean();
+  if (!fromHotel?.hotel) return null;
+
+  const hotel = await Hotel.findById(fromHotel.hotel).select("name").lean();
   return {
-    hotelId: booking.hotel?.toString?.() || booking.hotel,
-    roomNumber: booking.room?.roomNumber || null,
+    hotelId: String(fromHotel.hotel),
+    hotelName: hotel?.name || null,
+    roomNumber: null,
+    channels: FOLLOW_UP_CHANNELS,
+    followUp: true,
   };
 };
 
@@ -65,9 +97,11 @@ export const getGuestChatContext = asyncHandler(async (req, res) => {
     success: true,
     data: {
       available: !!ctx,
+      followUp: Boolean(ctx?.followUp),
       hotelId: ctx?.hotelId || null,
+      hotelName: ctx?.hotelName || null,
       roomNumber: ctx?.roomNumber || null,
-      channels: GUEST_CHANNELS.map((c) => ({ value: c, label: CHANNEL_LABEL[c] || c })),
+      channels: (ctx?.channels || GUEST_CHANNELS).map((c) => ({ value: c, label: CHANNEL_LABEL[c] || c })),
     },
   });
 });
@@ -84,9 +118,9 @@ export const getGuestMessages = asyncHandler(async (req, res) => {
   }
 
   const ctx = await resolveGuestContext(req.user._id);
-  if (!ctx) {
-    // No active stay → no thread, but respond 200 with empty list so the UI
-    // can render the "no active booking" state cleanly.
+  if (!ctx || !ctx.channels.includes(channel)) {
+    // Not checked in (and no follow-up from a hotel) → no thread, but respond
+    // 200 with an empty list so the UI can render its locked state cleanly.
     return res.status(200).json({ success: true, count: 0, data: [] });
   }
 
@@ -134,10 +168,10 @@ export const sendGuestMessage = asyncHandler(async (req, res) => {
   }
 
   const ctx = await resolveGuestContext(req.user._id);
-  if (!ctx) {
+  if (!ctx || !ctx.channels.includes(channel)) {
     return res.status(409).json({
       success: false,
-      message: "You need an active booking to message the property.",
+      message: ctx ? "You can reply to the front desk here." : "Chat opens when you check in.",
       code: "NO_ACTIVE_BOOKING",
     });
   }
