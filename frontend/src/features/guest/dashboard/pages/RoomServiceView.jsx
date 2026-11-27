@@ -17,7 +17,7 @@ import { useSocket } from '../../../../core/context/SocketContext';
 import CancelOrderModal from '../../../../shared/components/CancelOrderModal';
 import { cn } from '../../../../core/utils/cn';
 import usePullToRefresh from '../hooks/usePullToRefresh';
-import { errorMessage, formatDate, formatMoney } from '../utils/format';
+import { errorMessage, formatDate, formatMoneyCompact } from '../utils/format';
 import Button from '../components/ui/Button';
 import Money from '../components/ui/Money';
 import PageHeader from '../components/ui/PageHeader';
@@ -527,7 +527,7 @@ const RoomServiceView = () => {
         >
           <ShoppingCart className="w-5 h-5" aria-hidden="true" />
           <span className="guestNum">{cartItemCount} item{cartItemCount > 1 ? 's' : ''}</span>
-          <span className="guestNum">{formatMoney(cartTotal, 0)}</span>
+          <span className="guestNum">{formatMoneyCompact(cartTotal)}</span>
         </button>
       )}
 
