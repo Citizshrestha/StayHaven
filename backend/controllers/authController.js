@@ -30,6 +30,7 @@ import { Company } from "../models/company.schema.js";
 import { logAudit } from "../middleware/auditLogger.js";
 import { accountBlock, staffAccountBlock, sendAccountBlock } from "../utils/accountStatus.js";
 import { effectiveRole } from "../utils/roles.js";
+import { assertEmailAllowed } from "../services/blockedEmails.js";
 
 import { getFrontendUrl } from "../utils/frontendUrl.js";
 // Signing up means agreeing to the Terms of Service and Privacy Policy. The
@@ -416,6 +417,7 @@ export const sendSignupOtp = asyncHandler(async (req, res) => {
       message: "This email is already registered. Please log in.",
     });
   }
+  await assertEmailAllowed(email); // no code is emailed to a permanently deleted address
 
   // Generate OTP
   const otp = generateOTP();
