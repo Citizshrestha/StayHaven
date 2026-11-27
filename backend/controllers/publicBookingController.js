@@ -15,6 +15,7 @@ import { getMemberDiscount } from "../services/membershipService.js";
 import { acceptsDirectPayment } from "../utils/hotelPayments.js";
 import { buildBookingConfirmationPdf } from "../services/bookingConfirmationService.js";
 import { announceNewBooking } from "../services/bookingAlerts.js";
+import { releaseOwnWalletHolds } from "../services/walletPaymentService.js";
 
 const logger = createLogger('PublicBookingController');
 import {
@@ -45,6 +46,12 @@ const checkRoomAvailability = async (roomId, checkIn, checkOut, session) =>
  */
 export const createBookingWithPayment = asyncHandler(async (req, res) => {
   const bookingTaxRate = await getBookingTaxRate();
+  // A guest who gave up on a Khalti / eSewa checkout for this room and now
+  // pays another way must not be blocked by their own unpaid hold. Done
+  // before the transaction: it may ask Khalti / eSewa about that payment.
+  if (req.user && typeof req.body?.checkIn === "string" && typeof req.body?.checkOut === "string") {
+    await releaseOwnWalletHolds({ userId: req.user._id, roomId: req.body.roomId, start: new Date(req.body.checkIn), end: new Date(req.body.checkOut) });
+  }
   const session = await mongoose.startSession();
   session.startTransaction();
 
