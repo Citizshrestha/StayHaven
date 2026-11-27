@@ -65,6 +65,14 @@ const fmtAgo = (d) => {
 };
 const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN')}`;
 
+// Order #1, #2, #3… in the order they were placed. Falls back to the
+// order number when two orders share a timestamp (or one is missing it).
+const byPlaced = (a, b) => {
+  const t = new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+  if (t) return t;
+  return (Number(a.orderNumber) || 0) - (Number(b.orderNumber) || 0);
+};
+
 const OrderManagement = ({ onActiveCount }) => {
   const hotelId = useHotelId();
 
@@ -86,8 +94,8 @@ const OrderManagement = ({ onActiveCount }) => {
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterType, setFilterType] = useState('all');
   const [search, setSearch] = useState('');
-  const [viewMode, setViewMode] = useState('cards');
-  const [sortBy, setSortBy] = useState('newest');
+  const [viewMode, setViewMode] = useState('table');
+  const [sortBy, setSortBy] = useState('oldest');
 
   const [selOrder, setSelOrder] = useState(null);
   const [cancelId, setCancelId] = useState(null);
@@ -156,8 +164,8 @@ const OrderManagement = ({ onActiveCount }) => {
         return matchSt && matchTy && matchS;
       })
       .sort((a, b) => {
-        if (sortBy === 'newest') return new Date(b.createdAt) - new Date(a.createdAt);
-        if (sortBy === 'oldest') return new Date(a.createdAt) - new Date(b.createdAt);
+        if (sortBy === 'newest') return byPlaced(b, a);
+        if (sortBy === 'oldest') return byPlaced(a, b);
         if (sortBy === 'total-desc') return (b.totalPrice || 0) - (a.totalPrice || 0);
         return 0;
       });
@@ -262,8 +270,8 @@ const OrderManagement = ({ onActiveCount }) => {
                 {Object.entries(TYPE_META).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
               </Select>
               <Select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort orders">
-                <option value="newest">Newest First</option>
                 <option value="oldest">Oldest First</option>
+                <option value="newest">Newest First</option>
                 <option value="total-desc">Highest Total</option>
               </Select>
             </div>

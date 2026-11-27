@@ -6,6 +6,7 @@ import { logAudit } from '../middleware/auditLogger.js';
 import { isAllowedImageBuffer } from '../middleware/upload.js';
 import { hotelWriteFilter } from './hotelController.js';
 import { cleanBankAccount, QR_PROVIDERS, QR_PROVIDER_LABELS } from '../utils/hotelPayments.js';
+import { listHotelAccounts, connectHotelAccount, disconnectHotelAccount, HOTEL_GATEWAYS } from '../services/hotelGatewayAccounts.js';
 
 // Where a hotel tells guests to pay it directly: its bank account and its own
 // eSewa / Khalti / bank QR codes. Edited by the hotel's admin or owner.
@@ -47,7 +48,7 @@ const accountView = (a = {}) => ({
 export const getPaymentSettings = asyncHandler(async (req, res) => {
   const hotel = await findEditableHotel(req);
   if (!hotel) return notFound(res);
-  const qrs = await HotelPaymentQr.find({ hotel: hotel._id }).lean();
+  const [qrs, online] = await Promise.all([HotelPaymentQr.find({ hotel: hotel._id }).lean(), listHotelAccounts(hotel._id)]);
   res.set('Cache-Control', 'no-store');
   res.json({
     success: true,
@@ -56,8 +57,33 @@ export const getPaymentSettings = asyncHandler(async (req, res) => {
       bankAccount: accountView(hotel.bankTransferAccount),
       qrs: qrs.sort((x, y) => QR_PROVIDERS.indexOf(x.provider) - QR_PROVIDERS.indexOf(y.provider)).map(qrView),
       providers: QR_PROVIDERS.map((id) => ({ id, label: QR_PROVIDER_LABELS[id] })),
+      online,
     },
   });
+});
+
+// The hotel's own Khalti / eSewa merchant account: guests' online payments go
+// straight into it. The secret key is stored encrypted and never sent back.
+// @route PUT /api/v1/hotels/:id/payment-settings/online/:gateway  { secretKey, productCode? }
+export const connectOnlineAccount = asyncHandler(async (req, res) => {
+  const hotel = await findEditableHotel(req);
+  if (!hotel) return notFound(res);
+  const { gateway } = req.params;
+  if (!HOTEL_GATEWAYS.includes(gateway)) return res.status(400).json({ success: false, message: 'Choose Khalti or eSewa' });
+  const account = await connectHotelAccount({ hotelId: hotel._id, gateway, body: req.body, user: req.user });
+  await logAudit(req.user._id, 'hotel_online_payments_connect', 'hotel', hotel._id, null,
+    { gateway, environment: account.environment, secretHint: account.secretHint, productCode: account.productCode }, req);
+  res.json({ success: true, message: `${gateway === 'khalti' ? 'Khalti' : 'eSewa'} connected. Guests' payments now go to this account.`, data: account });
+});
+
+// @route DELETE /api/v1/hotels/:id/payment-settings/online/:gateway
+export const disconnectOnlineAccount = asyncHandler(async (req, res) => {
+  const hotel = await findEditableHotel(req);
+  if (!hotel) return notFound(res);
+  const { gateway } = req.params;
+  await disconnectHotelAccount({ hotelId: hotel._id, gateway, user: req.user });
+  await logAudit(req.user._id, 'hotel_online_payments_disconnect', 'hotel', hotel._id, { gateway }, null, req);
+  res.json({ success: true, message: `${gateway === 'khalti' ? 'Khalti' : 'eSewa'} removed. Guests can no longer pay this hotel with it online.` });
 });
 
 // @route PUT /api/v1/hotels/:id/payment-settings/bank-account

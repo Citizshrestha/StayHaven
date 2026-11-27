@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import crypto from "crypto";
+import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from "../services/platformFinance.js";
 import { Booking } from "../models/booking.schema.js";
 import { Room } from "../models/room.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
@@ -129,6 +130,10 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
     // Validate payment method
     if (!["card", "bank", "bank-transfer"].includes(paymentMethod)) {
       throw Object.assign(new Error("Invalid payment method"), { status: 400 });
+    }
+    // The guest pays the hotel directly; a card would go through StayHaven.
+    if (paymentMethod === "card" && !hotelCardPaymentsAllowed()) {
+      throw Object.assign(new Error(HOTEL_CARD_REFUSAL), { status: 409 });
     }
 
     // Validate dates

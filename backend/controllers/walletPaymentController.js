@@ -2,9 +2,11 @@ import { WalletPaymentAttempt as Attempt } from '../models/walletPaymentAttempt.
 import { Booking } from '../models/booking.schema.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { createWalletBooking, initiateWalletTarget, getOwnedAttempt, publicAttempt, reconcilePayment, objectId } from '../services/walletPaymentService.js';
+import { credentialsForAccount, hotelWalletAvailability } from '../services/hotelGatewayAccounts.js';
 import { deliverWalletNotification } from '../services/walletReconciliation.js';
-import { getPaymentGatewayConfig, verifyEsewaCallback } from '../services/paymentGatewayService.js';
+import { getPaymentGatewayConfig, verifyEsewaCallback, peekEsewaCallback } from '../services/paymentGatewayService.js';
 import { createLogger } from '../utils/logger.js';
+import { hotelCardPaymentsAllowed } from '../services/platformFinance.js';
 
 const logger = createLogger('WalletPaymentController');
 
@@ -20,7 +22,40 @@ export const createWalletBookingHandler = asyncHandler(async (req, res) => {
 export const payWalletTargetHandler = asyncHandler(async (req, res) => {
   res.json(await initiateWalletTarget({ user: req.user, targetId: req.params.id, gateway: req.body.paymentMethod, idempotencyKey: req.get('Idempotency-Key') }));
 });
-export const walletConfig = (req, res) => res.json({ success: true, data: getPaymentGatewayConfig() });
+// Without ?hotel= this is StayHaven's own checkout (memberships, footer).
+// With ?hotel=<id> it says how guests can pay THAT hotel online: only the
+// Khalti / eSewa accounts the hotel connected itself, and never a card, which
+// would route the guest's money through StayHaven.
+export const walletConfig = asyncHandler(async (req, res) => {
+  const base = getPaymentGatewayConfig();
+  const hotel = req.query.hotel;
+  if (hotel === undefined) return res.json({ success: true, data: base });
+  objectId(String(hotel));
+  const own = await hotelWalletAvailability(hotel);
+  res.set('Cache-Control', 'no-store');
+  return res.json({
+    success: true,
+    data: {
+      khalti: { ...base.khalti, enabled: own.khalti },
+      esewa: { ...base.esewa, enabled: own.esewa },
+      stripe: hotelCardPaymentsAllowed() ? base.stripe : { ...base.stripe, enabled: false, publishableKey: '' },
+      paidTo: 'hotel',
+    },
+  });
+});
+
+// The signature of an eSewa callback is checked with the secret of the
+// account the payment was made to (the hotel's own, or StayHaven's).
+async function esewaAttemptFromCallback(encoded, extra = {}) {
+  const uuid = peekEsewaCallback(encoded);
+  if (!uuid) throw new AppError('Invalid payment callback', 400);
+  const attempt = await Attempt.findOne({ gateway: 'esewa', providerReference: uuid, ...extra });
+  if (!attempt) return null;
+  const credentials = attempt.gatewayAccount ? await credentialsForAccount(attempt.gatewayAccount) : undefined;
+  const verified = verifyEsewaCallback(encoded, { transactionUuid: uuid }, credentials);
+  if (!verified.verified) throw new AppError('Invalid callback signature', 400);
+  return attempt;
+}
 export const walletStatus = asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ success: true, data: publicAttempt(await getOwnedAttempt(req.params.id, req.user._id)) });
@@ -51,9 +86,7 @@ async function callback(req, res, gateway) {
       attempt = await Attempt.findOne({ gateway, providerReference: req.query.pidx });
     } else {
       if (typeof req.query.data !== 'string' || req.query.data.length > 8192) throw new AppError('Invalid payment callback', 400);
-      const verified = verifyEsewaCallback(req.query.data);
-      if (!verified.verified) throw new AppError('Invalid callback signature', 400);
-      attempt = await Attempt.findOne({ gateway, providerReference: verified.data.transactionUuid });
+      attempt = await esewaAttemptFromCallback(req.query.data);
     }
     if (attempt) {
       const reconciled = await reconcilePayment(String(attempt._id));
@@ -82,14 +115,15 @@ export const handleEsewaFailure = asyncHandler(async (req, res) => {
 // Compatibility endpoints for older guest clients, with mandatory initiation binding.
 async function verifyLegacy(req, res, gateway) {
   const targetId = objectId(req.body.orderId);
-  let reference = req.body.pidx;
+  let attempt;
   if (gateway === 'esewa') {
-    const verified = verifyEsewaCallback(req.body.encodedData);
-    if (!verified.verified) throw new AppError('Invalid callback signature', 400);
-    reference = verified.data.transactionUuid;
+    if (typeof req.body.encodedData !== 'string' || req.body.encodedData.length > 8192) throw new AppError('Invalid payment callback', 400);
+    attempt = await esewaAttemptFromCallback(req.body.encodedData, { user: req.user._id, targetId });
+  } else {
+    const reference = req.body.pidx;
+    if (typeof reference !== 'string' || reference.length > 150) throw new AppError('Invalid payment reference', 400);
+    attempt = await Attempt.findOne({ user: req.user._id, targetId, gateway, providerReference: reference });
   }
-  if (typeof reference !== 'string' || reference.length > 150) throw new AppError('Invalid payment reference', 400);
-  const attempt = await Attempt.findOne({ user: req.user._id, targetId, gateway, providerReference: reference });
   if (!attempt) throw new AppError('Payment not found', 404);
   const result = await reconcilePayment(String(attempt._id));
   dispatchNotificationSoon(result);

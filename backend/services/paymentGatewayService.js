@@ -67,10 +67,20 @@ function validCredential(value, minimum) {
     !/^(.)\1+$/.test(value) &&
     !/^(secret|test|sandbox|production|default|test_secret_key|live_secret_key)$/i.test(value);
 }
-function gatewayConfig(gateway) {
+// The gateway environment StayHaven runs in (sandbox or production), set by
+// KHALTI_ENV / ESEWA_ENV. Hotels' own keys must belong to this environment.
+export function gatewayEnvironment(gateway) {
+  const env = process.env[gateway.toUpperCase() + "_ENV"];
+  return ["sandbox", "production"].includes(env) ? env : null;
+}
+
+// credentials: a hotel's own merchant keys ({ secret, productCode }). Without
+// them StayHaven's own merchant account (env keys) is used, which is only for
+// StayHaven's own sales (memberships).
+function gatewayConfig(gateway, credentials) {
   const prefix = gateway.toUpperCase();
   const env = process.env[prefix + "_ENV"];
-  const secret = process.env[prefix + "_SECRET_KEY"];
+  const secret = credentials ? credentials.secret : process.env[prefix + "_SECRET_KEY"];
   if (!["sandbox", "production"].includes(env) ||
       !validCredential(secret, gateway === "khalti" ? 20 : 12)) {
     fail(prefix + " is not configured");
@@ -82,7 +92,7 @@ function gatewayConfig(gateway) {
       baseUrl: env === "production" ? "https://khalti.com/api/v2" : "https://dev.khalti.com/api/v2",
     };
   }
-  const productCode = process.env.ESEWA_PRODUCT_CODE;
+  const productCode = credentials ? credentials.productCode : process.env.ESEWA_PRODUCT_CODE;
   if (!validCredential(productCode, 1) || !/^[a-zA-Z0-9_-]{1,100}$/.test(productCode) ||
       (env === "production" && (productCode.toUpperCase() === "EPAYTEST" || secret === ESEWA_PUBLIC_SECRET))) {
     fail("ESEWA is not configured");
@@ -92,6 +102,39 @@ function gatewayConfig(gateway) {
     formUrl: (env === "production" ? "https://epay.esewa.com.np" : "https://rc-epay.esewa.com.np") + "/api/epay/main/v2/form",
     statusUrl: (env === "production" ? "https://esewa.com.np" : "https://rc.esewa.com.np") + "/api/epay/transaction/status/",
   };
+}
+
+/**
+ * Checks a hotel's keys before they are saved. Returns { ok, message }.
+ * Khalti: an authenticated lookup of a random payment must answer "Not found".
+ * eSewa has no authenticated check, so only the format and live-mode rules apply.
+ */
+export async function checkHotelGatewayKeys(gateway, credentials) {
+  let config;
+  try { config = gatewayConfig(gateway, credentials); urls(config); } catch (error) {
+    const env = gatewayEnvironment(gateway);
+    if (!env) return { ok: false, message: (gateway === "khalti" ? "Khalti" : "eSewa") + " payments are not switched on for StayHaven yet" };
+    if (/redirect/i.test(error.message)) return { ok: false, message: "StayHaven's payment return address is not set up" };
+    return { ok: false, message: gateway === "khalti"
+      ? (env === "production" ? "Enter your live Khalti secret key" : "Enter a valid Khalti secret key")
+      : (env === "production" ? "Enter your live eSewa merchant code and secret key (the public test values are not accepted)" : "Enter a valid eSewa merchant code and secret key") };
+  }
+  if (gateway === "esewa") return { ok: true };
+  try {
+    const { status, data } = await postKhalti(config, "/epayment/lookup/", { pidx: crypto.randomUUID() });
+    if ((status === 400 || status === 404) && data.error_key === "validation_error" && data.detail === "Not found.") return { ok: true };
+    if (status === 401 || status === 403) return { ok: false, message: "Khalti did not accept this secret key. Copy it again from your Khalti merchant dashboard" + (config.env === "sandbox" ? " (test environment)" : "") };
+    return { ok: false, message: "Khalti could not check this key right now. Try again in a minute" };
+  } catch {
+    return { ok: false, message: "Khalti could not be reached to check this key. Try again in a minute" };
+  }
+}
+
+/** Return address and environment are set, so hotels' own keys can be used. */
+export function hotelGatewayReady(gateway) {
+  const env = gatewayEnvironment(gateway);
+  if (!env) return false;
+  try { urls({ env }); return true; } catch { return false; }
 }
 
 // Decimal parsing avoids rounding sub-paisa amounts or accepting JS coercions.
@@ -221,8 +264,8 @@ function expectedAmount(expected) {
  * Input amount is NPR; orderId is an optional, persisted unique attempt UUID.
  * Returns { pidx, paymentUrl, expiresAt, expiresIn, orderId }.
  */
-export async function initiateKhaltiPayment({ amount, orderId, orderName, customer } = {}) {
-  const config = gatewayConfig("khalti");
+export async function initiateKhaltiPayment({ amount, orderId, orderName, customer, credentials } = {}) {
+  const config = gatewayConfig("khalti", credentials);
   const paisa = toPaisa(amount);
   if (paisa < 1000) fail("Khalti requires at least NPR 10");
   const ref = attemptReference(orderId);
@@ -281,8 +324,8 @@ export async function initiateKhaltiPayment({ amount, orderId, orderName, custom
  * purchase_order_id or merchant ID: callers must bind the stored pidx to the order.
  * Existing one-argument callers must compare totalAmount with their stored amount.
  */
-export async function verifyKhaltiPayment(pidx, expected = {}) {
-  const config = gatewayConfig("khalti");
+export async function verifyKhaltiPayment(pidx, expected = {}, credentials) {
+  const config = gatewayConfig("khalti", credentials);
   reference(pidx);
   const expectedPaisa = expectedAmount(expected);
   const { status, data } = await postKhalti(config, "/epayment/lookup/", { pidx });
@@ -323,8 +366,8 @@ function generateEsewaSignature(message, secret) {
 }
 
 /** Returns { formData, formUrl, transactionUuid }; amount/taxAmount are NPR. */
-export function generateEsewaPaymentData({ amount, taxAmount = 0, orderId } = {}) {
-  const config = gatewayConfig("esewa");
+export function generateEsewaPaymentData({ amount, taxAmount = 0, orderId, credentials } = {}) {
+  const config = gatewayConfig("esewa", credentials);
   const net = toPaisa(amount);
   const tax = toPaisa(taxAmount, true);
   const total = paisaInteger(net + tax);
@@ -378,9 +421,9 @@ function matchEsewaExpected(data, expected) {
  * Optional expected = { transactionUuid (or orderId), totalAmount (or amount),
  * productCode, transactionCode } binds the callback to the stored attempt.
  */
-export function verifyEsewaCallback(encodedData, expected = {}) {
+export function verifyEsewaCallback(encodedData, expected = {}, credentials) {
   try {
-    const config = gatewayConfig("esewa");
+    const config = gatewayConfig("esewa", credentials);
     const bytes = decodeBase64(encodedData, 16384);
     const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const data = JSON.parse(decoded);
@@ -415,12 +458,25 @@ export function verifyEsewaCallback(encodedData, expected = {}) {
 }
 
 /**
+ * Reads the transaction UUID from an eSewa callback WITHOUT trusting it, only
+ * to find which payment (and so which merchant account) it is about. The
+ * signature is then checked with that account's secret by verifyEsewaCallback.
+ */
+export function peekEsewaCallback(encodedData) {
+  try {
+    const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decodeBase64(encodedData, 16384)));
+    return isRecord(data) && typeof data.transaction_uuid === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(data.transaction_uuid)
+      ? data.transaction_uuid : null;
+  } catch { return null; }
+}
+
+/**
  * Server lookup matching persisted transactionUuid, merchant and NPR totalAmount.
  * Optional expected = { refId } also binds the lookup to the signed callback code.
  * Only COMPLETE is a settled payment; all other statuses must withhold fulfillment.
  */
-export async function checkEsewaTransactionStatus(transactionUuid, totalAmount, expected = {}) {
-  const config = gatewayConfig("esewa");
+export async function checkEsewaTransactionStatus(transactionUuid, totalAmount, expected = {}, credentials) {
+  const config = gatewayConfig("esewa", credentials);
   reference(transactionUuid);
   const paisa = toPaisa(totalAmount);
   if (!isRecord(expected)) fail("Invalid expected payment");

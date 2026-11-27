@@ -21,6 +21,10 @@ export async function withEphemeralWalletDatabase(run) {
     ESEWA_PRODUCT_CODE: 'EPAYTEST',
     CLIENT_URL: 'http://wallet-tests.invalid',
     SERVER_URL: 'http://wallet-tests.invalid',
+    // Hotels' own merchant keys are stored encrypted with this (test-only) key.
+    PAYMENT_CREDENTIALS_KEY: '5f1c0e7a9b3d2f4e6a8c0b1d3e5f7a9c2b4d6e8f0a1c3e5b7d9f1a3c5e7b9d1f',
+    // Older suites exercise card checkout; the direct-pay model refuses it unless switched on.
+    ALLOW_HOTEL_CARD_PAYMENTS: 'true',
   };
   const previous = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]));
   Object.assign(process.env, values);

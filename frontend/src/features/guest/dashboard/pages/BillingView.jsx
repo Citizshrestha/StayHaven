@@ -523,8 +523,8 @@ CardCheckoutForm.propTypes = {
 };
 
 const PAYMENT_METHODS = [
-  { id: 'esewa', name: 'eSewa', icon: Wallet, description: 'Pay with eSewa wallet', badge: 'Popular' },
-  { id: 'khalti', name: 'Khalti', icon: Wallet, description: 'Pay with Khalti wallet', badge: 'Secure' },
+  { id: 'esewa', name: 'eSewa', icon: Wallet, description: 'Paid straight to the hotel', badge: 'Popular' },
+  { id: 'khalti', name: 'Khalti', icon: Wallet, description: 'Paid straight to the hotel', badge: 'Secure' },
   { id: 'card', name: 'Credit/Debit Card', icon: CreditCard, description: 'Visa, Mastercard, etc.' },
   { id: 'bank', name: 'Bank transfer or QR', icon: Building2, description: 'Pay the hotel directly; confirmed by staff' },
 ];
@@ -545,6 +545,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
   const [bankErrors, setBankErrors] = useState({});
 
   const amount = invoice.balance ?? 0;
+  const invoiceHotelId = String(invoice.hotel?._id || invoice.hotel || '');
   // Whether the hotel takes direct payment (bank account or its own QR codes); the details load on demand.
   const receivingAccount = invoice.hotel?.bankTransferAccount;
   const hotelOffersDirect = (receivingAccount?.enabled === true && Boolean(receivingAccount.accountName && receivingAccount.bankName && receivingAccount.accountNumber))
@@ -568,22 +569,23 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
   useEffect(() => {
     const controller = new AbortController();
     setConfigState('loading');
-    getPaymentGatewayConfig({ signal: controller.signal }).then((result) => {
+    // What this hotel takes online: its own Khalti / eSewa accounts.
+    getPaymentGatewayConfig({ signal: controller.signal, params: invoiceHotelId ? { hotel: invoiceHotelId } : undefined }).then((result) => {
       if (controller.signal.aborted) return;
       setGatewayConfig(result.data);
       setSelectedMethod((current) => {
         if (!['esewa', 'khalti'].includes(current) || result.data?.[current]?.enabled === true) return current;
-        return ['khalti', 'esewa'].find((gateway) => result.data?.[gateway]?.enabled === true) || 'card';
+        return ['khalti', 'esewa'].find((gateway) => result.data?.[gateway]?.enabled === true) || (result.data?.stripe?.enabled ? 'card' : 'bank');
       });
       setConfigState('ready');
     }).catch(() => {
       if (!controller.signal.aborted) {
-        setSelectedMethod((current) => ['esewa', 'khalti'].includes(current) ? 'card' : current);
+        setSelectedMethod((current) => ['esewa', 'khalti'].includes(current) ? 'bank' : current);
         setConfigState('error');
       }
     });
     return () => controller.abort();
-  }, [configRun]);
+  }, [configRun, invoiceHotelId]);
 
   // Same rules as before; errors now render inline next to each field.
   const validateBank = () => {
@@ -683,7 +685,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
   const methodCaption = (id) => {
     if (['esewa', 'khalti'].includes(id)) {
       if (gatewayConfig?.[id]?.enabled === true) return gatewayConfig[id].testMode ? 'Test mode' : 'Available';
-      return 'Unavailable';
+      return 'Not offered by this hotel';
     }
     if (id === 'bank' && !bankAvailable) {
       if (direct.status === 'loading') return 'Checking…';
@@ -809,7 +811,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
                 </div>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {PAYMENT_METHODS.map((method) => {
+                {PAYMENT_METHODS.filter((method) => method.id !== 'card' || gatewayConfig?.stripe?.enabled === true).map((method) => {
                   const selected = selectedMethod === method.id;
                   const disabled = methodDisabled(method.id);
                   const caption = methodCaption(method.id);

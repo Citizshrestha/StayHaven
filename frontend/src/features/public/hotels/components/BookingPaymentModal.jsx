@@ -143,12 +143,13 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
     setConfigLoading(true);
     setConfigError(false);
     setGatewayConfig(null);
-    getPaymentGatewayConfig({ signal: controller.signal })
+    // What THIS hotel takes online: its own Khalti / eSewa accounts (the money goes straight to the hotel).
+    getPaymentGatewayConfig({ signal: controller.signal, params: bookingData?.hotelId ? { hotel: bookingData.hotelId } : undefined })
       .then((result) => { if (!controller.signal.aborted) setGatewayConfig(result.data); })
       .catch(() => { if (!controller.signal.aborted) setConfigError(true); })
       .finally(() => { if (!controller.signal.aborted) setConfigLoading(false); });
     return () => controller.abort();
-  }, [isOpen, configReload]);
+  }, [isOpen, configReload, bookingData?.hotelId]);
 
   // Start on a method that can actually be used (wallets are often not configured).
   const firstUsable = !configLoading && gatewayConfig
@@ -189,16 +190,17 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   const stripePromise = getStripePromise(stripeKey);
 
   const paymentMethods = [
-    { id: 'esewa', name: 'eSewa', icon: '🟢', description: 'Pay with eSewa wallet', badge: 'Popular' },
-    { id: 'khalti', name: 'Khalti', icon: '🟣', description: 'Pay with Khalti wallet', badge: 'Secure' },
-    { id: 'card', name: 'Credit/Debit card', icon: '💳', description: 'Visa, Mastercard, etc.', badge: null },
+    { id: 'esewa', name: 'eSewa', icon: '🟢', description: 'Paid straight to the hotel', badge: 'Popular' },
+    { id: 'khalti', name: 'Khalti', icon: '🟣', description: 'Paid straight to the hotel', badge: 'Secure' },
+    // Cards run through StayHaven's account, so they only appear if StayHaven switches them on.
+    ...(gatewayConfig?.stripe?.enabled ? [{ id: 'card', name: 'Credit/Debit card', icon: '💳', description: 'Visa, Mastercard, etc.', badge: null }] : []),
     { id: 'bank', name: 'Bank transfer or QR', icon: '🏦', description: 'Pay the hotel directly; confirmed by the hotel within 24-48 hours', badge: null },
   ];
 
   const availabilityNote = (id) => {
     if (id === 'esewa' || id === 'khalti') {
       if (configLoading) return 'Checking availability…';
-      if (gatewayConfig?.[id]?.enabled !== true) return 'Currently unavailable';
+      if (gatewayConfig?.[id]?.enabled !== true) return gatewayConfig?.paidTo === 'hotel' ? 'Not offered by this hotel' : 'Currently unavailable';
       return gatewayConfig[id].testMode ? 'Test mode: no live payments' : '';
     }
     if (id === 'card') {

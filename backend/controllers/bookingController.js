@@ -16,6 +16,9 @@ import mongoose from "mongoose";
 import { validateStayDates, findReservationConflict, activeReservationFilter } from "../services/bookingAvailability.js";
 import { updateStayCharges } from '../services/bookingCharges.js';
 import { refundFor, paidForBooking } from '../utils/cancellationPolicy.js';
+import { isCollectedByStayHaven } from '../services/platformFinance.js';
+
+const OPEN_REFUND = ['requested', 'under_review', 'approved'];
 import { syncRoomCardsSoon } from '../services/housekeepingBoard.js';
 
 // Helper function to generate unique confirmation code
@@ -880,9 +883,16 @@ export const cancelBooking = asyncHandler(async (req, res) => {
     refundRecord = await Refund.findOne({ booking: booking._id, status: { $nin: ['rejected'] } }).lean()
       || await Refund.create({
         booking: booking._id, hotel: booking.hotel._id, guest: booking.user, amount: refundAmount,
+        payer: isCollectedByStayHaven(booking) ? 'stayhaven' : 'hotel',
         currency: booking.currency || 'NPR', reason: byHotel ? 'hotel_cancel' : 'guest_request',
         reasonDetail: `${refundPolicy}. ${cleanReason}`.slice(0, 1000), status: 'requested',
       });
+  }
+
+  // The guest paid the hotel directly: tell the front desk to send the refund back.
+  if (refundRecord?.payer === 'hotel' && OPEN_REFUND.includes(refundRecord.status)) {
+    const { announceRefundDue } = await import('../services/bookingAlerts.js');
+    await announceRefundDue(refundRecord, booking);
   }
 
   // Tell the guest when someone else cancelled their booking.
@@ -913,6 +923,8 @@ export const cancelBooking = asyncHandler(async (req, res) => {
       percentage: refundPercentage,
       policy: refundPolicy,
       recorded: Boolean(refundRecord),
+      // Who sends the money back: the hotel (it received it) or StayHaven.
+      payer: refundRecord?.payer || (refundAmount > 0 ? (isCollectedByStayHaven(booking) ? 'stayhaven' : 'hotel') : undefined),
     }
   });
 });

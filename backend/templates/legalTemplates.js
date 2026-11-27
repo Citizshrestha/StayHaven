@@ -77,7 +77,7 @@ export const TERMS_TEMPLATE = Object.freeze({
     {
       heading: "About StayHaven",
       body:
-        "StayHaven is a booking platform. The hotels listed here are run by their owners, not by StayHaven. When you book, your stay is with the hotel; StayHaven takes the booking and, for online payments, collects the money on the hotel's behalf.",
+        "StayHaven is a booking platform. The hotels listed here are run by their owners, not by StayHaven. When you book, your stay is with the hotel. StayHaven takes the booking; you pay the hotel itself, and the hotel pays StayHaven a commission.",
     },
     {
       heading: "Your account",
@@ -87,12 +87,12 @@ export const TERMS_TEMPLATE = Object.freeze({
     {
       heading: "Prices, VAT and payment",
       body:
-        "Room prices are in Nepali rupees (Rs). VAT of {{vatRate}}% is added to the room price and shown before you pay. The price you see when you book is the price you pay for the room; food, drinks, room service and other extras at the hotel are charged separately on your room bill.\n\nYou can pay online by Khalti, eSewa or card, or directly to the hotel by bank transfer or the hotel's QR code where the hotel offers it. Direct payments are confirmed once the hotel or StayHaven has checked them. A booking paid by bank transfer or QR is not confirmed until the payment is checked.\n\nYou must pay everything on your room bill, including room service, before you check out.",
+        "Room prices are in Nepali rupees (Rs). VAT of {{vatRate}}% is added to the room price and shown before you pay. The price you see when you book is the price you pay for the room; food, drinks, room service and other extras at the hotel are charged separately on your room bill.\n\nYour payment goes straight to the hotel. Depending on the hotel, you can pay online by Khalti or eSewa into the hotel's own account, or by bank transfer or the hotel's QR code. Bank transfer and QR payments are confirmed once the hotel has checked them; a booking paid that way is not confirmed until then.\n\nYou must pay everything on your room bill, including room service, before you check out.",
     },
     {
       heading: "Cancellations and refunds",
       body:
-        "You can cancel a booking from your guest dashboard until you check in. The refund depends on how long before check-in you cancel, and is based on the money you actually paid:\n\n- At least {{fullRefundHours}} hours before check-in: full refund.\n- Between {{partRefundHours}} and {{fullRefundHours}} hours before check-in: {{partRefundPercent}}% refund.\n- Less than {{partRefundHours}} hours before check-in: no refund.\n\nIf the hotel cancels your booking, you get everything you paid back. Once you have checked in, the stay can't be cancelled; ask the front desk if you want to leave early. If you don't arrive and don't cancel, the booking may be marked as a no-show and is not refunded.\n\nRefunds go back to the way you paid, once our finance team has checked them. How long the money then takes to reach you depends on your bank or wallet.",
+        "You can cancel a booking from your guest dashboard until you check in. The refund depends on how long before check-in you cancel, and is based on the money you actually paid:\n\n- At least {{fullRefundHours}} hours before check-in: full refund.\n- Between {{partRefundHours}} and {{fullRefundHours}} hours before check-in: {{partRefundPercent}}% refund.\n- Less than {{partRefundHours}} hours before check-in: no refund.\n\nIf the hotel cancels your booking, you get everything you paid back. Once you have checked in, the stay can't be cancelled; ask the front desk if you want to leave early. If you don't arrive and don't cancel, the booking may be marked as a no-show and is not refunded.\n\nThe hotel received your payment, so the hotel sends any refund back, usually the way you paid. You get a notice when it has been sent. How long the money then takes to reach you depends on your bank or wallet. If a refund you are owed has not arrived, contact us and we will follow it up with the hotel.",
     },
     {
       heading: "Changing a booking",
@@ -146,14 +146,14 @@ export const LEGAL_TEMPLATES = Object.freeze({ privacy: PRIVACY_TEMPLATE, terms:
 
 export const FAQ_STARTER = Object.freeze([
   { category: "booking", question: "Do I need an account to book?", answer: "Yes. A free account lets you see your bookings, pay, cancel, message the hotel and order room service during your stay. You can sign up with your email or with Google." },
-  { category: "booking", question: "How do I know my booking is confirmed?", answer: "Online payments by Khalti, eSewa or card confirm the booking straight away, and you get an email. If you pay by bank transfer or a hotel's QR code, the booking is confirmed once the payment has been checked. You can see the status any time under Bookings in your guest dashboard." },
+  { category: "booking", question: "How do I know my booking is confirmed?", answer: "Online payments by Khalti or eSewa confirm the booking straight away, and you get an email. If you pay by bank transfer or a hotel's QR code, the booking is confirmed once the payment has been checked. You can see the status any time under Bookings in your guest dashboard." },
   { category: "booking", question: "Can I book more than one room?", answer: "Yes. Book each room separately, or contact the hotel for a group booking." },
-  { category: "payments", question: "Which payment methods can I use?", answer: "Khalti, eSewa and card online. Many hotels also take bank transfer or their own eSewa, Khalti or Fonepay QR code, shown when you choose \"Bank transfer or QR\"." },
+  { category: "payments", question: "Which payment methods can I use?", answer: "You pay the hotel directly. Most hotels take Khalti or eSewa online, paid into the hotel's own account. Many also take bank transfer or their own eSewa, Khalti or Fonepay QR code, shown when you choose \"Bank transfer or QR\". Card payments are not offered for hotel stays." },
   { category: "payments", question: "Is VAT included in the price?", answer: "VAT of {{vatRate}}% is added to the room price. You see the room price, the VAT and the total before you pay." },
   { category: "payments", question: "How do I pay for room service and restaurant orders?", answer: "Orders during your stay go on your room bill. You can see and pay the bill in your guest dashboard under Billing, or at the front desk. The bill must be paid before check-out." },
   { category: "cancellations", question: "How do I cancel a booking?", answer: "Open Bookings in your guest dashboard and choose Cancel. You can cancel until you check in." },
   { category: "cancellations", question: "Will I get my money back if I cancel?", answer: "It depends on how early you cancel:\n\n- At least {{fullRefundHours}} hours before check-in: full refund.\n- {{partRefundHours}} to {{fullRefundHours}} hours before: {{partRefundPercent}}% refund.\n- Less than {{partRefundHours}} hours before: no refund.\n\nIf the hotel cancels, you get everything back. Refunds are based on what you actually paid." },
-  { category: "cancellations", question: "How long does a refund take?", answer: "Refunds go back to the way you paid, once our finance team has checked them. How long the money then takes to reach you depends on your bank or wallet." },
+  { category: "cancellations", question: "How long does a refund take?", answer: "The hotel received your payment, so the hotel sends the refund back, usually the way you paid, and you get a notice when it is sent. How long it then takes to reach you depends on your bank or wallet. If it doesn't arrive, contact us." },
   { category: "cancellations", question: "Can I change my dates?", answer: "Contact the hotel through the chat in your guest dashboard or by phone. Changes depend on availability and may change the price." },
   { category: "stay", question: "What are the check-in and check-out times?", answer: "Each hotel sets its own times. They are shown on the hotel's page and in your booking." },
   { category: "stay", question: "How do I ask for towels, cleaning or a repair?", answer: "Use Requests in your guest dashboard, or scan the QR code in your room. Your request goes straight to the hotel's housekeeping or maintenance team, and you see when it's done." },

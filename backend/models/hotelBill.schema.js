@@ -2,7 +2,8 @@ import mongoose from 'mongoose';
 
 // StayHaven's monthly bill to a hotel. Amounts are integer paisa.
 //  - commission: StayHaven's share of the room price of stays it brought in
-//    (website / app bookings) that the guest paid to the hotel directly
+//    (website / app bookings) that the guest paid to the hotel directly (its
+//    own Khalti/eSewa, bank, QR or desk), on the money the hotel kept
 //  - listing fee: optional flat monthly fee, pro-rated for part-months
 //  - VAT on both
 // One live bill per hotel and month; a voided bill can be replaced.
@@ -15,6 +16,12 @@ const lineSchema = new mongoose.Schema({
   checkIn: Date,
   checkOut: Date,
   paymentMethod: { type: String, default: '' },
+  // 'stay': a completed stay. 'late_cancellation': the guest cancelled too late
+  // for a full refund, so the hotel kept part (or all) of the money.
+  kind: { type: String, enum: ['stay', 'late_cancellation'], default: 'stay' },
+  // Money the hotel kept after refunds (paisa); commission is on that share only.
+  keptPaisa: { type: Number, min: 0 },
+  // Commissionable room price (the kept share of the room price, before VAT).
   roomChargePaisa: { type: Number, required: true, min: 0 },
   ratePercent: { type: Number, required: true, min: 0, max: 100 },
   commissionPaisa: { type: Number, required: true, min: 0 },

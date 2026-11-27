@@ -74,14 +74,16 @@ function BillModal({ bill, payTo, hotelId, onClose, onUpdated }) {
           <span className="shb-muted">Bill {bill.number} · issued {date(bill.issuedAt)}{['due', 'payment_submitted'].includes(bill.status) && ` · due ${date(bill.dueAt)}`}</span>
         </div>
 
-        <h3 className="shb-h3">Stays booked on StayHaven and paid to you directly</h3>
+        <h3 className="shb-h3">Stays booked on StayHaven</h3>
         {bill.lines.length === 0 ? <p className="shb-muted">None this month.</p> : (
           <ul className="shb-lines">
             {bill.lines.map((l) => (
               <li key={String(l.booking)}>
                 <div>
                   <span className="shb-mono">{l.reference}</span> · {l.guestName}
-                  <span className="shb-muted shb-block">{date(l.checkIn)} – {date(l.checkOut)} · paid by {l.paymentMethod || 'direct payment'}</span>
+                  <span className="shb-muted shb-block">{date(l.checkIn)} – {date(l.checkOut)} · {l.kind === 'late_cancellation'
+                    ? <>late cancellation, you kept {rs(l.kept)}</>
+                    : <>paid by {l.paymentMethod || 'direct payment'}</>}</span>
                 </div>
                 <div className="shb-num">
                   {rs(l.commission)}
@@ -97,7 +99,7 @@ function BillModal({ bill, payTo, hotelId, onClose, onUpdated }) {
           <div><dt>VAT {bill.vatRate}%</dt><dd>{rs(bill.vat)}</dd></div>
           <div className="shb-totals__sum"><dt>Total</dt><dd>{rs(bill.total)}</dd></div>
         </dl>
-        <p className="shb-muted shb-small">Commission is on the room price only, not on the VAT your guest paid you. Stays paid online through StayHaven are not here; their commission comes out of your payout.</p>
+        <p className="shb-muted shb-small">Commission is on the room price only, not on the VAT your guest paid you. For a late cancellation it is only on the money you kept after the refund. Older bookings that were paid online to StayHaven are not here; StayHaven pays those out to you, minus commission.</p>
 
         {bill.rejections?.length > 0 && bill.status === 'due' && (
           <div className="shb-alert shb-alert--danger" role="alert">
@@ -190,7 +192,7 @@ export default function StayHavenBills() {
           </p>
         </div>
         <ul className="shb-terms">
-          <li><strong>{terms.commissionRate}%</strong> of the room price for stays booked on StayHaven that guests paid to you directly</li>
+          <li><strong>{terms.commissionRate}%</strong> of the room price for every stay booked on StayHaven. Guests pay you directly.</li>
           <li>{terms.listingFee > 0 ? <><strong>{rs(terms.listingFee)}</strong> monthly listing fee</> : 'No monthly listing fee'}</li>
           <li>Plus 13% VAT · pay within <strong>{terms.dueDays} days</strong> · bills arrive on the 1st</li>
         </ul>

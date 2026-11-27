@@ -55,12 +55,25 @@ export const parseDate = (value) => {
 // hotel, which pays it to the government. Walk-ins, front-desk and OTA
 // bookings carry no StayHaven commission.
 export const STAYHAVEN_SOURCES = ["web", "mobile"];
-export const COMMISSION_BOOKING_FIELDS = "hotel totalAmount bookingSource paymentMethod priceBreakdown";
+// Guests pay hotels directly (the hotel's own Khalti / eSewa, bank, QR or the
+// desk). Card payments run through StayHaven's Stripe account, so they are not
+// offered for a hotel's bookings, food or bills; memberships may still use them.
+// ALLOW_HOTEL_CARD_PAYMENTS=true turns cards back on: StayHaven then collects
+// those payments and pays the hotel through Finance → Payouts.
+export const HOTEL_CARD_REFUSAL = "Card payments are not available for hotel bookings or bills. Pay with Khalti, eSewa, bank transfer or QR, or at the hotel.";
+export const hotelCardPaymentsAllowed = () => process.env.ALLOW_HOTEL_CARD_PAYMENTS === "true";
+export const COMMISSION_BOOKING_FIELDS = "hotel totalAmount bookingSource paymentMethod paymentCollector priceBreakdown";
 const ONLINE_METHOD = /^(esewa|khalti|card|stripe|online)/i;
 
 export const isStayHavenBooking = (b) => STAYHAVEN_SOURCES.includes(b?.bookingSource || "web");
-// Money StayHaven itself received (online gateways); everything else went to the hotel.
-export const isCollectedByStayHaven = (b) => isStayHavenBooking(b) && ONLINE_METHOD.test(String(b?.paymentMethod || ""));
+// Money StayHaven itself received; everything else went to the hotel. Bookings
+// now record who collected (online payments go to the hotel's own account).
+// Older bookings don't: their online payments went through StayHaven.
+export const isCollectedByStayHaven = (b) => {
+  if (!isStayHavenBooking(b)) return false;
+  if (b?.paymentCollector) return b.paymentCollector === "stayhaven";
+  return ONLINE_METHOD.test(String(b?.paymentMethod || ""));
+};
 
 // Room charge before VAT, in paisa. Older bookings without a stored breakdown
 // back the VAT out of the total.

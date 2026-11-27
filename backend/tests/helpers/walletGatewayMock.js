@@ -12,7 +12,7 @@ export function installWalletGatewayMock() {
   global.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
     const body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ url, body, method: init.method || 'GET' });
+    calls.push({ url, body, method: init.method || 'GET', auth: init.headers?.Authorization });
     if (url.hostname === 'dev.khalti.com') {
       assert.equal(init.method, 'POST');
       if (url.pathname === '/api/v2/epayment/initiate/') {

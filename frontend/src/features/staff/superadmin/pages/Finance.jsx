@@ -504,7 +504,7 @@ const Finance = () => {
                 <div className="fin-panel">
                   <div className="fin-panel-header">
                     <h3>Refund Operations</h3>
-                    <p>Review, approve and process guest refunds</p>
+                    <p>Guests paid hotels directly, so hotels return most refunds themselves. You process only refunds for older payments StayHaven received.</p>
                   </div>
                   {refunds.length === 0 ? (
                     <p className="fin-table-empty">No refunds yet.</p>
@@ -519,6 +519,7 @@ const Finance = () => {
                             <th className="fin-num">Amount</th>
                             <th>Reason</th>
                             <th>Status</th>
+                            <th>Returned by</th>
                             <th>Requested</th>
                             <th>Actions</th>
                           </tr>
@@ -532,9 +533,14 @@ const Finance = () => {
                               <td className="fin-num fin-refund-amt" data-label="Amount">{formatRs(refund.amount)}</td>
                               <td data-label="Reason">{refund.reason?.replaceAll('_', ' ')}</td>
                               <td data-label="Status"><span className={`status-badge status-${refund.status}`}>{refund.status?.replaceAll('_', ' ')}</span></td>
+                              <td data-label="Returned by">{refund.payer === 'hotel' ? 'The hotel' : 'StayHaven'}</td>
                               <td data-label="Requested">{new Date(refund.requestedAt).toLocaleDateString()}</td>
                               <td className="fin-actions" data-label="Actions">
-                                {['requested', 'under_review'].includes(refund.status) && (
+                                {/* The guest paid the hotel, so the hotel sends it back and marks it in its own Billing. */}
+                                {refund.payer === 'hotel' && ['requested', 'under_review', 'approved'].includes(refund.status) && (
+                                  <span className="fin-muted">Waiting for the hotel</span>
+                                )}
+                                {refund.payer !== 'hotel' && ['requested', 'under_review'].includes(refund.status) && (
                                   <>
                                     <button type="button" className="btn-small btn-success" disabled={busyId === refund._id} onClick={() => handleUpdateRefundStatus(refund._id, 'approved')}>
                                       {busyId === refund._id ? 'Saving…' : 'Approve'}
@@ -545,7 +551,7 @@ const Finance = () => {
                                     </button>
                                   </>
                                 )}
-                                {refund.status === 'approved' && (
+                                {refund.payer !== 'hotel' && refund.status === 'approved' && (
                                   <button type="button" className="btn-small btn-primary" disabled={busyId === refund._id}
                                     onClick={() => setConfirmAction({ kind: 'refund', id: refund._id, status: 'processed', name: `${refund.booking?.bookingId || 'Refund'} · ${formatRs(refund.amount)}` })}>
                                     Process
