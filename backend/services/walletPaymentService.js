@@ -92,6 +92,48 @@ async function transaction(work) {
   finally { await session.endSession(); }
 }
 
+// A guest's own unpaid Khalti / eSewa booking for the same room and dates.
+// It holds the room for up to an hour so nobody else takes it while they pay,
+// but it must not lock out the guest themselves when they give up on that
+// checkout (eSewa down, tab closed) and try again.
+export const ownWalletHoldFilter = ({ userId, roomId, start, end, now = new Date() }) => ({
+  user: userId, room: roomId, status: 'Pending', paymentStatus: 'unpaid',
+  paymentMethod: { $in: ['khalti', 'esewa'] },
+  checkIn: { $lt: end }, checkOut: { $gt: start }, paymentHoldExpiresAt: { $gt: now },
+});
+
+// Frees those holds before a new checkout. Each one is checked with Khalti /
+// eSewa first, so a payment that actually went through is never thrown away.
+// The old payment attempt itself stays open: if the guest still finishes it
+// later, it lands on a cancelled booking and is flagged for review (refund)
+// instead of being lost.
+export async function releaseOwnWalletHolds({ userId, roomId, start, end } = {}) {
+  if (!userId || !mongoose.isValidObjectId(String(roomId)) || !(start instanceof Date) || !(end instanceof Date) ||
+      !Number.isFinite(+start) || !Number.isFinite(+end)) return 0;
+  const holds = await Booking.find(ownWalletHoldFilter({ userId, roomId, start, end })).select('_id').lean();
+  let released = 0;
+  for (const hold of holds) {
+    const attempt = await Attempt.findOne({ targetType: 'booking', targetId: hold._id, status: { $in: unresolved } });
+    if (attempt?.providerReference) {
+      let checked;
+      try { checked = await reconcilePayment(String(attempt._id)); } catch {
+        throw new AppError('Your earlier payment for this room is still being checked. Try again in a few minutes, or look in My bookings before paying again.', 409);
+      }
+      if (['succeeded', 'review'].includes(checked.status)) {
+        throw new AppError('You already paid for this room for these dates. Find it in My bookings.', 409);
+      }
+    } else if (attempt) {
+      // Never reached Khalti / eSewa, so no money can be in flight.
+      await Attempt.updateOne({ _id: attempt._id, status: { $in: unresolved }, providerReference: { $exists: false } },
+        { $set: { status: 'failed', reviewReason: 'replaced_by_new_checkout' }, $unset: { activeTarget: 1 } });
+    }
+    const result = await Booking.updateOne({ _id: hold._id, status: 'Pending', paymentStatus: 'unpaid' },
+      { $set: { status: 'Cancelled', cancellationReason: 'Guest started a new checkout', cancelledAt: new Date() } });
+    released += result.modifiedCount || 0;
+  }
+  return released;
+}
+
 export async function createWalletBooking({ user, body, idempotencyKey }) {
   const gateway = body.paymentMethod;
   walletOnly(gateway);
@@ -114,6 +156,7 @@ export async function createWalletBooking({ user, body, idempotencyKey }) {
   const requestHash = hash(details);
   let attempt = await existingRequest(user, idempotencyKey, requestHash);
   if (!attempt) {
+    await releaseOwnWalletHolds({ userId: user._id, roomId: body.roomId, start, end });
     // The money goes to the hotel's own Khalti / eSewa account.
     const { account } = await accountForNewPayment(body.hotelId, gateway);
     const taxRate = await getBookingTaxRate();

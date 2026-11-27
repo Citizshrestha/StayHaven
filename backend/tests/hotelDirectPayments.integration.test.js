@@ -19,6 +19,8 @@ function installKhalti() {
   const known = new Set([PLATFORM_KHALTI, HOTEL_KEY_A, HOTEL_KEY_B]);
   const payments = new Map();
   const calls = [];
+  // What Khalti says about a payment: 'Completed', 'Pending', or 'down' (500).
+  const state = { lookup: 'Completed' };
   let n = 0;
   const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
   global.fetch = async (input, init = {}) => {
@@ -37,7 +39,8 @@ function installKhalti() {
         const p = payments.get(body.pidx);
         // A payment is visible only to the merchant it was made to.
         if (!p || p.key !== key) return reply(404, { error_key: 'validation_error', detail: 'Not found.' });
-        return reply(200, { pidx: body.pidx, status: 'Completed', total_amount: p.amount, transaction_id: p.tx, fee: 0, refunded: false });
+        if (state.lookup === 'down') return reply(503, { detail: 'Service unavailable' });
+        return reply(200, { pidx: body.pidx, status: state.lookup, total_amount: p.amount, transaction_id: p.tx, fee: 0, refunded: false });
       }
     }
     if (url.hostname === 'rc.esewa.com.np') {
@@ -46,7 +49,7 @@ function installKhalti() {
     }
     throw new Error(`Blocked network call ${url.href}`);
   };
-  return { calls, restore() { global.fetch = original; } };
+  return { calls, state, restore() { global.fetch = original; } };
 }
 
 test('guests pay hotels directly; StayHaven bills commission; hotels return refunds', { timeout: 600000 }, async (t) => {
@@ -245,6 +248,59 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
         assert.equal(r.status, 409);
         assert.match(r.body.message, /Card payments are not available/);
         assert.equal(await Booking.countDocuments(), 0);
+      });
+
+      await t.test('a guest who gives up on a Khalti / eSewa checkout can book the same room again', async () => {
+        const f = await fresh();
+        await connect(f, 'khalti', { secretKey: HOTEL_KEY_A });
+        const hotels = await import('../controllers/hotelController.js');
+        const { generateAccessToken } = await import('../utils/tokenUtils.js');
+        const roomFree = async (headers = {}) => {
+          const r = await call(hotels.getHotelAvailability, { params: { id: String(f.hotel._id) }, query: { checkIn: f.body.checkIn, checkOut: f.body.checkOut }, headers });
+          return r.body.rooms.find((x) => x.roomId === String(f.room._id)).available;
+        };
+        try {
+          // eSewa / Khalti never finished: the payment is still open there.
+          khalti.state.lookup = 'Pending';
+          const first = await service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() });
+          const firstAttempt = await Attempt.findById(first.paymentAttemptId);
+          assert.equal(await roomFree(), false, 'everyone else still sees the room as taken');
+          assert.equal(await roomFree({ authorization: `Bearer ${generateAccessToken(String(f.stranger._id))}` }), false);
+          assert.equal(await roomFree({ authorization: `Bearer ${generateAccessToken(String(f.user._id))}` }), true, 'the guest who started it can try again');
+          assert.equal(await roomFree({ authorization: 'Bearer not-a-token' }), false);
+          await assert.rejects(service.createWalletBooking({ user: f.stranger, body: f.body, idempotencyKey: randomUUID() }), /already booked/);
+
+          // Khalti cannot be reached: the old hold stays, nothing is thrown away.
+          khalti.state.lookup = 'down';
+          await assert.rejects(service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() }), /still being checked/);
+          assert.equal((await Booking.findById(firstAttempt.targetId)).status, 'Pending');
+
+          // Starting over releases the unpaid hold and books again.
+          khalti.state.lookup = 'Pending';
+          const second = await service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() });
+          assert.notEqual(second.paymentAttemptId, first.paymentAttemptId);
+          const old = await Booking.findById(firstAttempt.targetId).lean();
+          assert.equal(old.status, 'Cancelled');
+          assert.equal(old.cancellationReason, 'Guest started a new checkout');
+          assert.equal((await Attempt.findById(firstAttempt._id)).status, 'pending', 'the old payment is still watched');
+          assert.equal(await Booking.countDocuments({ status: 'Pending', room: f.room._id }), 1);
+
+          // The guest finishes paying in the OLD tab after all: the money is
+          // not lost, it is flagged for review so it can be refunded.
+          khalti.state.lookup = 'Completed';
+          const late = await service.reconcilePayment(firstAttempt._id);
+          assert.equal(late.status, 'review');
+          assert.equal(late.reviewReason, 'target_no_longer_payable');
+
+          // An earlier checkout that DID go through is never replaced: the
+          // guest is told they already paid instead of paying twice.
+          const secondAttempt = await Attempt.findById(second.paymentAttemptId);
+          await assert.rejects(service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() }), /already paid/);
+          assert.equal((await Booking.findById(secondAttempt.targetId)).status, 'Confirmed');
+          assert.equal(await Booking.countDocuments({ status: { $in: ['Pending', 'Confirmed'] }, room: f.room._id }), 1);
+        } finally {
+          khalti.state.lookup = 'Completed';
+        }
       });
 
       await t.test('commission bill: hotel-collected stays and late cancellations, not StayHaven-collected ones', async () => {
