@@ -142,3 +142,29 @@ export async function announceRefundDue(refund, booking) {
     }).catch(() => null)));
   } catch { /* a missed notice must not undo the cancellation */ }
 }
+
+/**
+ * Tells everyone at a hotel's front desk (receptionists, managers, hotel
+ * admins, the owner) about something they need to act on. `payload.view` is
+ * the reception page it opens. Best-effort; never throws.
+ */
+export async function notifyDesk(hotelId, { type, title, message, priority = "medium", payload = {} } = {}) {
+  try {
+    const hotel = await Hotel.findById(hotelId?._id || hotelId).select("_id owner").lean();
+    if (!hotel || !type || !title) return { sent: 0 };
+    const recipients = await findDeskRecipients(hotel);
+    const data = Object.fromEntries(Object.entries({ ...payload, hotelId: String(hotel._id) })
+      .filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, typeof v === "object" ? String(v) : v]));
+    await Promise.all(recipients.map((userId) => createNotificationInternal({
+      userId, type, priority,
+      title: String(title).slice(0, 100),
+      message: String(message || title).slice(0, 500),
+      payload: data,
+    }).catch(() => null)));
+    return { sent: recipients.length };
+  } catch {
+    return { sent: 0, failed: true };
+  }
+}
+
+export const deskMoney = money;

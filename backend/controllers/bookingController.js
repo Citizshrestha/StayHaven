@@ -895,6 +895,21 @@ export const cancelBooking = asyncHandler(async (req, res) => {
     await announceRefundDue(refundRecord, booking);
   }
 
+  // The guest cancelled it themselves: the front desk frees the room and
+  // stops expecting them. (A refund the hotel owes already said so above.)
+  if (isOwner && !(refundRecord?.payer === 'hotel' && OPEN_REFUND.includes(refundRecord.status))) {
+    const { notifyDesk, deskMoney } = await import('../services/bookingAlerts.js');
+    const guest = booking.guestInfo?.name || 'A guest';
+    const ref = booking.confirmationCode || booking.bookingId || '';
+    const when = `${new Date(booking.checkIn).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${new Date(booking.checkOut).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+    await notifyDesk(booking.hotel?._id || booking.hotel, {
+      type: 'booking_cancelled',
+      title: `Booking cancelled: ${guest}`,
+      message: `${booking.room?.roomNumber ? `Room ${booking.room.roomNumber} · ` : ''}${when}${ref ? ` · ${ref}` : ''}. ${refundAmount > 0 ? `Refund ${deskMoney(refundAmount)} (StayHaven returns it).` : 'No refund due.'}${cleanReason ? ` Reason: ${cleanReason}` : ''}`,
+      payload: { bookingId: String(booking._id), view: 'bookings' },
+    });
+  }
+
   // Tell the guest when someone else cancelled their booking.
   if (booking.user && !isOwner) {
     try {

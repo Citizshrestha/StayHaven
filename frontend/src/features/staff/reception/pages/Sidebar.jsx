@@ -6,6 +6,7 @@ import {
   Users, Receipt, BarChart3, UserCog, Settings, UtensilsCrossed,
   LogOut, PanelLeftClose, PanelLeft, MessageCircle, Wallet, MailCheck } from 'lucide-react';
 import { FIELD_STAFF_ENABLED } from '../../../../core/config/features';
+import { useHotelBrand } from '../../../../shared/hooks/useHotelBrand';
 
 const Sidebar = ({ activeView, onViewChange, collapsed, onToggleCollapse }) => {
   const navigate = useNavigate();
@@ -17,9 +18,14 @@ const Sidebar = ({ activeView, onViewChange, collapsed, onToggleCollapse }) => {
     logout = auth?.logout || logout;
   } catch { /* dev mode */ }
 
-  const hotel = staffUser?.activeProperty || staffUser?.assignedProperties?.[0] || null;
+  const signedInHotel = staffUser?.activeProperty || staffUser?.assignedProperties?.[0] || null;
+  // Name, city and the logo the hotel admin uploaded.
+  const hotel = useHotelBrand(signedInHotel) || signedInHotel;
   const hotelName = hotel?.name || 'StayHaven';
   const hotelSub = hotel?.city ? `${hotel.city} · Front desk` : 'Front desk';
+  const [logoFailed, setLogoFailed] = React.useState(false);
+  React.useEffect(() => { setLogoFailed(false); }, [hotel?.logo]);
+  const showLogo = Boolean(hotel?.logo) && !logoFailed;
   const profilePic = staffUser?.profilePicture || null;
 
   const sections = [
@@ -65,7 +71,9 @@ const Sidebar = ({ activeView, onViewChange, collapsed, onToggleCollapse }) => {
     <aside className={`sh-sidebar ${collapsed ? 'collapsed' : ''}`}>
       <div className="sh-sidebar-header">
         {/* The hotel this receptionist works at, not the platform. */}
-        <div className="sh-logo-icon" aria-hidden="true">{hotelName.charAt(0).toUpperCase()}</div>
+        <div className={`sh-logo-icon${showLogo ? ' has-logo' : ''}`} aria-hidden="true" title={collapsed ? hotelName : undefined}>
+          {showLogo ? <img src={hotel.logo} alt="" onError={() => setLogoFailed(true)} /> : hotelName.charAt(0).toUpperCase()}
+        </div>
         <div className="sh-hotel-info">
           <h2 title={hotelName}>{hotelName}</h2>
           <p title={hotelSub}>{hotelSub}</p>

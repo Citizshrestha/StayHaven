@@ -10,6 +10,7 @@ import { Room } from "../models/room.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { emitToHotel, emitToUser } from "../config/socket.js";
+import { notifyDesk, deskMoney } from "../services/bookingAlerts.js";
 import * as Sentry from "@sentry/node";
 import mongoose from 'mongoose';
 import { activeReservationFilter } from '../services/bookingAvailability.js';
@@ -129,6 +130,14 @@ export const extendBooking = asyncHandler(async (req, res) => {
       newCheckOut,
       additionalCost,
     });
+
+    // Saved notice for the front desk bell (the socket event is only live).
+    notifyDesk(booking.hotel._id, {
+      type: "booking_confirmed",
+      title: `Stay extended: ${booking.guestInfo?.name || req.user.fullname || "Guest"}`,
+      message: `Room ${booking.room?.roomNumber || ""} · ${additionalNights} more night${additionalNights === 1 ? "" : "s"}, now leaving ${new Date(newCheckOut).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. ${deskMoney(additionalCost)} added to the bill.`,
+      payload: { bookingId: String(booking._id), stage: "extended", view: "bookings" },
+    }).catch(() => {});
 
     // Notify guest
     emitToUser(userId.toString(), "booking-extended-confirmed", {

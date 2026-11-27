@@ -15,6 +15,8 @@ import { staffLogout } from "../../../../core/api/services/staffAccount.service"
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import StaffSettings from "../../../../shared/components/StaffSettings";
 import { useTheme } from "../../../../core/hooks/useTheme";
+import HotelBrandMark from "../../../../shared/components/HotelBrandMark";
+import { useHotelBrand } from "../../../../shared/hooks/useHotelBrand";
 
 const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0, waiterCallCount = 0, onMessagingToggle, unreadMessageCount = 0 }) => {
   const navigate = useNavigate();
@@ -32,6 +34,8 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
     .map((part) => part[0]?.toUpperCase())
     .join("");
   const { isDark } = useTheme();
+  // Name, city and the logo the hotel admin uploaded.
+  const hotel = useHotelBrand(activeProperty) || activeProperty;
 
   // Determine if user is chief/kitchen staff (hide waiter-specific items)
   const isChief = staffRole === 'chief' || staffRole === 'kitchen';
@@ -132,8 +136,19 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
 
   return (
     <div style={containerStyle}>
+      {/* The hotel */}
+      {hotel?.name && (
+        <div style={{ padding: "18px 20px 14px 20px", display: "flex", alignItems: "center", gap: "12px" }}>
+          <HotelBrandMark name={hotel.name} logo={hotel.logo} size={40} radius={10} fallbackBackground={isDark ? "#064E3B" : "#10B981"} />
+          <div style={{ minWidth: 0 }}>
+            <div title={hotel.name} style={{ fontSize: "16px", fontWeight: 800, color: isDark ? "#F8FAFC" : "#0F172A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{hotel.name}</div>
+            <div style={{ fontSize: "12px", color: isDark ? "#94A3B8" : "#475569" }}>{hotel.city ? `${hotel.city} · Restaurant` : "Restaurant"}</div>
+          </div>
+        </div>
+      )}
+
       {/* User Profile */}
-      <div style={profileSectionStyle}>
+      <div style={{ ...profileSectionStyle, ...(hotel?.name ? { paddingTop: "8px" } : {}) }}>
         {staffUser?.profilePicture && !avatarFailed ? (
           <img
             src={staffUser.profilePicture}
@@ -165,24 +180,6 @@ const Sidebar = ({ activeView = "dashboard", onViewChange, notificationCount = 0
             {staffUser?.fullname ?? "Staff Member"}
           </h3>
           <p style={{ margin: "1px 0 0 0", fontSize: "13px", color: isDark ? "#94A3B8" : "#475569", textTransform: "capitalize" }}>{staffUser?.role ?? "Waiter"}</p>
-          {
-            activeProperty?.name && (
-              <p style={{
-                margin: "4px 0 0 0",
-                fontSize: "12px",
-                color: isDark ? "#34D399" : "#059669",
-                fontWeight: "600",
-                display: "flex",
-                alignItems: "center",
-                gap: "4px",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}>
-                🏨 {activeProperty.name}
-              </p>
-            )
-          }
         </div>
       </div>
 

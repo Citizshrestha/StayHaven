@@ -10,6 +10,7 @@ import {
   staffLogout,
   refreshAccessToken,
   getStaffProfile,
+  getStaffHotelBrand,
   registerStaff,
   getPropertyStaff,
   inviteStaff,
@@ -122,6 +123,7 @@ router.post("/logout", staffLogout);
 // PROTECTED ROUTES (Requires valid access token from a staff account)
 router.use(protect, requireStaffRole);
 router.get("/me", protect, getStaffProfile);
+router.get("/hotel-brand", getStaffHotelBrand);
 router.put("/change-password", protect, writeOperationLimiter, changePassword);
 router.patch("/profile-picture", protect, writeOperationLimiter, upload.single("profilePicture"), updateProfilePicture);
 router.patch("/profile", protect, writeOperationLimiter, updateStaffProfile);
