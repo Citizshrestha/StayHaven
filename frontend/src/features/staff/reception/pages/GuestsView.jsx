@@ -273,8 +273,11 @@ const GuestsView = ({ onMessageGuest }) => {
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
+  // "Rs 1,469" or "Rs 1,751.50": paisa shown in full when there are any, never "1,751.5".
   const formatCurrency = (amount) => {
-    return `Rs ${amount.toLocaleString()}`;
+    const n = Math.round((Number(amount) || 0) * 100) / 100;
+    const digits = Number.isInteger(n) ? 0 : 2;
+    return `Rs ${n.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
   };
 
   const getPageNumbers = () => {

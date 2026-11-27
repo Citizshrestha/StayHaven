@@ -33,54 +33,52 @@ import { User } from "../models/user.schema.js";
 
 const MAX_CONTENT_LENGTH = 2000;
 
-// After checkout the guest can't start a chat, but when the hotel messages them
-// (lost property, a bill question) they can read and answer on the front desk
-// thread for this long after that hotel's last message.
+// Guests can always talk to a hotel they have a real connection with. Room
+// service chat is only for the stay itself; the front desk is open before
+// arrival, during the stay, and for 30 days after checkout or after the
+// hotel's last message.
 const FOLLOW_UP_DAYS = 30;
-const FOLLOW_UP_CHANNELS = ["reception"];
+const FRONT_DESK = ["reception"];
+
+const hotelNameOf = async (hotelId) => (await Hotel.findById(hotelId).select("name").lean())?.name || null;
 
 /**
- * Which hotel the guest's chat belongs to.
- * - Checked in: that hotel, every guest channel.
- * - Otherwise: the hotel whose staff last messaged them in the past 30 days,
- *   front desk only (followUp: true).
- * Returns null when neither applies.
+ * Which hotel the guest's chat is with, and which channels are open:
+ * - mode "stay": checked in, every guest channel
+ * - mode "followUp": the hotel messaged them in the past 30 days
+ * - mode "upcoming": a confirmed booking still to come
+ * - mode "past": checked out in the past 30 days
+ * Returns null when the guest has no hotel to talk to (never booked).
  */
 const resolveGuestContext = async (userId) => {
-  const booking = await Booking.findOne({
-    user: userId,
-    status: "Checked-In",
-  })
-    .sort({ checkIn: -1 })
-    .populate("room", "roomNumber")
-    .lean();
-
-  if (booking) {
+  const inHouse = await Booking.findOne({ user: userId, status: "Checked-In" })
+    .sort({ checkIn: -1 }).populate("room", "roomNumber").lean();
+  if (inHouse) {
     return {
-      hotelId: booking.hotel?.toString?.() || booking.hotel,
-      roomNumber: booking.room?.roomNumber || null,
+      mode: "stay",
+      hotelId: String(inHouse.hotel),
+      hotelName: await hotelNameOf(inHouse.hotel),
+      roomNumber: inHouse.room?.roomNumber || null,
       channels: GUEST_CHANNELS,
-      followUp: false,
     };
   }
 
   const since = new Date(Date.now() - FOLLOW_UP_DAYS * 86400000);
-  const fromHotel = await Message.findOne({
-    guestUser: userId,
-    sender: { $ne: userId },
-    channel: { $in: FOLLOW_UP_CHANNELS },
-    isDeleted: { $ne: true },
-    createdAt: { $gte: since },
-  }).sort({ createdAt: -1 }).select("hotel").lean();
-  if (!fromHotel?.hotel) return null;
-
-  const hotel = await Hotel.findById(fromHotel.hotel).select("name").lean();
+  const [fromHotel, upcoming, recentStay] = await Promise.all([
+    Message.findOne({ guestUser: userId, sender: { $ne: userId }, channel: { $in: FRONT_DESK }, isDeleted: { $ne: true }, createdAt: { $gte: since } })
+      .sort({ createdAt: -1 }).select("hotel").lean(),
+    Booking.findOne({ user: userId, status: "Confirmed", checkOut: { $gte: new Date() } }).sort({ checkIn: 1 }).select("hotel").lean(),
+    Booking.findOne({ user: userId, status: "Checked-Out", checkOut: { $gte: since } }).sort({ checkOut: -1 }).select("hotel").lean(),
+  ]);
+  const pick = fromHotel ? ["followUp", fromHotel] : upcoming ? ["upcoming", upcoming] : recentStay ? ["past", recentStay] : null;
+  if (!pick) return null;
+  const [mode, doc] = pick;
   return {
-    hotelId: String(fromHotel.hotel),
-    hotelName: hotel?.name || null,
+    mode,
+    hotelId: String(doc.hotel),
+    hotelName: await hotelNameOf(doc.hotel),
     roomNumber: null,
-    channels: FOLLOW_UP_CHANNELS,
-    followUp: true,
+    channels: FRONT_DESK,
   };
 };
 
@@ -97,7 +95,8 @@ export const getGuestChatContext = asyncHandler(async (req, res) => {
     success: true,
     data: {
       available: !!ctx,
-      followUp: Boolean(ctx?.followUp),
+      mode: ctx?.mode || null,
+      followUp: ctx ? ctx.mode !== "stay" : false, // front desk only
       hotelId: ctx?.hotelId || null,
       hotelName: ctx?.hotelName || null,
       roomNumber: ctx?.roomNumber || null,
@@ -171,7 +170,7 @@ export const sendGuestMessage = asyncHandler(async (req, res) => {
   if (!ctx || !ctx.channels.includes(channel)) {
     return res.status(409).json({
       success: false,
-      message: ctx ? "You can reply to the front desk here." : "Chat opens when you check in.",
+      message: ctx ? "Room service chat opens during your stay. You can message the front desk." : "Book a stay to message a hotel.",
       code: "NO_ACTIVE_BOOKING",
     });
   }

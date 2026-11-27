@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
 
-// Guest chat is for checked-in guests. After checkout the guest can't start a
-// chat, but when the hotel messages them they can read and answer on the front
-// desk thread (and only that one) for 30 days.
-test('guest chat: locked until check-in, follow-up after checkout', { timeout: 600000 }, async () => {
+// Guests can reach the front desk of a hotel they booked: before arrival,
+// during the stay and for 30 days after checkout or after the hotel's last
+// message. Room service chat is only for the stay itself.
+test('guest chat: front desk before, during and after a stay', { timeout: 600000 }, async () => {
   await withEphemeralWalletDatabase(async () => {
     const { User } = await import('../models/user.schema.js');
     const { Hotel } = await import('../models/hotel.schema.js');
@@ -45,26 +45,36 @@ test('guest chat: locked until check-in, follow-up after checkout', { timeout: 6
     const guestSend = (channel, content) => call(guestMsg.sendGuestMessage, { user: guest, body: { channel, content } });
     const guestRead = async (channel) => (await call(guestMsg.getGuestMessages, { user: guest, query: { channel } })).body.data.map((m) => m.content);
 
-    // Upcoming booking only: locked.
+    // Never booked: nothing to chat with.
+    assert.equal((await ctx()).available, false);
+
+    // Upcoming booking: front desk only, to ask before arriving.
     const room = await Room.create({ hotel: hotel._id, company, roomName: 'R1', roomNumber: '201', type: 'double', price: 100 });
     const day = 86400000;
     const stay = await Booking.create({ user: guestDoc._id, hotel: hotel._id, company, room: room._id, status: 'Confirmed',
       checkIn: new Date(Date.now() + day), checkOut: new Date(Date.now() + 3 * day), guests: { adults: 1, children: 0 }, totalAmount: 200 });
-    assert.equal((await ctx()).available, false, 'not checked in yet');
-    assert.equal((await guestSend('reception', 'hello?')).status, 409);
+    const before = await ctx();
+    assert.equal(before.available, true);
+    assert.equal(before.mode, 'upcoming');
+    assert.equal(before.hotelName, 'Follow Hotel');
+    assert.deepEqual(before.channels.map((c) => c.value), ['reception']);
+    assert.equal((await guestSend('reception', 'Can I arrive late?')).status, 201);
+    assert.equal((await guestSend('room-service', 'tea please')).status, 409, 'room service waits for check-in');
 
     // Checked in: both channels.
     await Booking.updateOne({ _id: stay._id }, { status: 'Checked-In', checkIn: new Date(Date.now() - day) });
     const inHouse = await ctx();
     assert.equal(inHouse.available, true);
-    assert.equal(inHouse.followUp, false);
+    assert.equal(inHouse.mode, 'stay');
     assert.deepEqual(inHouse.channels.map((c) => c.value), ['reception', 'room-service']);
     assert.equal((await guestSend('room-service', 'tea please')).status, 201);
 
-    // Checked out, no message from the hotel: locked again.
-    await Booking.updateOne({ _id: stay._id }, { status: 'Checked-Out' });
-    assert.equal((await ctx()).available, false);
-    assert.equal((await guestSend('reception', 'I forgot my charger')).status, 409, "a past guest can't start a chat");
+    // Just checked out: front desk still open for questions about the stay.
+    await Booking.updateOne({ _id: stay._id }, { status: 'Checked-Out', checkOut: new Date() });
+    const after = await ctx();
+    assert.equal(after.mode, 'past');
+    assert.deepEqual(after.channels.map((c) => c.value), ['reception']);
+    assert.equal((await guestSend('reception', 'I forgot my charger')).status, 201);
 
     // The front desk messages the past guest from the Guests list.
     const sent = await call(staffMsg.sendMessage, { user: reception, body: { hotelId, channel: 'reception', guestUser: String(guestDoc._id), recipientId: String(guestDoc._id), content: 'You left a charger in room 201' } });
@@ -72,17 +82,18 @@ test('guest chat: locked until check-in, follow-up after checkout', { timeout: 6
 
     const follow = await ctx();
     assert.equal(follow.available, true);
-    assert.equal(follow.followUp, true);
+    assert.equal(follow.mode, 'followUp');
     assert.equal(follow.hotelName, 'Follow Hotel');
     assert.deepEqual(follow.channels.map((c) => c.value), ['reception'], 'front desk only');
-    assert.deepEqual(await guestRead('reception'), ['You left a charger in room 201']);
+    assert.ok((await guestRead('reception')).includes('You left a charger in room 201'));
     assert.deepEqual(await guestRead('room-service'), [], 'the old room service thread stays closed');
     assert.equal((await guestSend('room-service', 'more tea')).status, 409);
     const reply = await guestSend('reception', 'Thanks, I will pick it up tomorrow');
     assert.equal(reply.status, 201, reply.body.message);
 
-    // After 30 days without a new hotel message the thread closes.
+    // 30 days after both the stay and the hotel's last message, it closes.
     await Message.collection.updateMany({ hotel: hotel._id }, { $set: { createdAt: new Date(Date.now() - 31 * day) } });
+    await Booking.updateOne({ _id: stay._id }, { checkOut: new Date(Date.now() - 31 * day) });
     assert.equal((await ctx()).available, false);
   });
 });

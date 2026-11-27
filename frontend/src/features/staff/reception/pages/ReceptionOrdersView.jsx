@@ -39,6 +39,13 @@ import { useSocket } from '../../../../core/context/SocketContext';
 import BillPreviewModal from '../../../../shared/components/BillPreviewModal';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 
+// "Rs. 250" or "Rs. 282.50": paisa in full when there are any.
+const rs = (amount) => {
+  const n = Math.round((Number(amount) || 0) * 100) / 100;
+  const d = Number.isInteger(n) ? 0 : 2;
+  return `Rs. ${n.toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d })}`;
+};
+
 const EMPTY_ITEM = { name: '', quantity: 1, price: 0 };
 
 /* ─────────────────────────────────────────────────────────────────
@@ -735,7 +742,7 @@ const OrderCard = ({
             <span className="ro-item-name">{it.quantity}× {it.name}</span>
             {it.price > 0 && (
               <span style={{ fontWeight:600, color:'var(--text-primary,#1e293b)' }}>
-                Rs. {Number(it.price * it.quantity).toLocaleString()}
+                {rs(it.price * it.quantity)}
               </span>
             )}
           </div>
@@ -754,7 +761,7 @@ const OrderCard = ({
       {/* Footer */}
       <div className="ro-card-ft">
         <div className="ro-total-wrap">
-          <span className="ro-total">Rs. {Number(o.totalPrice || 0).toLocaleString()}</span>
+          <span className="ro-total">{rs(o.totalPrice)}</span>
           <span className={`ro-pay-badge ro-pay-badge--${isPaid ? 'paid' : 'unpaid'}`}>
             {isPaid ? '✓ Paid' : 'Unpaid'}
           </span>
