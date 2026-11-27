@@ -58,6 +58,7 @@ import { initSentry, sentryRequestHandler, sentryTracingHandler, sentryErrorHand
 import mongoose from "mongoose";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { createLogger } from "./utils/logger.js";
+import { releaseSelfDeletedAccounts } from "./services/accountIdentity.js";
 
 const logger = createLogger('Server');
 
@@ -472,6 +473,7 @@ const bootstrapServer = async () => {
 
   if (databaseConnected) {
     await seedRoles();
+    await releaseSelfDeletedAccounts();
   } else {
     logger.warn("Skipping initial role seeding because MongoDB is unavailable — will retry in background");
     const retry = setInterval(async () => {
@@ -481,6 +483,7 @@ const bootstrapServer = async () => {
       if (await connectDB()) {
         clearInterval(retry);
         await seedRoles().catch(e => logger.error("Role seeding failed", { message: e?.message }));
+        await releaseSelfDeletedAccounts();
       }
     }, 15000);
     retry.unref?.();
