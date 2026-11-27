@@ -1,0 +1,332 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto, { randomUUID } from 'node:crypto';
+import mongoose from 'mongoose';
+import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
+
+// Guests pay hotels directly: each hotel connects its own Khalti / eSewa
+// merchant account, payments go into it, StayHaven bills its commission
+// monthly, and the hotel returns refunds itself.
+
+const PLATFORM_KHALTI = 'test_wallet_integration_key_never_real';
+const HOTEL_KEY_A = 'hotel_alpha_khalti_secret_000000000001';
+const HOTEL_KEY_B = 'hotel_alpha_khalti_secret_000000000002';
+const HOTEL_ESEWA_SECRET = 'hotel-esewa-secret-01';
+
+// Khalti sandbox stand-in that knows which merchant key owns each payment.
+function installKhalti() {
+  const original = global.fetch;
+  const known = new Set([PLATFORM_KHALTI, HOTEL_KEY_A, HOTEL_KEY_B]);
+  const payments = new Map();
+  const calls = [];
+  let n = 0;
+  const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+  global.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const key = String(init.headers?.Authorization || '').replace(/^Key /, '');
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ path: url.pathname, key, host: url.hostname });
+    if (url.hostname === 'dev.khalti.com') {
+      if (!known.has(key)) return reply(401, { detail: 'Invalid token.', status_code: 401 });
+      if (url.pathname === '/api/v2/epayment/initiate/') {
+        const pidx = `pidx-${++n}`;
+        payments.set(pidx, { key, amount: body.amount, tx: `khalti-tx-${n}` });
+        return reply(200, { pidx, payment_url: `https://test-pay.khalti.com/?pidx=${pidx}`, expires_at: new Date(Date.now() + 1800000).toISOString(), expires_in: 1800 });
+      }
+      if (url.pathname === '/api/v2/epayment/lookup/') {
+        const p = payments.get(body.pidx);
+        // A payment is visible only to the merchant it was made to.
+        if (!p || p.key !== key) return reply(404, { error_key: 'validation_error', detail: 'Not found.' });
+        return reply(200, { pidx: body.pidx, status: 'Completed', total_amount: p.amount, transaction_id: p.tx, fee: 0, refunded: false });
+      }
+    }
+    if (url.hostname === 'rc.esewa.com.np') {
+      const uuid = url.searchParams.get('transaction_uuid');
+      return reply(200, { status: 'COMPLETE', ref_id: `esewa-${uuid}`, transaction_uuid: uuid, product_code: url.searchParams.get('product_code'), total_amount: Number(url.searchParams.get('total_amount')) });
+    }
+    throw new Error(`Blocked network call ${url.href}`);
+  };
+  return { calls, restore() { global.fetch = original; } };
+}
+
+test('guests pay hotels directly; StayHaven bills commission; hotels return refunds', { timeout: 600000 }, async (t) => {
+  await withEphemeralWalletDatabase(async (db) => {
+    const khalti = installKhalti();
+    const previousCard = process.env.ALLOW_HOTEL_CARD_PAYMENTS;
+    delete process.env.ALLOW_HOTEL_CARD_PAYMENTS; // the direct-pay default
+    try {
+      const { walletFixtures } = await import('./helpers/walletFixtures.js');
+      const vault = await import('../services/credentialVault.js');
+      const accounts = await import('../services/hotelGatewayAccounts.js');
+      const service = await import('../services/walletPaymentService.js');
+      const settings = await import('../controllers/hotelPaymentSettingsController.js');
+      const walletCtl = await import('../controllers/walletPaymentController.js');
+      const pub = await import('../controllers/publicBookingController.js');
+      const bookings = await import('../controllers/bookingController.js');
+      const finance = await import('../controllers/finance.controller.js');
+      const refunds = await import('../controllers/hotelRefundController.js');
+      const scope = await import('../controllers/receptionScope.js');
+      const billing = await import('../services/hotelBillingService.js');
+      const { isCollectedByStayHaven } = await import('../services/platformFinance.js');
+      const { HotelGatewayAccount } = await import('../models/hotelGatewayAccount.schema.js');
+      const { WalletPaymentAttempt: Attempt } = await import('../models/walletPaymentAttempt.schema.js');
+      const { Booking } = await import('../models/booking.schema.js');
+      const { PaymentTransaction } = await import('../models/paymentTransaction.schema.js');
+      const { Refund } = await import('../models/refund.model.js');
+      const { Notification } = await import('../models/notification.schema.js');
+      const { User } = await import('../models/user.schema.js');
+      const { Hotel } = await import('../models/hotel.schema.js');
+      const { HotelBill } = await import('../models/hotelBill.schema.js');
+      const { PlatformSettings } = await import('../models/platformSettings.model.js');
+      await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
+
+      const call = (handler, req) => new Promise((resolve, reject) => {
+        const res = {
+          statusCode: 200, headers: {},
+          set(k, v) { this.headers[k] = v; return this; },
+          status(code) { this.statusCode = code; return this; },
+          json(body) { resolve({ status: this.statusCode, body }); return this; },
+          redirect(code, url) { resolve({ status: code, url }); return this; },
+        };
+        Promise.resolve(handler({ params: {}, query: {}, body: {}, headers: {}, get: () => undefined, ip: '127.0.0.1', ...req }, res, (err) => {
+          if (err) resolve({ status: err.statusCode || err.status || 500, body: { message: err.message } });
+          else reject(new Error('next() without error'));
+        })).catch(reject);
+      });
+      const asDesk = async (user, handler, req) => {
+        const full = { params: {}, query: {}, body: {}, headers: {}, get: () => undefined, ip: '127.0.0.1', user, ...req };
+        let ok = false;
+        const early = await new Promise((resolve) => {
+          const res = { status(c) { this.c = c; return this; }, json(b) { resolve({ status: this.c, body: b }); } };
+          scope.attachReceptionScope(full, res, (err) => { if (err) throw err; ok = true; resolve(null); });
+        });
+        if (!ok) return early;
+        return call(handler, full);
+      };
+
+      // A fresh world per scenario: one hotel without any online account yet.
+      const fresh = async () => {
+        await db.reset();
+        const f = await walletFixtures();
+        await HotelGatewayAccount.deleteMany({});
+        const owner = await User.create({ fullname: 'Hotel Owner', username: `own-${randomUUID().slice(0, 6)}`, email: `own-${randomUUID().slice(0, 6)}@x.test`, password: 'isolated-tests-only', companyRole: 'owner', company: f.company });
+        await Hotel.updateOne({ _id: f.hotel._id }, { $set: { owner: owner._id } });
+        const desk = await User.create({ fullname: 'Desk', username: `desk-${randomUUID().slice(0, 6)}`, email: `desk-${randomUUID().slice(0, 6)}@x.test`, password: 'isolated-tests-only', companyRole: 'receptionist', company: f.company, assignedProperties: [f.hotel._id] });
+        return { ...f, owner, desk };
+      };
+      const connect = (f, gateway, body, user = f.owner) => call(settings.connectOnlineAccount, { user, params: { id: String(f.hotel._id), gateway }, body });
+
+      await t.test('keys are stored encrypted and only a working Khalti key is accepted', async () => {
+        const f = await fresh();
+        const sealed = vault.sealSecret('abc-secret-123');
+        assert.notEqual(sealed.data, 'abc-secret-123');
+        assert.equal(vault.openSecret(sealed), 'abc-secret-123');
+        const saved = process.env.PAYMENT_CREDENTIALS_KEY;
+        process.env.PAYMENT_CREDENTIALS_KEY = crypto.randomBytes(32).toString('hex');
+        assert.throws(() => vault.openSecret(sealed), /different storage key/);
+        process.env.PAYMENT_CREDENTIALS_KEY = '';
+        assert.equal(vault.vaultReady(), false);
+        assert.equal((await connect(f, 'khalti', { secretKey: HOTEL_KEY_A })).status, 503, 'no key storage, no connection');
+        process.env.PAYMENT_CREDENTIALS_KEY = saved;
+
+        assert.equal((await connect(f, 'khalti', { secretKey: 'hotel_unknown_key_9999999999999' })).status, 400, 'Khalti rejects the key');
+        assert.equal((await connect(f, 'khalti', { secretKey: 'short' })).status, 400);
+        assert.equal((await connect(f, 'paypal', { secretKey: HOTEL_KEY_A })).status, 400);
+        assert.equal((await connect(f, 'esewa', { secretKey: HOTEL_ESEWA_SECRET, productCode: 'bad code!' })).status, 400);
+        const desk = await connect(f, 'khalti', { secretKey: HOTEL_KEY_A }, f.desk);
+        assert.equal(desk.status, 404, 'front desk staff cannot change where money goes');
+
+        const ok = await connect(f, 'khalti', { secretKey: HOTEL_KEY_A });
+        assert.equal(ok.status, 200);
+        assert.equal(ok.body.data.secretHint, '0001');
+        assert.equal(ok.body.data.usable, true);
+        assert.ok(!JSON.stringify(ok.body).includes(HOTEL_KEY_A), 'the key is never sent back');
+        const raw = await mongoose.connection.collection('hotelgatewayaccounts').findOne({});
+        assert.ok(!JSON.stringify(raw).includes(HOTEL_KEY_A), 'the key is not stored in plain text');
+        const page = await call(settings.getPaymentSettings, { user: f.owner, params: { id: String(f.hotel._id) } });
+        assert.equal(page.body.data.online.accounts[0].gateway, 'khalti');
+        assert.ok(!JSON.stringify(page.body).includes(HOTEL_KEY_A));
+
+        // Replacing keeps the old record (for payments already started), retired.
+        assert.equal((await connect(f, 'khalti', { secretKey: HOTEL_KEY_B })).status, 200);
+        assert.equal(await HotelGatewayAccount.countDocuments({ status: 'active' }), 1);
+        assert.equal(await HotelGatewayAccount.countDocuments({ status: 'retired', retiredReason: 'replaced' }), 1);
+        assert.equal((await call(settings.disconnectOnlineAccount, { user: f.owner, params: { id: String(f.hotel._id), gateway: 'khalti' } })).status, 200);
+        assert.equal((await call(settings.disconnectOnlineAccount, { user: f.owner, params: { id: String(f.hotel._id), gateway: 'khalti' } })).status, 404);
+      });
+
+      await t.test('a guest pays the hotel\'s own Khalti account, never StayHaven\'s', async () => {
+        const f = await fresh();
+        // Not connected: the hotel does not offer Khalti and checkout refuses it.
+        const cfg0 = await call(walletCtl.walletConfig, { query: { hotel: String(f.hotel._id) } });
+        assert.equal(cfg0.body.data.khalti.enabled, false);
+        assert.equal(cfg0.body.data.stripe.enabled, false);
+        await assert.rejects(service.createWalletBooking({ user: f.user, body: { ...f.body, paymentMethod: 'khalti' }, idempotencyKey: randomUUID() }), /does not take Khalti/);
+        assert.equal(await Booking.countDocuments(), 0);
+
+        await connect(f, 'khalti', { secretKey: HOTEL_KEY_A });
+        const cfg = await call(walletCtl.walletConfig, { query: { hotel: String(f.hotel._id) } });
+        assert.equal(cfg.body.data.khalti.enabled, true);
+        assert.equal(cfg.body.data.esewa.enabled, false);
+        assert.equal(cfg.body.data.paidTo, 'hotel');
+
+        khalti.calls.length = 0;
+        const res = await service.createWalletBooking({ user: f.user, body: { ...f.body, paymentMethod: 'khalti' }, idempotencyKey: randomUUID() });
+        const attempt = await Attempt.findById(res.paymentAttemptId);
+        assert.equal(attempt.collector, 'hotel');
+        assert.ok(attempt.gatewayAccount);
+        assert.deepEqual(khalti.calls.map((c) => c.key), [HOTEL_KEY_A], 'initiated with the hotel key');
+
+        // The hotel changes its key while the guest is still paying: the payment
+        // is still checked against the account it was made to.
+        await connect(f, 'khalti', { secretKey: HOTEL_KEY_B });
+        const done = await service.reconcilePayment(attempt._id);
+        assert.equal(done.status, 'succeeded');
+        assert.equal(khalti.calls.at(-1).key, HOTEL_KEY_A);
+        assert.ok(!khalti.calls.some((c) => c.key === PLATFORM_KHALTI && c.path.includes('initiate')), 'StayHaven\'s account was never used');
+        const booking = await Booking.findById(attempt.targetId).lean();
+        assert.equal(booking.paymentCollector, 'hotel');
+        assert.equal(booking.status, 'Confirmed');
+        assert.equal(isCollectedByStayHaven(booking), false);
+        const capture = await PaymentTransaction.findOne({ booking: booking._id, type: 'capture' }).lean();
+        assert.equal(capture.collectedBy, 'hotel');
+        // The next payment uses the new key.
+        khalti.calls.length = 0;
+        const later = await service.initiateWalletTarget({ user: f.user, targetId: String((await f.order())._id), gateway: 'khalti', idempotencyKey: randomUUID() });
+        assert.equal(later.requiresRedirect, true);
+        assert.equal(khalti.calls[0].key, HOTEL_KEY_B);
+      });
+
+      await t.test('sandbox keys stop taking payments when StayHaven goes live', async () => {
+        const f = await fresh();
+        await connect(f, 'khalti', { secretKey: HOTEL_KEY_A });
+        process.env.KHALTI_ENV = 'production';
+        process.env.SERVER_URL = 'https://api.example.test';
+        process.env.CLIENT_URL = 'https://app.example.test';
+        try {
+          const page = await call(settings.getPaymentSettings, { user: f.owner, params: { id: String(f.hotel._id) } });
+          const acc = page.body.data.online.accounts[0];
+          assert.equal(acc.usable, false);
+          assert.equal(acc.needsReconnect, true);
+          await assert.rejects(accounts.accountForNewPayment(f.hotel._id, 'khalti'), /does not take Khalti/);
+        } finally {
+          process.env.KHALTI_ENV = 'sandbox';
+          process.env.SERVER_URL = 'http://wallet-tests.invalid';
+          process.env.CLIENT_URL = 'http://wallet-tests.invalid';
+        }
+      });
+
+      await t.test('eSewa callbacks are verified with the hotel\'s own secret', async () => {
+        const f = await fresh();
+        const ok = await connect(f, 'esewa', { secretKey: HOTEL_ESEWA_SECRET, productCode: 'HOTELCODE1' });
+        assert.equal(ok.status, 200);
+        const res = await service.createWalletBooking({ user: f.user, body: { ...f.body, paymentMethod: 'esewa' }, idempotencyKey: randomUUID() });
+        assert.equal(res.formData.product_code, 'HOTELCODE1', 'money goes to the hotel\'s eSewa merchant');
+        const sign = (secret, data) => {
+          const fields = 'transaction_code,status,total_amount,transaction_uuid,product_code,signed_field_names';
+          const payload = { transaction_code: 'ESW123', status: 'COMPLETE', total_amount: res.formData.total_amount, transaction_uuid: res.formData.transaction_uuid, product_code: 'HOTELCODE1', signed_field_names: fields, ...data };
+          payload.signature = crypto.createHmac('sha256', secret).update(fields.split(',').map((k) => `${k}=${payload[k]}`).join(',')).digest('base64');
+          return Buffer.from(JSON.stringify(payload)).toString('base64');
+        };
+        // Signed with StayHaven's secret: not this hotel's account, so not trusted.
+        const forged = await call(walletCtl.handleEsewaCallback, { query: { data: sign('wallet-integration-only') } });
+        assert.equal(forged.status, 303);
+        assert.match(forged.url, /status=invalid/);
+        assert.equal((await Attempt.findById(res.paymentAttemptId)).status, 'pending');
+        const real = await call(walletCtl.handleEsewaCallback, { query: { data: sign(HOTEL_ESEWA_SECRET) } });
+        assert.equal(real.status, 303);
+        assert.match(real.url, new RegExp(`attempt=${res.paymentAttemptId}`));
+        assert.equal((await Attempt.findById(res.paymentAttemptId)).status, 'succeeded');
+      });
+
+      await t.test('cards are refused for hotel payments unless switched on', async () => {
+        const f = await fresh();
+        const r = await call(pub.createBookingWithPayment, { user: f.user, body: { ...f.body, paymentMethod: 'card' } });
+        assert.equal(r.status, 409);
+        assert.match(r.body.message, /Card payments are not available/);
+        assert.equal(await Booking.countDocuments(), 0);
+      });
+
+      await t.test('commission bill: hotel-collected stays and late cancellations, not StayHaven-collected ones', async () => {
+        const f = await fresh();
+        await PlatformSettings.updateOne({ _id: 'singleton' }, { $set: { globalCommissionRate: 15 } }, { upsert: true });
+        const month = new Date(Date.UTC(2026, 9, 10)); // October 2026
+        const base = { user: f.user._id, hotel: f.hotel._id, company: f.company, room: f.room._id, bookingSource: 'web', currency: 'NPR', guestInfo: { name: 'G', email: 'g@x.test', phone: '1' }, guests: { adults: 1 },
+          priceBreakdown: { subtotalPaisa: 200000, taxPaisa: 26000, totalPaisa: 226000, taxRate: 13 }, totalAmount: 2260, checkIn: new Date(month.getTime() - 2 * 86400000), checkOut: month };
+        const own = await Booking.create({ ...base, status: 'Checked-Out', paymentStatus: 'paid', paymentMethod: 'khalti', paymentCollector: 'hotel', confirmationCode: 'SH-OWN' });
+        await Booking.create({ ...base, status: 'Checked-Out', paymentStatus: 'paid', paymentMethod: 'khalti', confirmationCode: 'SH-OLD' }); // before hotels had accounts: StayHaven collected
+        const late = await Booking.create({ ...base, status: 'Cancelled', paymentStatus: 'paid', paymentMethod: 'esewa', paymentCollector: 'hotel', cancelledAt: month, confirmationCode: 'SH-LATE' });
+        const early = await Booking.create({ ...base, status: 'Cancelled', paymentStatus: 'paid', paymentMethod: 'esewa', paymentCollector: 'hotel', cancelledAt: month, confirmationCode: 'SH-EARLY' });
+        await Refund.create({ booking: late._id, hotel: f.hotel._id, guest: f.user._id, amount: 1130, reason: 'guest_request', payer: 'hotel' }); // 50% back
+        await Refund.create({ booking: early._id, hotel: f.hotel._id, guest: f.user._id, amount: 2260, reason: 'guest_request', payer: 'hotel' }); // all back
+        await billing.generateBills('2026-10', { now: new Date(Date.UTC(2026, 10, 1, 3)), hotelId: f.hotel._id });
+        const bill = await HotelBill.findOne({ hotel: f.hotel._id, periodKey: '2026-10' }).lean();
+        const refs = bill.lines.map((l) => l.reference).sort();
+        assert.deepEqual(refs, ['SH-LATE', 'SH-OWN']);
+        const stay = bill.lines.find((l) => l.reference === 'SH-OWN');
+        assert.equal(stay.kind, 'stay');
+        assert.equal(stay.commissionPaisa, 30000, '15% of Rs 2,000 room price');
+        const lateLine = bill.lines.find((l) => l.reference === 'SH-LATE');
+        assert.equal(lateLine.kind, 'late_cancellation');
+        assert.equal(lateLine.keptPaisa, 113000);
+        assert.equal(lateLine.roomChargePaisa, 100000);
+        assert.equal(lateLine.commissionPaisa, 15000, 'commission only on the half the hotel kept');
+        assert.equal(bill.vatPaisa, Math.round((45000 * 13) / 100));
+        assert.ok(own);
+      });
+
+      await t.test('the hotel returns refunds for money it received', async () => {
+        const f = await fresh();
+        await connect(f, 'khalti', { secretKey: HOTEL_KEY_A });
+        const res = await service.createWalletBooking({ user: f.user, body: { ...f.body, paymentMethod: 'khalti' }, idempotencyKey: randomUUID() });
+        await service.reconcilePayment(res.paymentAttemptId);
+        const attempt = await Attempt.findById(res.paymentAttemptId);
+        const booking = await Booking.findById(attempt.targetId);
+        assert.equal(booking.paymentCollector, 'hotel');
+
+        const cancelled = await call(bookings.cancelBooking, { user: f.user, params: { id: String(booking._id) }, body: { reason: 'Plans changed' } });
+        assert.equal(cancelled.status, 200);
+        assert.equal(cancelled.body.refund.amount, 2260, 'cancelled 30 days ahead: full refund');
+        assert.equal(cancelled.body.refund.payer, 'hotel');
+        const refund = await Refund.findOne({ booking: booking._id }).lean();
+        assert.equal(refund.payer, 'hotel');
+        const notices = await Notification.find({ title: /Refund to send/ }).lean();
+        assert.deepEqual(notices.map((n) => String(n.user)).sort(), [String(f.owner._id), String(f.desk._id)].sort(), 'front desk and owner are told to send it back');
+
+        // StayHaven's finance team can't mark it paid: it never had the money.
+        const sa = await call(finance.updateRefundStatus, { user: f.owner, params: { id: String(refund._id) }, body: { status: 'approved' } });
+        assert.equal(sa.status, 409);
+
+        const list = await asDesk(f.desk, refunds.listHotelRefunds, {});
+        assert.equal(list.status, 200);
+        assert.equal(list.body.summary.toReturnCount, 1);
+        assert.equal(list.body.data[0].status, 'to_return');
+        assert.equal(list.body.data[0].booking.reference, booking.confirmationCode);
+
+        assert.equal((await asDesk(f.desk, refunds.markRefundReturned, { params: { id: String(refund._id) }, body: { method: 'khalti' } })).status, 400, 'reference required');
+        assert.equal((await asDesk(f.desk, refunds.markRefundReturned, { params: { id: String(refund._id) }, body: { method: 'paypal', reference: 'X123' } })).status, 400);
+        const done = await asDesk(f.desk, refunds.markRefundReturned, { params: { id: String(refund._id) }, body: { method: 'khalti', reference: 'KH-REF-778' } });
+        assert.equal(done.status, 200);
+        assert.equal(done.body.data.status, 'returned');
+        assert.equal((await asDesk(f.desk, refunds.markRefundReturned, { params: { id: String(refund._id) }, body: { method: 'cash' } })).status, 409, 'only once');
+        const tx = await PaymentTransaction.findOne({ booking: booking._id, type: 'refund' }).lean();
+        assert.equal(tx.amount, 2260);
+        assert.equal(tx.collectedBy, 'hotel');
+        assert.equal(tx.status, 'refunded');
+        assert.equal((await Booking.findById(booking._id)).paymentStatus, 'refunded');
+        assert.ok(await Notification.exists({ user: f.user._id, title: 'Your refund has been sent' }));
+
+        // Another company's desk can't see or mark it.
+        const otherCompany = new mongoose.Types.ObjectId();
+        const stranger = await User.create({ fullname: 'Other Desk', username: `od-${randomUUID().slice(0, 6)}`, email: `od-${randomUUID().slice(0, 6)}@x.test`, password: 'isolated-tests-only', companyRole: 'owner', company: otherCompany });
+        const foreignHotel = await Hotel.create({ company: otherCompany, owner: stranger._id, name: 'Other', description: 'x', category: 'Hotel', starRating: 3, location: { city: 'K', address: 'x' }, contact: { phone: '1', email: 'o@x.test' }, images: ['https://x.invalid/a.jpg'], priceRange: { min: 1, max: 2 }, status: 'approved', isActive: true });
+        assert.ok(foreignHotel);
+        const theirs = await asDesk(stranger, refunds.listHotelRefunds, { query: { status: 'done' } });
+        assert.equal(theirs.body.data.length, 0);
+      });
+    } finally {
+      if (previousCard === undefined) delete process.env.ALLOW_HOTEL_CARD_PAYMENTS; else process.env.ALLOW_HOTEL_CARD_PAYMENTS = previousCard;
+      khalti.restore();
+    }
+  });
+});

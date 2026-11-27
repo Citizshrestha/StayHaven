@@ -69,6 +69,13 @@ const refundSchema = new mongoose.Schema(
     khaltiRefRef: {
       type: String,
     },
+    // Who returns the money: whoever received it. 'hotel' when the guest paid
+    // the hotel (its own Khalti/eSewa, bank, QR or desk); 'stayhaven' for older
+    // online payments that went through StayHaven. Unset on older refunds = stayhaven.
+    payer: { type: String, enum: ["hotel", "stayhaven"] },
+    // How the hotel sent it back, and its reference (receipt or transaction id).
+    refundMethod: { type: String, enum: ["khalti", "esewa", "bank-transfer", "cash"] },
+    refundReference: { type: String, trim: true, maxlength: 100 },
     rejectionReason: {
       type: String,
       maxlength: 500,

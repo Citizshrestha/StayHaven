@@ -75,6 +75,10 @@ const bookingSchema = new mongoose.Schema({
   },
   paymentReference: { type: String },
   paymentMethod: { type: String },
+  // Whose account the guest's online payment went to. Set from now on: 'hotel'
+  // (the hotel's own Khalti/eSewa). Unset on older bookings, where online
+  // payments went to StayHaven (see platformFinance.isCollectedByStayHaven).
+  paymentCollector: { type: String, enum: ['hotel', 'stayhaven'] },
   paidAmount: { type: Number, default: 0 },
   paidAt: { type: Date },
   paymentHoldExpiresAt: { type: Date },

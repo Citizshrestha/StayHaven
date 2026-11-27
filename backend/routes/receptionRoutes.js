@@ -137,6 +137,7 @@ import {
 import { preventDoubleCheckIn } from "../middleware/conflictResolution.js";
 import { csrfProtection } from "../middleware/csrf.js";
 import { attachReceptionScope } from "../controllers/receptionScope.js";
+import { listHotelRefunds, markRefundReturned } from "../controllers/hotelRefundController.js";
 
 const router = Router();
 
@@ -505,6 +506,19 @@ router.get(
   "/billing/methods",
   authorize("manager", "hoteladmin", "owner"),
   getBillingMethods
+);
+
+// Refunds the hotel owes guests (it received their money directly).
+router.get(
+  "/refunds",
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  listHotelRefunds
+);
+router.post(
+  "/refunds/:id/returned",
+  receptionWriteLimiter,
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  markRefundReturned
 );
 
 router.get(

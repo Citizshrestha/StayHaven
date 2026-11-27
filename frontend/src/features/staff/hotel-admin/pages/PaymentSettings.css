@@ -74,6 +74,27 @@
 .ps-ok { color: var(--ha-success-text); }
 .ps-warn svg, .ps-ok svg { flex: none; margin-top: 2px; }
 
+/* Online payment accounts */
+.ps-online-list { display: flex; flex-direction: column; border: 1px solid var(--ha-border); border-radius: var(--ha-radius-md); overflow: hidden; }
+.ps-online-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--ha-surface); }
+.ps-online-row + .ps-online-row { border-top: 1px solid var(--ha-border); }
+.ps-online-row__icon { flex: none; width: 36px; height: 36px; border-radius: var(--ha-radius-md); display: grid; place-items: center; background: var(--ha-surface-sunken); color: var(--ha-text-muted); }
+.ps-online-row__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ps-online-row__name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--ha-text); }
+.ps-online-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; color: var(--ha-text-subtle); }
+.ps-online-row__meta svg { flex: none; }
+.ps-online-row__actions { display: flex; gap: 6px; flex: none; }
+.ps-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ha-text-muted); }
+.ps-online-form { display: flex; flex-direction: column; gap: 14px; }
+.ps-secret { position: relative; }
+.ps-secret .ha-input { padding-right: 44px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ps-secret__toggle {
+  position: absolute; right: 4px; top: 26px; width: 36px; height: 36px; display: grid; place-items: center;
+  border: 0; background: transparent; color: var(--ha-text-subtle); border-radius: var(--ha-radius-sm); cursor: pointer;
+}
+.ps-secret__toggle:hover { color: var(--ha-text); }
+.ps-secret__toggle:focus-visible { outline: none; box-shadow: var(--ha-focus-ring); }
+
 @media (max-width: 900px) {
   .ps-qr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -86,4 +107,10 @@
   .ps-editor { grid-template-columns: minmax(0, 1fr); }
   .ps-editor__image > img, .ps-editor__image > svg { max-width: 220px; margin: 0 auto; }
   .ps-card__actions .ha-btn { flex: 1; height: 44px; }
+}
+
+@media (max-width: 560px) {
+  .ps-online-row { flex-wrap: wrap; }
+  .ps-online-row__actions { width: 100%; }
+  .ps-online-row__actions .ha-btn { flex: 1; }
 }

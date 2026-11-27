@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import './BillingView.css';
 import * as receptionApi from '../../../../core/api/services/reception.service';
+import RefundsToReturn from './RefundsToReturn';
 import BankTransferReview from './BankTransferReview';
 import { bookingRef } from '../../../../core/utils/bookingRef';
 import { getActiveProperty } from '../../../../core/utils/authSession';
@@ -230,6 +231,8 @@ const BillingView = () => {
                     </div>
                 </div>
             </div>
+
+            <RefundsToReturn />
 
             <BankTransferReview onSettled={loadInvoices} />
 

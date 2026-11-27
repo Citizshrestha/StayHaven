@@ -1,3 +1,4 @@
+import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from './platformFinance.js';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { CardPaymentAttempt as Attempt } from '../models/cardPaymentAttempt.schema.js';
@@ -54,6 +55,8 @@ async function payable(type, target, company) {
 
 export async function initiateCardTarget({ user, targetId }) {
   const { type, target } = await ownedTarget(user._id, targetId);
+  // Orders, invoices and room-service bills are the hotel's money.
+  if (!hotelCardPaymentsAllowed()) throw new AppError(HOTEL_CARD_REFUSAL, 409);
   const hotel = await Hotel.findById(target.hotel).select('company');
   if (!hotel?.company) throw new AppError('Hotel account is unavailable', 409);
   const amountPaisa = await payable(type, target, hotel.company);

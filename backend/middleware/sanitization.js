@@ -102,7 +102,7 @@ const deepSanitize = (obj, allowLimitedHtml = false, path = "") => {
     for (const [key, value] of Object.entries(obj)) {
       // Check if key itself is malicious
       if (['__proto__', 'prototype', 'constructor'].includes(key) || key.startsWith('$') || key.includes('.')) continue;
-      if (/^(password|currentPassword|newPassword|confirmPassword|credential|token|resetToken)$/i.test(key)) {
+      if (/^(password|currentPassword|newPassword|confirmPassword|credential|token|resetToken|secretKey)$/i.test(key)) {
         sanitized[key] = value;
         continue;
       }

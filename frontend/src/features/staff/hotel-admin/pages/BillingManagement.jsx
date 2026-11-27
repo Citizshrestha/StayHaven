@@ -31,7 +31,8 @@ import useDebouncedValue from '../hooks/useDebouncedValue';
 import useTableControls from '../hooks/useTableControls';
 import { exportToCsv } from '../utils/csv';
 import { escapeHtml } from '../utils/html';
-import { getBillingSummary, getInvoices, getBillingMethods, getBillingTransactions } from '../services/billingApi';
+import { getBillingSummary, getInvoices, getBillingMethods, getBillingTransactions, getHotelRefunds } from '../services/billingApi';
+import RefundsPanel from '../components/RefundsPanel';
 import useHotelId from '../hooks/useHotelId';
 import { shortRef } from '../../../../core/utils/bookingRef';
 
@@ -41,6 +42,7 @@ const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'nume
 const TABS = [
   { value: 'invoices', label: 'Invoices' },
   { value: 'transactions', label: 'Transactions' },
+  { value: 'refunds', label: 'Refunds' },
   { value: 'methods', label: 'Payment Methods' },
 ];
 
@@ -92,6 +94,15 @@ export default function BillingManagement() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeInvoice, setActiveInvoice] = useState(null);
+
+  // Refunds this hotel still has to send back (guests paid the hotel directly).
+  const [refundsDue, setRefundsDue] = useState(null);
+  const loadRefundsDue = useCallback(() => {
+    getHotelRefunds({ ...(hotelId ? { hotelId } : {}), status: 'open', limit: 1 })
+      .then((r) => setRefundsDue(r.summary || null))
+      .catch(() => setRefundsDue(null));
+  }, [hotelId]);
+  useEffect(() => { loadRefundsDue(); }, [loadRefundsDue]);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
@@ -235,6 +246,17 @@ export default function BillingManagement() {
           </>
         }
       />
+
+      {refundsDue?.toReturnCount > 0 && tab !== 'refunds' && (
+        <div className="ha-alert ha-alert--danger" role="status" style={{ marginBottom: 16, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <span>
+            {refundsDue.toReturnCount === 1
+              ? `You owe a guest a refund of ${rs(refundsDue.toReturnAmount)}.`
+              : `You owe ${refundsDue.toReturnCount} guests refunds of ${rs(refundsDue.toReturnAmount)} in total.`}
+          </span>
+          <Button size="sm" variant="secondary" onClick={() => setTab('refunds')}>See refunds</Button>
+        </div>
+      )}
 
       {error && !loading && (
         <ErrorState title="Could not load billing" description={error} onRetry={fetchAll} />
@@ -385,6 +407,8 @@ export default function BillingManagement() {
           )}
         </>
       )}
+
+      {tab === 'refunds' && <RefundsPanel hotelId={hotelId || undefined} onChanged={loadRefundsDue} />}
 
       {/* Payment methods — live aggregation over Invoice */}
       {tab === 'methods' && (

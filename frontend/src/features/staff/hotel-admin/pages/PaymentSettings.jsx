@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { AlertTriangle, CheckCircle2, ImagePlus, Landmark, Pencil, QrCode, Trash2, Wallet } from 'lucide-react';
-import { getPaymentSettings, saveBankAccount, savePaymentQr, deletePaymentQr } from '../services/paymentSettingsApi';
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, ImagePlus, KeyRound, Landmark, Pencil, QrCode, Trash2, Wallet, Zap } from 'lucide-react';
+import { getPaymentSettings, saveBankAccount, savePaymentQr, deletePaymentQr, connectOnlinePayments, disconnectOnlinePayments } from '../services/paymentSettingsApi';
 import { prepareQrImage } from '../utils/qrImage';
 import useHotelId from '../hooks/useHotelId';
-import { PageHeader, Button, Input, Modal, ConfirmModal, EmptyState, ErrorState, Skeleton } from '../components/ui';
+import { PageHeader, Button, Input, Modal, ConfirmModal, EmptyState, ErrorState, Skeleton, Badge } from '../components/ui';
 import '../styles/hotel-admin-tokens.css';
 import './PaymentSettings.css';
 
@@ -195,6 +195,187 @@ function QrTile({ provider, label, qr, onEdit, onRemove }) {
   );
 }
 
+
+// ── Online payments to the hotel's own Khalti / eSewa merchant account ──
+const ONLINE_COPY = {
+  khalti: {
+    label: 'Khalti',
+    where: 'Khalti merchant dashboard → Keys → Live secret key',
+    whereTest: 'test-admin.khalti.com → Keys → Test secret key',
+  },
+  esewa: {
+    label: 'eSewa',
+    where: 'the merchant code and secret key eSewa sent when your merchant account was approved',
+    whereTest: 'eSewa’s test merchant: code EPAYTEST and the public test secret from eSewa’s developer docs',
+  },
+};
+
+function OnlineConnectModal({ hotelId, gateway, environment, current, onClose, onSaved }) {
+  const copy = ONLINE_COPY[gateway];
+  const [secretKey, setSecretKey] = useState('');
+  const [productCode, setProductCode] = useState(current?.productCode || '');
+  const [show, setShow] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const test = environment === 'sandbox';
+
+  const submit = async (e) => {
+    e?.preventDefault();
+    const found = {};
+    if (gateway === 'esewa' && !/^[A-Za-z0-9_-]{1,100}$/.test(productCode.trim())) found.productCode = 'Enter your eSewa merchant code';
+    if (secretKey.trim().length < (gateway === 'khalti' ? 20 : 12)) found.secretKey = `Paste the full ${copy.label} secret key`;
+    setErrors(found);
+    if (Object.keys(found).length) return;
+    setSaving(true);
+    try {
+      const body = { secretKey: secretKey.trim(), ...(gateway === 'esewa' ? { productCode: productCode.trim() } : {}) };
+      const { data } = await connectOnlinePayments(hotelId, gateway, body);
+      toast.success(data.message || `${copy.label} connected`);
+      onSaved(data.data);
+    } catch (err) {
+      const message = errMessage(err, `Could not connect ${copy.label}`);
+      setErrors({ secretKey: message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={current ? `Change ${copy.label} keys` : `Connect ${copy.label}`}
+      busy={saving}
+      footer={(
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button onClick={submit} loading={saving}>{gateway === 'khalti' ? 'Check and connect' : 'Connect'}</Button>
+        </>
+      )}
+    >
+      <form className="ps-online-form" onSubmit={submit} noValidate>
+        <p className="ps-note">
+          Guests who pay with {copy.label} pay straight into this account. You’ll find the {test ? 'test keys in ' : 'keys in '}
+          {test ? copy.whereTest : copy.where}.
+        </p>
+        {test && (
+          <p className="ps-warn" role="status"><AlertTriangle size={14} aria-hidden="true" /><span>StayHaven is in test mode, so use your {copy.label} <strong>test</strong> keys. Live keys are needed once StayHaven goes live.</span></p>
+        )}
+        {gateway === 'esewa' && (
+          <Input label="Merchant code" value={productCode} onChange={(e) => { setProductCode(e.target.value); setErrors((x) => ({ ...x, productCode: undefined })); }}
+            error={errors.productCode} maxLength={100} autoComplete="off" spellCheck={false} required />
+        )}
+        <div className="ps-secret">
+          <Input
+            label="Secret key"
+            type={show ? 'text' : 'password'}
+            value={secretKey}
+            onChange={(e) => { setSecretKey(e.target.value); setErrors((x) => ({ ...x, secretKey: undefined })); }}
+            error={errors.secretKey}
+            hint={current?.secretHint ? `Saved key ends in ${current.secretHint}. Paste a new key to replace it.` : 'Stored encrypted. Nobody can see it again after saving, including you.'}
+            maxLength={512}
+            autoComplete="off"
+            spellCheck={false}
+            required
+          />
+          <button type="button" className="ps-secret__toggle" onClick={() => setShow((v) => !v)} aria-label={show ? 'Hide key' : 'Show key'} aria-pressed={show}>
+            {show ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+          </button>
+        </div>
+        <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+      </form>
+    </Modal>
+  );
+}
+
+function OnlineRow({ gateway, info, account, storageReady, onConnect, onRemove }) {
+  const copy = ONLINE_COPY[gateway];
+  let state;
+  if (!account) state = { tone: 'neutral', text: 'Not connected' };
+  else if (account.needsReconnect) state = { tone: 'warning', text: 'Test keys: reconnect with live keys' };
+  else if (account.usable) state = { tone: 'success', text: account.environment === 'sandbox' ? 'Connected (test)' : 'Connected' };
+  else state = { tone: 'warning', text: 'Connected, not taking payments' };
+  const blocked = !info?.available || !storageReady;
+  return (
+    <div className="ps-online-row">
+      <span className="ps-online-row__icon" aria-hidden="true"><Wallet size={18} /></span>
+      <div className="ps-online-row__body">
+        <span className="ps-online-row__name">{copy.label} <Badge tone={state.tone}>{state.text}</Badge></span>
+        {account ? (
+          <span className="ps-online-row__meta">
+            <KeyRound size={13} aria-hidden="true" />
+            {gateway === 'esewa' && account.productCode ? <>Merchant {account.productCode}, key </> : <>Key </>}
+            {account.secretHint ? <>ending in <span className="ps-mono">{account.secretHint}</span></> : 'saved'}
+            {account.connectedAt ? <>, connected {dateText(account.connectedAt)}</> : null}
+          </span>
+        ) : (
+          <span className="ps-online-row__meta">{blocked
+            ? (!storageReady ? 'StayHaven has not finished setting up secure key storage yet.' : `StayHaven has not switched on ${copy.label} yet.`)
+            : `Guests can’t pay you with ${copy.label} online until you connect your merchant account.`}</span>
+        )}
+      </div>
+      <div className="ps-online-row__actions">
+        <Button variant={account ? 'secondary' : 'primary'} size="sm" onClick={onConnect} disabled={blocked}>
+          {account ? 'Change keys' : 'Connect'}
+        </Button>
+        {account && <Button variant="ghost" size="sm" onClick={onRemove} aria-label={`Remove ${copy.label}`}><Trash2 size={14} aria-hidden="true" />Remove</Button>}
+      </div>
+    </div>
+  );
+}
+
+function OnlinePaymentsCard({ hotelId, online, onChange }) {
+  const [connecting, setConnecting] = useState(null);
+  const [removing, setRemoving] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const byGateway = Object.fromEntries((online?.accounts || []).map((a) => [a.gateway, a]));
+  const infoOf = (g) => (online?.gateways || []).find((x) => x.id === g);
+  const remove = async () => {
+    setBusy(true);
+    try {
+      const { data } = await disconnectOnlinePayments(hotelId, removing);
+      toast.success(data.message || 'Removed');
+      onChange((o) => ({ ...o, accounts: o.accounts.filter((a) => a.gateway !== removing) }));
+      setRemoving(null);
+    } catch (err) {
+      toast.error(errMessage(err, 'Could not remove it'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="ha-card ha-card--pad ps-card" aria-labelledby="ps-online-title">
+      <div className="ps-card__head">
+        <span className="ps-card__icon" aria-hidden="true"><Zap size={18} /></span>
+        <div>
+          <h2 className="ps-card__title" id="ps-online-title">Instant online payments</h2>
+          <p className="ps-card__sub">Connect your own Khalti or eSewa merchant account. Guests pay you directly and bookings confirm straight away. StayHaven never holds your money; it bills its commission once a month.</p>
+        </div>
+      </div>
+      <div className="ps-online-list">
+        {['khalti', 'esewa'].map((g) => (
+          <OnlineRow key={g} gateway={g} info={infoOf(g)} account={byGateway[g]} storageReady={online?.storageReady !== false}
+            onConnect={() => setConnecting(g)} onRemove={() => setRemoving(g)} />
+        ))}
+      </div>
+      {connecting && (
+        <OnlineConnectModal hotelId={hotelId} gateway={connecting} environment={infoOf(connecting)?.environment} current={byGateway[connecting]}
+          onClose={() => setConnecting(null)}
+          onSaved={(acc) => { onChange((o) => ({ ...o, accounts: [...(o.accounts || []).filter((a) => a.gateway !== acc.gateway), acc] })); setConnecting(null); }} />
+      )}
+      <ConfirmModal
+        isOpen={Boolean(removing)}
+        onClose={() => !busy && setRemoving(null)}
+        onConfirm={remove}
+        loading={busy}
+        title={`Remove ${removing ? ONLINE_COPY[removing].label : ''}?`}
+        message="Guests will no longer be able to pay you with it online. Payments already made or in progress still reach your account."
+        confirmText="Remove"
+      />
+    </section>
+  );
+}
+
 export default function PaymentSettings() {
   const hotelId = useHotelId();
   const [state, setState] = useState({ loading: true, error: null, data: null });
@@ -230,7 +411,7 @@ export default function PaymentSettings() {
     }
   };
 
-  const header = <PageHeader title="Payment Settings" subtitle="How guests pay your hotel directly. Each payment stays pending until your team confirms it in Billing & Payments." />;
+  const header = <PageHeader title="Payment Settings" subtitle="How guests pay your hotel. Every payment goes straight to your own accounts; StayHaven bills its commission once a month." />;
   if (!hotelId) return <div className="ps-page">{header}<EmptyState title="No hotel selected" description="Sign in with an account that is assigned to a hotel." /></div>;
   if (state.loading && !state.data) {
     return (
@@ -242,24 +423,28 @@ export default function PaymentSettings() {
   }
   if (state.error) return <div className="ps-page">{header}<div className="ha-card"><ErrorState description={state.error} onRetry={load} /></div></div>;
 
-  const { bankAccount, qrs, providers } = state.data;
+  const { bankAccount, qrs, providers, online } = state.data;
   const byProvider = Object.fromEntries(qrs.map((q) => [q.provider, q]));
-  const ways = [bankAccount.enabled && 'bank transfer', ...providers.filter((p) => byProvider[p.id]).map((p) => (/QR$/.test(p.label) ? p.label : `${p.label} QR`))].filter(Boolean);
+  const onlineWays = (online?.accounts || []).filter((a) => a.usable).map((a) => `${ONLINE_COPY[a.gateway].label} online`);
+  const ways = [...onlineWays, bankAccount.enabled && 'bank transfer', ...providers.filter((p) => byProvider[p.id]).map((p) => (/QR$/.test(p.label) ? p.label : `${p.label} QR`))].filter(Boolean);
+  const setOnline = (fn) => setState((s) => ({ ...s, data: { ...s.data, online: fn(s.data.online || {}) } }));
 
   return (
     <div className="ps-page">
       {header}
       <div className={`ps-status ${ways.length ? 'ps-status--on' : 'ps-status--off'}`} role="status">
         {ways.length ? <CheckCircle2 size={18} aria-hidden="true" /> : <AlertTriangle size={18} aria-hidden="true" />}
-        <span>{ways.length ? `Guests can pay you by ${ways.join(', ')}.` : 'Guests cannot pay you directly yet. Add a QR or turn on bank transfer.'}</span>
+        <span>{ways.length ? `Guests can pay you by ${ways.join(', ')}.` : 'Guests cannot pay you yet. Connect Khalti or eSewa, add a QR or turn on bank transfer.'}</span>
       </div>
+
+      <OnlinePaymentsCard hotelId={hotelId} online={online} onChange={setOnline} />
 
       <section className="ha-card ha-card--pad ps-card" aria-labelledby="ps-qr-title">
         <div className="ps-card__head">
           <span className="ps-card__icon" aria-hidden="true"><QrCode size={18} /></span>
           <div>
             <h2 className="ps-card__title" id="ps-qr-title">Payment QR codes</h2>
-            <p className="ps-card__sub">Guests scan one of these from the booking and bill screens, pay, then enter the transaction ID.</p>
+            <p className="ps-card__sub">Guests scan one of these from the booking and bill screens, pay, then enter the transaction ID. Your team confirms each one in Billing & Payments.</p>
           </div>
         </div>
         <div className="ps-qr-grid">
