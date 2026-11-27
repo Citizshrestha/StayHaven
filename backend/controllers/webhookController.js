@@ -7,6 +7,7 @@ import { Room } from "../models/room.schema.js";
 import { ActivityLog } from "../models/activityLog.schema.js";
 import { emitToHotel } from "../config/socket.js";
 import { sendBookingConfirmationEmail } from "../services/bookingConfirmationService.js";
+import { announceNewBooking } from "../services/bookingAlerts.js";
 import {
   verifyStripePayment,
 } from "../services/paymentGatewayService.js";
@@ -266,6 +267,8 @@ async function finalizeStripeBookingPayment(paymentIntentId, { expectedUserId } 
     .catch((emailError) => {
       logger.error("Failed to send confirmation email", { error: emailError?.message, bookingId: booking._id });
     });
+
+  announceNewBooking(booking._id, { stage: "paid" }).catch(() => {});
 
   emitToHotel(booking.hotel._id.toString(), "booking-confirmed", {
     bookingId: booking._id,

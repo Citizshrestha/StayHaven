@@ -106,7 +106,9 @@ test('TakeawayRequestsPanel includes Fake order cancel reason and guest portal h
   assert.match(takeawayPanel, /'Fake order'/);
 
   const roomService = read('src', 'features', 'guest', 'dashboard', 'pages', 'RoomServiceView.jsx');
-  assert.match(roomService, /Menu preview — ordering opens once you check in/);
+  // Before check-in: only the notice, no menu cards or cart.
+  assert.match(roomService, /Room service opens once you check in/);
+  assert.match(roomService, /\{isPreviewMode \? null : menuLoading/);
   assert.match(roomService, /Opens once you check in/);
   assert.match(roomService, /stay-status-changed/);
 

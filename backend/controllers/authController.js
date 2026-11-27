@@ -313,7 +313,7 @@ Hello ${username} 🌟,
 Welcome to StayHaven! We're excited to have you here. 🎈
 Your account has been successfully created with the email: ${email}.
 
-Start exploring now: ${getFrontendUrl()}/login
+Start exploring now: ${getFrontendUrl()}/
 
 If you need any assistance, reach out to us at ${process.env.SUPPORT_EMAIL}. 💌
 
@@ -1131,7 +1131,7 @@ Your account has been successfully created with Google Sign-In.
 
 Email: ${payload.email}
 
-Start exploring now: ${getFrontendUrl()}/login
+Start exploring now: ${getFrontendUrl()}/
 
 If you need any assistance, reach out to us at ${process.env.SUPPORT_EMAIL}. 💌
 

@@ -9,7 +9,9 @@ import { cancellationNote, formatRs, nightsBetween, quoteStay, toLocalISODate } 
 import { readPendingBooking, clearPendingBooking } from '../../lib/pendingBooking';
 
 const MAX_STAY_NIGHTS = 365;
-const dateInputClass = 'w-full min-h-[44px] text-base font-semibold text-[#263238] outline-none bg-transparent cursor-pointer';
+// No focus ring of its own: the date box's single border turns teal instead
+// (phones otherwise draw a second rectangle inside the field).
+const dateInputClass = 'bk-date-input w-full min-h-[44px] text-base font-semibold text-[#263238] outline-none focus:outline-none focus-visible:outline-none shadow-none appearance-none bg-transparent cursor-pointer';
 
 const Stepper = ({ label, hint, value, min, max, onChange }) => (
   <div className="flex items-center justify-between gap-3">
@@ -196,7 +198,7 @@ const BookingSidebar = ({
           <hr className="border-[rgba(0,191,166,0.15)] mb-4" />
 
           <div className="mb-5">
-            <div className="flex bg-white rounded-t-[12px] border-[1.5px] border-[rgba(0,191,166,0.3)] focus-within:border-[#00BFA6] focus-within:ring-2 focus-within:ring-[#00BFA6]/20 transition-all">
+            <div className="flex bg-white rounded-t-[12px] border-[1.5px] border-[rgba(0,191,166,0.3)] focus-within:border-[#00BFA6] transition-colors">
               <div className="flex-1 px-3 pt-2 pb-1 border-r border-[rgba(0,191,166,0.2)] min-w-0">
                 <label htmlFor="bk-checkin" className="flex items-center gap-1.5 text-[11px] font-bold text-[#546E7A] uppercase tracking-wider">
                   <Calendar className="w-3.5 h-3.5 text-[#00BFA6]" aria-hidden="true" /> Check-in
@@ -333,7 +335,7 @@ const BookingSidebar = ({
               id="gi-name" type="text" autoComplete="name" required maxLength={100}
               value={guestInfo.name} onChange={(e) => setGuestInfo({ ...guestInfo, name: e.target.value })}
               placeholder="John Doe"
-              className="w-full min-h-[48px] px-4 text-base border-2 border-[rgba(0,191,166,0.3)] rounded-xl focus:border-[#00BFA6] focus:ring-2 focus:ring-[#00BFA6]/20 outline-none"
+              className="w-full min-h-[48px] px-4 text-base border-[1.5px] border-[rgba(0,191,166,0.3)] rounded-xl focus:border-[#00BFA6] outline-none transition-colors"
             />
           </div>
           <div>
@@ -342,7 +344,7 @@ const BookingSidebar = ({
               id="gi-email" type="email" inputMode="email" autoComplete="email" maxLength={100}
               value={guestInfo.email} onChange={(e) => setGuestInfo({ ...guestInfo, email: e.target.value })}
               placeholder="john@example.com"
-              className="w-full min-h-[48px] px-4 text-base border-2 border-[rgba(0,191,166,0.3)] rounded-xl focus:border-[#00BFA6] focus:ring-2 focus:ring-[#00BFA6]/20 outline-none"
+              className="w-full min-h-[48px] px-4 text-base border-[1.5px] border-[rgba(0,191,166,0.3)] rounded-xl focus:border-[#00BFA6] outline-none transition-colors"
             />
             <p className="text-xs text-[#546E7A] mt-1">Leave empty to use your account email for the confirmation.</p>
           </div>
@@ -352,7 +354,7 @@ const BookingSidebar = ({
               id="gi-phone" type="tel" inputMode="tel" autoComplete="tel" required maxLength={20}
               value={guestInfo.phone} onChange={(e) => setGuestInfo({ ...guestInfo, phone: e.target.value })}
               placeholder="+977 9800000000"
-              className="w-full min-h-[48px] px-4 text-base border-2 border-[rgba(0,191,166,0.3)] rounded-xl focus:border-[#00BFA6] focus:ring-2 focus:ring-[#00BFA6]/20 outline-none"
+              className="w-full min-h-[48px] px-4 text-base border-[1.5px] border-[rgba(0,191,166,0.3)] rounded-xl focus:border-[#00BFA6] outline-none transition-colors"
             />
           </div>
         </form>

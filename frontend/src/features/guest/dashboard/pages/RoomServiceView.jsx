@@ -331,7 +331,7 @@ const RoomServiceView = () => {
   const pageSubtitle = !hotelName
     ? 'Order meals to your room'
     : isPreviewMode
-      ? `Previewing menu for ${hotelName}`
+      ? `${hotelName} · opens at check-in`
       : ordering?.roomNumber
         ? `Delivering to Room ${ordering.roomNumber} · ${hotelName}`
         : `Delivered to your room from ${hotelName}`;
@@ -360,7 +360,7 @@ const RoomServiceView = () => {
       <PageHeader
         title="Room Service"
         subtitle={pageSubtitle}
-        actions={noStay && !cart.length ? null : cartButton}
+        actions={(noStay || isPreviewMode) && !cart.length ? null : cartButton}
       />
 
       {/* Pre-check-in preview notice so guests know upfront before building a cart */}
@@ -376,14 +376,14 @@ const RoomServiceView = () => {
             <p className="g-body-strong text-(--g-text)">
               {ordering?.reason === 'NO_ROOM'
                 ? 'Room assignment pending'
-                : 'Menu preview — ordering opens once you check in'}
+                : 'Room service opens once you check in'}
             </p>
             <p className="g-small text-(--g-text-muted) mt-0.5">
               {ordering?.reason === 'NO_ROOM'
                 ? 'Your room hasn’t been assigned yet. Contact the front desk to enable room service.'
                 : ordering?.checkIn
-                  ? `Check-in starts ${formatDate(ordering.checkIn)} from ${ordering.checkInTime || '2:00 PM'}. Save dishes to your cart now and order in one tap once you’re checked in.`
-                  : 'Browse the menu and save your favourites now — ordering unlocks automatically as soon as reception checks you in.'}
+                  ? `Your check-in is ${formatDate(ordering.checkIn)} from ${ordering.checkInTime || '2:00 PM'}. The menu appears here as soon as reception checks you in.`
+                  : 'The menu appears here as soon as reception checks you in.'}
             </p>
           </div>
           <Button variant="secondary" icon={MessagesSquare} className="shrink-0" onClick={() => navigate('/guest-dashboard/chat')}>
@@ -414,7 +414,7 @@ const RoomServiceView = () => {
       )}
 
       {/* Search + categories: sticky under the mobile top bar */}
-      {!menuError && (allItems.length > 0 || menuLoading) && (
+      {!isPreviewMode && !menuError && (allItems.length > 0 || menuLoading) && (
         <div className="sticky top-14 lg:top-0 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 mb-4 bg-(--g-bg)/95 backdrop-blur border-b border-(--g-border)">
           <label htmlFor="menu-search" className="sr-only">Search dishes</label>
           <div className="relative mb-3">
@@ -450,8 +450,8 @@ const RoomServiceView = () => {
         </div>
       )}
 
-      {/* Menu */}
-      {menuLoading ? (
+      {/* Menu: only once the guest can order (before check-in the notice above says when). */}
+      {isPreviewMode ? null : menuLoading ? (
         <div role="status" aria-live="polite" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-5">
           <span className="sr-only">Loading menu…</span>
           {Array.from({ length: 6 }, (_, i) => <MenuCardSkeleton key={i} />)}
@@ -519,7 +519,7 @@ const RoomServiceView = () => {
       )}
 
       {/* Floating cart button — mobile only, clears the bottom nav */}
-      {!showCart && cartItemCount > 0 && (
+      {!isPreviewMode && !showCart && cartItemCount > 0 && (
         <button
           type="button"
           onClick={() => setShowCart(true)}

@@ -841,6 +841,10 @@
   font-size: 24px;
 }
 
+.sh-kpi-value.is-money.is-xlong {
+  font-size: 20px;
+}
+
 .sh-kpi-currency {
   font-size: 0.55em;
   font-weight: 700;
@@ -893,6 +897,11 @@
 .sh-kpi-trend.up {
   background: var(--accent-emerald-light);
   color: var(--accent-emerald);
+}
+
+.sh-kpi-trend.neutral {
+  background: var(--bg-tertiary, rgba(148, 163, 184, 0.14));
+  color: var(--text-tertiary);
 }
 
 .sh-kpi-trend.down {
