@@ -1,5 +1,5 @@
 import express from "express";
-import { writeOperationLimiter, guestOrderLimiter, guestRequestLimiter } from "../middleware/rateLimiter.js";
+import { writeOperationLimiter, guestOrderLimiter, guestRequestLimiter, roomVerifyDeviceLimiter, roomVerifyRoomLimiter } from "../middleware/rateLimiter.js";
 import { sanitizeAll } from "../middleware/sanitization.js";
 import {
   getTableByToken,
@@ -15,7 +15,7 @@ import {
   submitGuestCounterFeedback,
   getActiveGuestSession,
 } from "../controllers/guestController.js";
-import { createRoomRequest, getRoomRequests } from "../controllers/roomRequestController.js";
+import { createRoomRequest, getRoomRequests, verifyRoomStay } from "../controllers/roomRequestController.js";
 
 const router = express.Router();
 
@@ -36,7 +36,12 @@ router.get("/table/:token/tab", getTableTab);
 // Room QR code validation and info
 router.get("/room/:token", getRoomByToken);
 
-// Room QR service requests (housekeeping, maintenance, concierge, ...)
+// Confirm this phone belongs to the guest checked in to the room (stay pass).
+// Wrong answers are limited per phone and per room, so the booking's phone or
+// email can't be guessed.
+router.post("/room/:token/verify", roomVerifyDeviceLimiter, roomVerifyRoomLimiter, verifyRoomStay);
+
+// Room QR service requests (housekeeping, maintenance, concierge, ...) — stay pass required
 router.post("/room-request", guestRequestLimiter, createRoomRequest);
 router.get("/room/:token/requests", getRoomRequests);
 

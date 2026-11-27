@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
 
+process.env.JWT_ACCESS_SECRET ||= process.env.JWT_SECRET || 'guest-qr-test-secret';
+
 // QA session 07 regressions for the guest QR flows and the guest portal:
 // call-waiter / request-bill de-duplication and input validation, room-QR
 // ordering only during a checked-in stay, portal room service only after
@@ -69,16 +71,32 @@ test('guest QR + portal: dedupe, stay rules and input hardening', { timeout: 600
     await WaiterCall.updateMany({}, { $set: { status: 'resolved' } });
     assert.equal((await call(qr.callWaiter, { body })).status, 201);
 
-    // Room QR: only a room with a checked-in stay can order room service.
-    const roomOrder = (rm, key) => call(qr.createGuestOrder, { body: { hotelId, roomToken: rm.uniqueToken, orderType: 'roomService',
+    // Room QR: only the checked-in guest's phone can order room service. The
+    // QR alone (a past guest's saved link, a photo of the sticker) is refused.
+    const withPass = (pass) => ({ get: (h) => (String(h).toLowerCase() === 'x-stay-pass' ? pass : undefined), headers: {} });
+    const roomOrder = (rm, key, pass) => call(qr.createGuestOrder, { ...(pass ? withPass(pass) : {}), body: { hotelId, roomToken: rm.uniqueToken, orderType: 'roomService',
       customerName: 'Room guest', idempotencyKey: key, items: [{ menuItem: String(item._id), quantity: 1 }] } });
-    assert.equal((await roomOrder(inHouse, 'idem-1')).status, 201);
-    const blocked = await roomOrder(vacant, 'idem-2');
+    const anonymous = await roomOrder(inHouse, 'idem-0');
+    assert.equal(anonymous.status, 403);
+    assert.equal(anonymous.body.code, 'STAY_VERIFICATION_REQUIRED');
+    const rooms = await import('../controllers/roomRequestController.js');
+    const verified = await call(rooms.verifyRoomStay, { params: { token: inHouse.uniqueToken }, body: { proof: 'A@GuestQR.test' } });
+    assert.equal(verified.status, 200, verified.body.message);
+    const pass = verified.body.data.stayPass;
+    assert.equal((await roomOrder(inHouse, 'idem-1', pass)).status, 201);
+    // A pass for room 101 does not open room 102.
+    const blocked = await roomOrder(vacant, 'idem-2', pass);
     assert.equal(blocked.status, 409);
     assert.equal(blocked.body.code, 'NO_ACTIVE_STAY');
     const info = await call(qr.getRoomByToken, { params: { token: vacant.uniqueToken } });
     assert.equal(info.body.data.room.canOrder, false);
-    assert.equal((await call(qr.getRoomByToken, { params: { token: inHouse.uniqueToken } })).body.data.room.canOrder, true);
+    assert.equal(info.body.data.stay.active, false);
+    const locked = (await call(qr.getRoomByToken, { params: { token: inHouse.uniqueToken } })).body.data;
+    assert.equal(locked.room.canOrder, false);
+    assert.deepEqual([locked.stay.active, locked.stay.verified, locked.stay.guestName], [true, false, null]);
+    const open = (await call(qr.getRoomByToken, { ...withPass(pass), params: { token: inHouse.uniqueToken } })).body.data;
+    assert.equal(open.room.canOrder, true);
+    assert.equal(open.stay.verified, true);
 
     // Guest menu omits internal bookkeeping fields.
     const menu = await call(qr.getGuestMenu, { params: { hotelId } });

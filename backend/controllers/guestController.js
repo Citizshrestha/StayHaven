@@ -23,6 +23,16 @@ import { Booking } from "../models/booking.schema.js";
 import { emitToHotelStaff, emitToGuestSession } from "../config/socket.js";
 import { announceGuestOrder, announceTakeawayRequest, announceGuestCancellation } from "../services/guestOrderAlerts.js";
 import { notifySuperadmins } from "./notificationController.js";
+import {
+  checkStayPass,
+  findCheckedInStay,
+  issueStayPass,
+  optionalUser,
+  requireStayPass,
+  sendStayPassError,
+  stayGreeting,
+  userOwnsStay,
+} from "../services/roomStayPass.js";
 
 // Anonymous QR guests order smaller batches than staff.
 const QR_ORDER_LIMITS = { maxLines: 30, maxQuantity: 20 };
@@ -91,9 +101,6 @@ const findRecentOpenCall = (hotelId, tableNumber, requestType) => WaiterCall.fin
   status: "open",
   createdAt: { $gte: new Date(Date.now() - CALL_DEDUPE_WINDOW_MS) },
 }).sort({ createdAt: -1 });
-
-const hasCheckedInStay = async (roomId, hotelId) =>
-  Boolean(await Booking.exists({ room: roomId, hotel: hotelId, status: "Checked-In" }));
 
 // One delivery per staff socket (waiters sit in both the hotel and the waiter room).
 const announceCall = (hotelId, call, message) => {
@@ -199,6 +206,23 @@ export const getRoomByToken = asyncHandler(async (req, res) => {
     });
   }
 
+  // The QR sticker alone proves nothing (a past guest may have kept the
+  // link): room services open only on a phone that has confirmed it belongs
+  // to the guest checked in right now — by a stay pass it already holds, or
+  // by being signed in as that guest.
+  const stay = await findCheckedInStay(room._id, hotel._id);
+  let verified = false;
+  let issued = null;
+  if (stay) {
+    const held = await checkStayPass(req, { roomId: room._id, hotelId: hotel._id });
+    if (held && String(held._id) === String(stay.booking._id)) {
+      verified = true;
+    } else if (userOwnsStay(stay, await optionalUser(req))) {
+      issued = issueStayPass(stay);
+      verified = true;
+    }
+  }
+
   res.status(200).json({
     success: true,
     message: "Room verified successfully",
@@ -208,9 +232,13 @@ export const getRoomByToken = asyncHandler(async (req, res) => {
         roomNumber: room.roomNumber,
         roomName: room.roomName,
         type: room.type,
-        status: room.status,
-        // Lets the page explain up front that ordering opens at check-in.
-        canOrder: await hasCheckedInStay(room._id, hotel._id),
+        canOrder: verified,
+      },
+      stay: {
+        active: Boolean(stay),
+        verified,
+        guestName: verified ? stayGreeting(stay) : null,
+        ...(issued ? { stayPass: issued.stayPass, expiresAt: issued.expiresAt } : {}),
       },
       hotel: {
         _id: hotel._id,
@@ -462,6 +490,15 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
         code: "NO_ACTIVE_STAY",
         message: "Room service ordering is available once you have checked in. Please contact the front desk.",
       });
+    }
+    // Charged to the room bill, so only the checked-in guest's phone may order.
+    try {
+      const passStay = await requireStayPass(req, { roomId: room._id, hotelId });
+      if (String(passStay._id) !== String(roomStay._id)) {
+        return res.status(403).json({ success: false, code: "STAY_VERIFICATION_REQUIRED", message: "Confirm your stay to order to this room." });
+      }
+    } catch (err) {
+      return sendStayPassError(res, err);
     }
 
     roomNumber = room.roomNumber;
