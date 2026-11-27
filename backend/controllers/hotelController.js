@@ -1,4 +1,7 @@
 import mongoose from "mongoose";
+import jwt from "jsonwebtoken";
+import { getAccessTokenSecret } from "../utils/tokenUtils.js";
+import { isAccessTokenRevoked } from "../utils/tokenRevocation.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { getBookingTaxRate } from '../services/bookingTax.js';
 import { Room } from "../models/room.schema.js";
@@ -176,15 +179,38 @@ const parseStayDates = (checkIn, checkOut) => {
 };
 
 // IDs of rooms (from `roomIds`) that already have a live reservation overlapping the stay.
-const bookedRoomIdSet = async (roomIds, start, end) => {
+// A signed-in guest's own unpaid Khalti / eSewa hold is not counted: they can
+// start over, and the new checkout releases it (see releaseOwnWalletHolds).
+const bookedRoomIdSet = async (roomIds, start, end, viewerId = null) => {
   if (!roomIds.length) return new Set();
-  const booked = await Booking.distinct('room', {
+  const filter = {
     room: { $in: roomIds },
     checkIn: { $lt: end },
     checkOut: { $gt: start },
     ...activeReservationFilter(),
-  });
+  };
+  if (viewerId) {
+    filter.$nor = [{ user: viewerId, status: 'Pending', paymentStatus: 'unpaid', paymentMethod: { $in: ['khalti', 'esewa'] } }];
+  }
+  const booked = await Booking.distinct('room', filter);
   return new Set(booked.map(String));
+};
+
+// Who is looking, if they sent a valid sign-in. Only used to stop a guest's own
+// unpaid checkout hiding a room from them; never for access decisions.
+const optionalViewerId = async (req) => {
+  const header = req.headers?.authorization;
+  const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : req.cookies?.accessToken;
+  const secret = getAccessTokenSecret();
+  if (!token || !secret) return null;
+  try {
+    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
+    if (decoded?.type !== 'access' || !mongoose.isValidObjectId(String(decoded.id))) return null;
+    if (await isAccessTokenRevoked(token)) return null;
+    return new mongoose.Types.ObjectId(String(decoded.id));
+  } catch {
+    return null;
+  }
 };
 
 // @desc    Get all hotels (with filters)
@@ -312,7 +338,7 @@ export const getHotelAvailability = asyncHandler(async (req, res) => {
   if (!hotel) return res.status(404).json({ success: false, message: 'Hotel not found' });
 
   const rooms = await Room.find({ hotel: hotel._id, status: { $ne: 'maintenance' } }).select('_id').lean();
-  const booked = await bookedRoomIdSet(rooms.map((r) => r._id), dates.start, dates.end);
+  const booked = await bookedRoomIdSet(rooms.map((r) => r._id), dates.start, dates.end, await optionalViewerId(req));
   res.set('Cache-Control', 'no-store');
   res.status(200).json({
     success: true,
