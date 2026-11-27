@@ -224,7 +224,9 @@ test('booking creation prices on the server, holds inventory, and card payment c
         const send = (extra) => call(pub.createBookingWithPayment, { user: f.user, body: {
           hotelId: String(f.hotel._id), roomId: String(f.room._id), checkIn: day(10), checkOut: day(11), guests: { adults: 1 }, paymentMethod: 'bank-transfer', bankTransferDetails: bank(), ...extra } });
         for (const [name, extra, status] of [
-          ['room of another hotel', { roomId: String(other._id) }, 404], ['maintenance room', { roomId: String(maintenance._id) }, 404],
+          ['room of another hotel', { roomId: String(other._id) }, 404],
+          // A room under maintenance is never booked; the server offers the free room instead (dearer here).
+          ['maintenance room', { roomId: String(maintenance._id) }, 409],
           ['past stay', { checkIn: day(-4), checkOut: day(-2) }, 400], ['inverted stay', { checkIn: day(5), checkOut: day(3) }, 400],
           ['400 nights', { checkIn: day(10), checkOut: day(410) }, 400], ['over capacity', { guests: { adults: 9, children: 0 } }, 400],
           ['unknown method', { paymentMethod: 'bitcoin' }, 400],
