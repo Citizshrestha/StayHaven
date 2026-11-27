@@ -19,6 +19,7 @@ import { getMemberDiscount, findPurchasableTier, openPurchase, activatePurchase,
 import { findGuestRoomTab, liveTotals, applyTabPaymentInTransaction, settleTabAfterPayment } from './diningSessionService.js';
 import { initiateKhaltiPayment, generateEsewaPaymentData, verifyKhaltiPayment, checkEsewaTransactionStatus, getPaymentGatewayConfig, gatewayEnvironment } from './paymentGatewayService.js';
 import { accountForNewPayment, credentialsForAccount } from './hotelGatewayAccounts.js';
+import { pickFreeRoom } from './roomAssignment.js';
 import { createLogger } from '../utils/logger.js';
 
 const logger = createLogger('WalletPaymentService');
@@ -96,8 +97,10 @@ async function transaction(work) {
 // It holds the room for up to an hour so nobody else takes it while they pay,
 // but it must not lock out the guest themselves when they give up on that
 // checkout (eSewa down, tab closed) and try again.
-export const ownWalletHoldFilter = ({ userId, roomId, start, end, now = new Date() }) => ({
-  user: userId, room: roomId, status: 'Pending', paymentStatus: 'unpaid',
+// Matched on the whole hotel, not one room: the server may give the new
+// booking a different room than the one the abandoned checkout was holding.
+export const ownWalletHoldFilter = ({ userId, hotelId, start, end, now = new Date() }) => ({
+  user: userId, hotel: hotelId, status: 'Pending', paymentStatus: 'unpaid',
   paymentMethod: { $in: ['khalti', 'esewa'] },
   checkIn: { $lt: end }, checkOut: { $gt: start }, paymentHoldExpiresAt: { $gt: now },
 });
@@ -107,12 +110,20 @@ export const ownWalletHoldFilter = ({ userId, roomId, start, end, now = new Date
 // The old payment attempt itself stays open: if the guest still finishes it
 // later, it lands on a cancelled booking and is flagged for review (refund)
 // instead of being lost.
-export async function releaseOwnWalletHolds({ userId, roomId, start, end } = {}) {
-  if (!userId || !mongoose.isValidObjectId(String(roomId)) || !(start instanceof Date) || !(end instanceof Date) ||
+export const OWN_HOLD_GRACE_MS = 2 * 60 * 1000;
+
+export async function releaseOwnWalletHolds({ userId, hotelId, start, end } = {}) {
+  if (!userId || !mongoose.isValidObjectId(String(hotelId)) || !(start instanceof Date) || !(end instanceof Date) ||
       !Number.isFinite(+start) || !Number.isFinite(+end)) return 0;
-  const holds = await Booking.find(ownWalletHoldFilter({ userId, roomId, start, end })).select('_id').lean();
+  const holds = await Booking.find(ownWalletHoldFilter({ userId, hotelId, start, end })).select('_id createdAt').lean();
+  // A checkout started moments ago is more likely a second tab or a double
+  // click than one given up on, so it is left alone for a couple of minutes.
+  const settled = holds.filter((hold) => !hold.createdAt || Date.now() - new Date(hold.createdAt) >= OWN_HOLD_GRACE_MS);
+  if (holds.length && !settled.length) {
+    throw Object.assign(new AppError('You started paying for a room here a moment ago. Finish that payment, or try again in 2 minutes.', 409), { code: 'OWN_CHECKOUT_OPEN' });
+  }
   let released = 0;
-  for (const hold of holds) {
+  for (const hold of settled) {
     const attempt = await Attempt.findOne({ targetType: 'booking', targetId: hold._id, status: { $in: unresolved } });
     if (attempt?.providerReference) {
       let checked;
@@ -120,7 +131,7 @@ export async function releaseOwnWalletHolds({ userId, roomId, start, end } = {})
         throw new AppError('Your earlier payment for this room is still being checked. Try again in a few minutes, or look in My bookings before paying again.', 409);
       }
       if (['succeeded', 'review'].includes(checked.status)) {
-        throw new AppError('You already paid for this room for these dates. Find it in My bookings.', 409);
+        throw new AppError('You already paid for a room at this hotel for these dates. Find it in My bookings.', 409);
       }
     } else if (attempt) {
       // Never reached Khalti / eSewa, so no money can be in flight.
@@ -132,6 +143,58 @@ export async function releaseOwnWalletHolds({ userId, roomId, start, end } = {})
     released += result.modifiedCount || 0;
   }
   return released;
+}
+
+// eSewa refuses a payment form it has already received ("Duplicate
+// transaction UUID"), so an eSewa checkout cannot be reopened the way a Khalti
+// one can. Trying again first asks eSewa about the earlier one: if it was
+// paid, that result is shown. Otherwise it is set aside and a new eSewa
+// checkout is opened for the SAME booking or bill (same room, same price). A
+// set-aside payment is still watched: if the guest finishes it after all, it
+// confirms the booking, or is flagged for a refund if the new one paid too.
+async function reopenable(attempt) {
+  if (!attempt || attempt.gateway !== 'esewa' || !attempt.providerReference || !unresolved.includes(attempt.status)) return attempt;
+  let checked;
+  try { checked = await reconcilePayment(String(attempt._id)); } catch {
+    throw new AppError('Your earlier eSewa payment is still being checked. Try again in a few minutes.', 409);
+  }
+  if (!unresolved.includes(checked.status)) return checked;
+  const fresh = await transaction(async session => {
+    const setAside = await Attempt.findOneAndUpdate(
+      { _id: attempt._id, idempotencyKey: attempt.idempotencyKey, status: { $in: unresolved } },
+      { $set: { idempotencyKey: `${attempt.idempotencyKey}:set-aside:${attempt._id}` }, $unset: { activeTarget: 1 } },
+      { new: true, session },
+    );
+    if (!setAside) return null;
+    const holdUntil = new Date(Date.now() + 60 * 60 * 1000);
+    if (attempt.targetType === 'booking') {
+      // Only a booking still waiting for this payment gets a new checkout.
+      const kept = await Booking.updateOne({ _id: attempt.targetId, status: 'Pending', paymentStatus: 'unpaid' }, { $set: { paymentHoldExpiresAt: holdUntil } }, { session });
+      if (!kept.matchedCount) return null;
+    }
+    const [created] = await Attempt.create([{
+      user: attempt.user, hotel: attempt.hotel, company: attempt.company, gateway: attempt.gateway, environment: attempt.environment,
+      targetType: attempt.targetType, targetId: attempt.targetId, collector: attempt.collector, gatewayAccount: attempt.gatewayAccount,
+      amountPaisa: attempt.amountPaisa, idempotencyKey: attempt.idempotencyKey, requestHash: attempt.requestHash,
+      merchantReference: crypto.randomUUID(), activeTarget: `${attempt.targetType}:${attempt.targetId}`, expiresAt: holdUntil,
+    }], { session });
+    return created;
+  });
+  return fresh;
+}
+
+// Books with `reserve`. Only if the hotel has no room left for those dates is
+// the guest's own unpaid Khalti / eSewa hold released and the booking tried
+// once more. Releasing it only then keeps a guest's second room (a group
+// booking paid in two checkouts) safe whenever another room is free.
+export async function withOwnHoldsReleased(scope, reserve) {
+  try {
+    return await reserve();
+  } catch (error) {
+    if (!['NO_ROOMS_FREE', 'ROOM_PRICE_CHANGED'].includes(error?.code)) throw error;
+    if (!(await releaseOwnWalletHolds(scope))) throw error;
+    return reserve();
+  }
 }
 
 export async function createWalletBooking({ user, body, idempotencyKey }) {
@@ -154,38 +217,35 @@ export async function createWalletBooking({ user, body, idempotencyKey }) {
   if (body.specialRequests !== undefined && (typeof body.specialRequests !== 'string' || body.specialRequests.length > 500)) throw new AppError('Invalid special requests', 400);
   const details = { hotelId: body.hotelId, roomId: body.roomId, checkIn: start.toISOString(), checkOut: end.toISOString(), adults, children, name, email, phone, gateway, specialRequests: body.specialRequests || '' };
   const requestHash = hash(details);
-  let attempt = await existingRequest(user, idempotencyKey, requestHash);
+  let attempt = await reopenable(await existingRequest(user, idempotencyKey, requestHash));
   if (!attempt) {
-    await releaseOwnWalletHolds({ userId: user._id, roomId: body.roomId, start, end });
     // The money goes to the hotel's own Khalti / eSewa account.
     const { account } = await accountForNewPayment(body.hotelId, gateway);
     const taxRate = await getBookingTaxRate();
+    const reserve = () => transaction(async session => {
+      const hotel = await Hotel.findById(body.hotelId).session(session);
+      if (!hotel || hotel.status !== 'approved' || hotel.isActive === false || !hotel.company) throw new AppError('Hotel is unavailable for booking', 409);
+      const shown = await Room.findOne({ _id: body.roomId, hotel: hotel._id }).select('_id price maxGuests status').session(session).lean();
+      if (!shown) throw new AppError('Room is unavailable', 409);
+      if (adults + children > shown.maxGuests) throw new AppError('Guest count exceeds room capacity', 400);
+      // The server picks the room: the one shown if still free, else another
+      // free room at the same price or less (locked, so never double-booked).
+      const room = await pickFreeRoom({ hotelId: hotel._id, preferredRoomId: shown._id, start, end, guestCount: adults + children, maxPrice: Number(shown.price), company: hotel.company, session });
+      const memberDiscount = await getMemberDiscount(user._id, { session });
+      const priceBreakdown = bookingQuote(room.price, nights, taxRate, memberDiscount?.percent || 0);
+      const [booking] = await Booking.create([{
+        bookingId: `BK-${crypto.randomUUID()}`, confirmationCode: `SH-${crypto.randomBytes(8).toString('hex').toUpperCase()}`,
+        user: user._id, hotel: hotel._id, company: hotel.company, room: room._id,
+        guestInfo: { name: name.trim(), email, phone }, checkIn: start, checkOut: end,
+        guests: { adults, children }, totalAmount: priceBreakdown.totalPaisa / 100, priceBreakdown,
+        currency: 'NPR', paymentMethod: gateway, specialRequests: details.specialRequests,
+        paymentHoldExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      }], { session });
+      const [record] = await Attempt.create([attemptData({ user, gateway, targetType: 'booking', targetId: booking._id, hotel: hotel._id, company: hotel.company, amountPaisa: priceBreakdown.totalPaisa, idempotencyKey, requestHash, account })], { session });
+      return record;
+    });
     try {
-      attempt = await transaction(async session => {
-        // Updating the room serializes competing wallet reservations for its date ranges.
-        const room = await Room.findOneAndUpdate({ _id: body.roomId, hotel: body.hotelId, status: { $ne: 'maintenance' } }, { $inc: { reservationVersion: 1 } }, { new: true, session });
-        if (!room) throw new AppError('Room is unavailable', 409);
-        const hotel = await Hotel.findById(body.hotelId).session(session);
-        if (!hotel || hotel.status !== 'approved' || hotel.isActive === false || !hotel.company || !same(room.company, hotel.company)) throw new AppError('Hotel is unavailable for booking', 409);
-        if (adults + children > room.maxGuests) throw new AppError('Guest count exceeds room capacity', 400);
-        const conflict = await Booking.exists({ room: room._id, checkIn: { $lt: end }, checkOut: { $gt: start }, $or: [
-          { status: { $in: ['Confirmed', 'Checked-In'] } },
-          { status: 'Pending', $or: [{ paymentHoldExpiresAt: { $exists: false } }, { paymentHoldExpiresAt: null }, { paymentHoldExpiresAt: { $gt: new Date() } }] },
-        ] }).session(session);
-        if (conflict) throw new AppError('Room is already booked for selected dates', 409);
-        const memberDiscount = await getMemberDiscount(user._id, { session });
-        const priceBreakdown = bookingQuote(room.price, nights, taxRate, memberDiscount?.percent || 0);
-        const [booking] = await Booking.create([{
-          bookingId: `BK-${crypto.randomUUID()}`, confirmationCode: `SH-${crypto.randomBytes(8).toString('hex').toUpperCase()}`,
-          user: user._id, hotel: hotel._id, company: hotel.company, room: room._id,
-          guestInfo: { name: name.trim(), email, phone }, checkIn: start, checkOut: end,
-          guests: { adults, children }, totalAmount: priceBreakdown.totalPaisa / 100, priceBreakdown,
-          currency: 'NPR', paymentMethod: gateway, specialRequests: details.specialRequests,
-          paymentHoldExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
-        }], { session });
-        const [record] = await Attempt.create([attemptData({ user, gateway, targetType: 'booking', targetId: booking._id, hotel: hotel._id, company: hotel.company, amountPaisa: priceBreakdown.totalPaisa, idempotencyKey, requestHash, account })], { session });
-        return record;
-      });
+      attempt = await withOwnHoldsReleased({ userId: user._id, hotelId: body.hotelId, start, end }, reserve);
     } catch (error) {
       // Concurrent submissions may observe a room conflict after the first committed.
       attempt = await existingRequest(user, idempotencyKey, requestHash);
@@ -199,7 +259,7 @@ export async function initiateWalletTarget({ user, targetId, gateway, idempotenc
   walletOnly(gateway); key(idempotencyKey); objectId(targetId);
   await ensureWalletIndexes();
   const requestHash = hash({ targetId, gateway });
-  let attempt = await existingRequest(user, idempotencyKey, requestHash);
+  let attempt = await reopenable(await existingRequest(user, idempotencyKey, requestHash));
   if (!attempt) {
     try {
       attempt = await transaction(async session => {
@@ -412,12 +472,23 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
     let reason = expected !== attempt.amountPaisa ? 'target_balance_changed' : null;
     if (['Cancelled', 'cancelled', 'refunded', 'Checked-Out', 'No-Show'].includes(target.status) || target.paymentStatus === 'paid' || target.status === 'paid') reason = 'target_no_longer_payable';
     if (attempt.targetType === 'booking' && !reason) {
-      const room = await Room.findOneAndUpdate({ _id: target.room }, { $inc: { reservationVersion: 1 } }, { new: true, session });
-      const conflict = await Booking.exists({ _id: { $ne: target._id }, room: target.room, checkIn: { $lt: target.checkOut }, checkOut: { $gt: target.checkIn }, $or: [
-        { status: { $in: ['Confirmed', 'Checked-In'] } },
-        { status: 'Pending', $or: [{ paymentHoldExpiresAt: { $exists: false } }, { paymentHoldExpiresAt: null }, { paymentHoldExpiresAt: { $gt: new Date() } }] },
-      ] }).session(session);
-      if (!room || room.status === 'maintenance' || conflict) reason = 'room_unavailable_after_payment';
+      // Paid after the hold ran out and someone else took the room meanwhile:
+      // move the booking to another free room at the price paid, instead of
+      // refunding. Only when no room is free does it go to review.
+      const nights = Math.max(1, Math.round((target.checkOut - target.checkIn) / 86400000));
+      const quote = target.priceBreakdown || {};
+      const paidNightly = (quote.listPricePaisa || quote.subtotalPaisa || 0) / nights / 100;
+      try {
+        const room = await pickFreeRoom({
+          hotelId: target.hotel, preferredRoomId: target.room, start: target.checkIn, end: target.checkOut,
+          guestCount: (target.guests?.adults || 1) + (target.guests?.children || 0), maxPrice: paidNightly,
+          company: target.company, exclude: target._id, session,
+        });
+        if (!same(room._id, target.room)) target.room = room._id;
+      } catch (error) {
+        if (!['NO_ROOMS_FREE', 'ROOM_PRICE_CHANGED'].includes(error.code)) throw error;
+        reason = 'room_unavailable_after_payment';
+      }
     }
     attempt.providerTransactionId = String(providerTransactionId);
     attempt.verifiedAt = new Date();

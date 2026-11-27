@@ -77,8 +77,13 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
           }
           await Room.updateOne({ _id: f.room._id }, { $set: { price: 9000 } });
           await db.reconnect();
-          const replay = await checkout(f, method, key);
+          // Khalti reopens the same checkout. eSewa refuses a form it has seen, so
+          // a retry asks eSewa first; this one was paid, so the result is shown.
+          const replay = method === 'khalti'
+            ? await checkout(f, method, key)
+            : { result: await service.createWalletBooking({ user: f.user, body: { ...f.body, paymentMethod: method }, idempotencyKey: key }) };
           assert.equal(replay.result.paymentAttemptId, result.paymentAttemptId);
+          if (method === 'esewa') assert.equal(replay.result.requiresRedirect, false);
           assert.equal(await Booking.countDocuments(), 1);
           assert.equal(gateway.initiationCalls().length, method === 'khalti' ? 1 : 0);
           assert.equal((await service.reconcilePayment(attempt._id)).status, 'succeeded');

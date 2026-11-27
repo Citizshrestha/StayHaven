@@ -49,6 +49,7 @@ const HotelDetail = () => {
   const [reloadKey, setReloadKey] = useState(0);
   const [dates, setDates] = useState(null);
   const [availability, setAvailability] = useState(null); // { [roomId]: boolean } for the chosen dates
+  const [availabilityVersion, setAvailabilityVersion] = useState(0); // bumped when a booking finds rooms changed
   const [reviews, setReviews] = useState({ items: [], total: 0, distribution: null, page: 0, loading: true, error: false });
 
   const sectionOrder = useMemo(() => ['overview', 'rooms', 'amenities', 'reviews', 'location'].filter((s) => SHOW_ROOM_CHOICE || s !== 'rooms'), []);
@@ -121,7 +122,7 @@ const HotelDetail = () => {
       .then((rows) => { if (!controller.signal.aborted) setAvailability(Object.fromEntries(rows.map((r) => [r.roomId, r.available]))); })
       .catch(() => { if (!controller.signal.aborted) setAvailability(null); });
     return () => controller.abort();
-  }, [id, dates]);
+  }, [id, dates, availabilityVersion]);
 
   useEffect(() => {
     const loadFavorite = async () => {
@@ -218,6 +219,7 @@ const HotelDetail = () => {
       maxGuests={selectedRoom.maxGuests || 2}
       soldOut={isSoldOut(selectedRoom)}
       onDatesChange={setDates}
+      onRoomsChanged={() => { setSelectedRoomId(null); setAvailabilityVersion((v) => v + 1); }}
     />
   );
 

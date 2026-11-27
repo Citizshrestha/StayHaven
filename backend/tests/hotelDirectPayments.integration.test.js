@@ -20,7 +20,7 @@ function installKhalti() {
   const payments = new Map();
   const calls = [];
   // What Khalti says about a payment: 'Completed', 'Pending', or 'down' (500).
-  const state = { lookup: 'Completed' };
+  const state = { lookup: 'Completed', esewa: 'COMPLETE' };
   let n = 0;
   const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
   global.fetch = async (input, init = {}) => {
@@ -45,6 +45,7 @@ function installKhalti() {
     }
     if (url.hostname === 'rc.esewa.com.np') {
       const uuid = url.searchParams.get('transaction_uuid');
+      if (state.esewa === 'NOT_FOUND') return reply(200, { status: 'NOT_FOUND', ref_id: null, transaction_uuid: uuid, product_code: url.searchParams.get('product_code'), total_amount: Number(url.searchParams.get('total_amount')) });
       return reply(200, { status: 'COMPLETE', ref_id: `esewa-${uuid}`, transaction_uuid: uuid, product_code: url.searchParams.get('product_code'), total_amount: Number(url.searchParams.get('total_amount')) });
     }
     throw new Error(`Blocked network call ${url.href}`);
@@ -268,7 +269,11 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
           assert.equal(await roomFree({ authorization: `Bearer ${generateAccessToken(String(f.stranger._id))}` }), false);
           assert.equal(await roomFree({ authorization: `Bearer ${generateAccessToken(String(f.user._id))}` }), true, 'the guest who started it can try again');
           assert.equal(await roomFree({ authorization: 'Bearer not-a-token' }), false);
-          await assert.rejects(service.createWalletBooking({ user: f.stranger, body: f.body, idempotencyKey: randomUUID() }), /already booked/);
+          await assert.rejects(service.createWalletBooking({ user: f.stranger, body: f.body, idempotencyKey: randomUUID() }), /No rooms are free/);
+
+          // Moments later (a second tab, a double click) the hold is left alone.
+          await assert.rejects(service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() }), (err) => err.code === 'OWN_CHECKOUT_OPEN');
+          await Booking.collection.updateMany({}, { $set: { createdAt: new Date(Date.now() - 5 * 60000) } });
 
           // Khalti cannot be reached: the old hold stays, nothing is thrown away.
           khalti.state.lookup = 'down';
@@ -295,11 +300,158 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
           // An earlier checkout that DID go through is never replaced: the
           // guest is told they already paid instead of paying twice.
           const secondAttempt = await Attempt.findById(second.paymentAttemptId);
+          await Booking.collection.updateMany({}, { $set: { createdAt: new Date(Date.now() - 5 * 60000) } });
           await assert.rejects(service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() }), /already paid/);
           assert.equal((await Booking.findById(secondAttempt.targetId)).status, 'Confirmed');
           assert.equal(await Booking.countDocuments({ status: { $in: ['Pending', 'Confirmed'] }, room: f.room._id }), 1);
         } finally {
           khalti.state.lookup = 'Completed';
+        }
+      });
+
+      await t.test('the server picks a free room: never double-booked, never dearer than shown', async () => {
+        const f = await fresh();
+        await connect(f, 'khalti', { secretKey: HOTEL_KEY_A });
+        const { Room } = await import('../models/room.schema.js');
+        const mk = (roomNumber, price, extra = {}) => Room.create({ hotel: f.hotel._id, company: f.company, roomName: `Room ${roomNumber}`, roomNumber, type: 'double', price, status: 'available', capacity: { adults: 2, children: 1 }, maxGuests: 3, ...extra });
+        const twin = await mk('102', 1000);
+        const cheaper = await mk('103', 900);
+        const small = await mk('104', 800, { maxGuests: 1, capacity: { adults: 1, children: 0 } });
+        const shut = await mk('105', 700, { status: 'maintenance' });
+        const dear = await mk('106', 1500);
+        khalti.state.lookup = 'Pending';
+        try {
+          const book = async (user) => {
+            const r = await service.createWalletBooking({ user, body: f.body, idempotencyKey: randomUUID() });
+            return Booking.findById((await Attempt.findById(r.paymentAttemptId)).targetId).lean();
+          };
+          // 1. The room the page showed, while it is free.
+          const a = await book(f.user);
+          assert.equal(String(a.room), String(f.room._id));
+          // 2. It was taken meanwhile: another free room at the same price.
+          const b = await book(f.stranger);
+          assert.equal(String(b.room), String(twin._id));
+          // ...then the cheaper one, charged its own (lower) price. Never the
+          // one too small for 2 guests or the one under maintenance.
+          const c = await book(f.stranger);
+          assert.equal(String(c.room), String(cheaper._id));
+          assert.ok(c.totalAmount < a.totalAmount);
+          // 3. Only a dearer room left: refused with the new price, nothing booked.
+          // (A third guest: the stranger's own holds could be released for them.)
+          const third = await User.create({ fullname: 'Third Guest', username: `g3-${randomUUID().slice(0, 6)}`, email: `g3-${randomUUID().slice(0, 6)}@x.test`, password: 'isolated-tests-only' });
+          const before = await Booking.countDocuments();
+          await assert.rejects(service.createWalletBooking({ user: third, body: f.body, idempotencyKey: randomUUID() }), (err) => err.code === 'ROOM_PRICE_CHANGED' && /Rs 1,500/.test(err.message));
+          assert.equal(await Booking.countDocuments(), before);
+          // 4. Nothing free: refused.
+          await Room.updateOne({ _id: dear._id }, { $set: { status: 'maintenance' } });
+          await assert.rejects(service.createWalletBooking({ user: third, body: f.body, idempotencyKey: randomUUID() }), (err) => err.code === 'NO_ROOMS_FREE');
+          // Two guests at the same moment never get the same room.
+          await Booking.deleteMany({});
+          await Room.updateMany({ _id: { $in: [twin._id, cheaper._id] } }, { $set: { status: 'maintenance' } });
+          const settled = await Promise.allSettled([book(f.user), book(f.stranger)]);
+          const won = settled.filter((r) => r.status === 'fulfilled');
+          assert.equal(won.length, 1, 'one room, one booking');
+          assert.equal(await Booking.countDocuments({ status: 'Pending' }), 1);
+          assert.ok(small && shut);
+        } finally {
+          khalti.state.lookup = 'Completed';
+        }
+      });
+
+      await t.test('a late payment moves to another free room instead of being refunded', async () => {
+        const f = await fresh();
+        await connect(f, 'khalti', { secretKey: HOTEL_KEY_A });
+        const { Room } = await import('../models/room.schema.js');
+        khalti.state.lookup = 'Pending';
+        try {
+          const r = await service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() });
+          const attempt = await Attempt.findById(r.paymentAttemptId);
+          // The hold runs out and someone else takes that room.
+          await Booking.updateOne({ _id: attempt.targetId }, { $set: { paymentHoldExpiresAt: new Date(Date.now() - 1000) } });
+          await f.booking({ user: f.stranger._id, status: 'Confirmed', paymentStatus: 'paid' });
+          const spare = await Room.create({ hotel: f.hotel._id, company: f.company, roomName: 'Spare', roomNumber: '201', type: 'double', price: 1000, status: 'available', capacity: { adults: 2, children: 1 }, maxGuests: 3 });
+          khalti.state.lookup = 'Completed';
+          const done = await service.reconcilePayment(attempt._id);
+          assert.equal(done.status, 'succeeded');
+          const moved = await Booking.findById(attempt.targetId).lean();
+          assert.equal(moved.status, 'Confirmed');
+          assert.equal(String(moved.room), String(spare._id));
+
+          // With no room left at all, it still goes to review for a refund.
+          khalti.state.lookup = 'Pending';
+          await Booking.deleteMany({});
+          await Room.deleteOne({ _id: spare._id });
+          const r2 = await service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() });
+          const a2 = await Attempt.findById(r2.paymentAttemptId);
+          await Booking.updateOne({ _id: a2.targetId }, { $set: { paymentHoldExpiresAt: new Date(Date.now() - 1000) } });
+          await f.booking({ user: f.stranger._id, status: 'Confirmed', paymentStatus: 'paid' });
+          khalti.state.lookup = 'Completed';
+          const flagged = await service.reconcilePayment(a2._id);
+          assert.equal(flagged.status, 'review');
+          assert.equal(flagged.reviewReason, 'room_unavailable_after_payment');
+        } finally {
+          khalti.state.lookup = 'Completed';
+        }
+      });
+
+      await t.test('a guest\'s own unpaid hold is released only when the hotel has no other room', async () => {
+        const f = await fresh();
+        await connect(f, 'khalti', { secretKey: HOTEL_KEY_A });
+        const { Room } = await import('../models/room.schema.js');
+        const second = await Room.create({ hotel: f.hotel._id, company: f.company, roomName: 'Second', roomNumber: '102', type: 'double', price: 1000, status: 'available', capacity: { adults: 2, children: 1 }, maxGuests: 3 });
+        khalti.state.lookup = 'Pending';
+        try {
+          // A group booking paid in two checkouts: the first room is kept.
+          const one = await service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() });
+          const two = await service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() });
+          const [b1, b2] = await Promise.all([one, two].map(async (r) => Booking.findById((await Attempt.findById(r.paymentAttemptId)).targetId).lean()));
+          assert.equal(b1.status, 'Pending');
+          assert.equal(b2.status, 'Pending');
+          assert.equal(String(b2.room), String(second._id));
+          // Hotel now full: a later try releases this guest's own unpaid holds.
+          await Booking.collection.updateMany({}, { $set: { createdAt: new Date(Date.now() - 5 * 60000) } });
+          const three = await service.createWalletBooking({ user: f.user, body: f.body, idempotencyKey: randomUUID() });
+          assert.ok(three.paymentAttemptId);
+          assert.equal(await Booking.countDocuments({ status: 'Pending' }), 1);
+        } finally {
+          khalti.state.lookup = 'Completed';
+        }
+      });
+
+      await t.test('trying eSewa again starts a new checkout (eSewa refuses a form it has seen)', async () => {
+        const f = await fresh();
+        await connect(f, 'esewa', { secretKey: HOTEL_ESEWA_SECRET, productCode: 'HOTELCODE1' });
+        const { Room } = await import('../models/room.schema.js');
+        await Room.create({ hotel: f.hotel._id, company: f.company, roomName: 'Second', roomNumber: '102', type: 'double', price: 1000, status: 'available', capacity: { adults: 2, children: 1 }, maxGuests: 3 });
+        const body = { ...f.body, paymentMethod: 'esewa' };
+        const sameKey = randomUUID();
+        khalti.state.esewa = 'NOT_FOUND';
+        try {
+          const first = await service.createWalletBooking({ user: f.user, body, idempotencyKey: sameKey });
+          assert.equal(first.redirectType, 'form-post');
+          // Same checkout key again (the page reuses it): a NEW eSewa form.
+          const again = await service.createWalletBooking({ user: f.user, body, idempotencyKey: sameKey });
+          assert.notEqual(again.paymentAttemptId, first.paymentAttemptId);
+          assert.notEqual(again.formData.transaction_uuid, first.formData.transaction_uuid, 'eSewa never sees the same transaction twice');
+          const old = await Attempt.findById(first.paymentAttemptId);
+          const renewed = await Attempt.findById(again.paymentAttemptId);
+          assert.equal(String(renewed.targetId), String(old.targetId), 'same booking: same room, same price');
+          assert.equal(renewed.amountPaisa, old.amountPaisa);
+          assert.equal(await Booking.countDocuments(), 1);
+          assert.equal(old.status, 'pending', 'the earlier one is still watched');
+          assert.equal(old.activeTarget, undefined);
+          // The guest finishes the EARLIER eSewa payment after all: it confirms the booking.
+          khalti.state.esewa = 'COMPLETE';
+          assert.equal((await service.reconcilePayment(old._id)).status, 'succeeded');
+          assert.equal((await Booking.findById(old.targetId)).status, 'Confirmed');
+          // Trying once more shows the outcome instead of opening a third payment;
+          // the second payment, if made too, is flagged for a refund.
+          const shown = await service.createWalletBooking({ user: f.user, body, idempotencyKey: sameKey });
+          assert.equal(shown.paymentAttemptId, again.paymentAttemptId);
+          assert.equal((await Attempt.findById(again.paymentAttemptId)).status, 'review');
+          assert.equal(await Booking.countDocuments(), 1);
+        } finally {
+          khalti.state.esewa = 'COMPLETE';
         }
       });
 
