@@ -433,7 +433,26 @@
 .rv-room-number-wrap {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    min-width: 0;
+}
+
+/* Bulk-select box sits in line with the room name, same height as the text. */
+.rv-room-check {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    flex-shrink: 0;
+    cursor: pointer;
+    accent-color: #6366f1;
+    border-radius: 4px;
+}
+.rv-room-check:focus-visible {
+    outline: 2px solid #6366f1;
+    outline-offset: 2px;
+}
+.rv-room-card.is-selected {
+    box-shadow: 0 0 0 2px #6366f1;
 }
 
 .rv-room-door-icon {
@@ -448,6 +467,9 @@
     font-size: 1.125rem;
     font-weight: 700;
     color: #1e293b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .rooms-view.dark .rv-room-number {

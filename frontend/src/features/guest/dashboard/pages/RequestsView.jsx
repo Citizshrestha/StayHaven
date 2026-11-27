@@ -6,10 +6,10 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
-  Plus, ClipboardList, Wrench, Sparkles, Coffee, HelpCircle, LogOut, Zap, AlertTriangle, RefreshCw,
+  Plus, ClipboardList, Wrench, Sparkles, Coffee, HelpCircle, LogOut, Zap, AlertTriangle, RefreshCw, Hotel,
 } from 'lucide-react';
 import { getGuestRequests, submitRequest } from '../guestDashboardApi';
 import { useSocket } from '../../../../core/context/SocketContext';
@@ -78,6 +78,8 @@ const RequestsView = () => {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const navigate = useNavigate();
+  const [canSubmit, setCanSubmit] = useState(true); // false when there is no current or upcoming booking
   const [submitError, setSubmitError] = useState('');
   const [requests, setRequests] = useState([]);
   const [showForm, setShowForm] = useState(false);
@@ -103,6 +105,7 @@ const RequestsView = () => {
       const res = await getGuestRequests({ status: filter !== 'all' ? filter : undefined });
       const normalized = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
       setRequests(normalized);
+      setCanSubmit(res?.canSubmit !== false);
       setLoaded(true);
       setNow(Date.now());
     } catch (error) {
@@ -189,6 +192,11 @@ const RequestsView = () => {
       }
     } catch (error) {
       console.error('Request submission error:', error);
+      if (error?.response?.data?.code === 'NO_ACTIVE_STAY') {
+        setCanSubmit(false);
+        closeForm();
+        return;
+      }
       setSubmitError(errorMessage(error, 'Failed to submit request'));
     } finally {
       setSubmitting(false);
@@ -222,12 +230,22 @@ const RequestsView = () => {
       <PageHeader
         title="Service requests"
         subtitle="Housekeeping, maintenance and more"
-        actions={<Button icon={Plus} onClick={() => (showForm && isDesktop ? closeForm() : openForm())}>New request</Button>}
+        actions={canSubmit ? <Button icon={Plus} onClick={() => (showForm && isDesktop ? closeForm() : openForm())}>New request</Button> : null}
         filters={<FilterTabs label="Filter requests" options={filterOptions} value={filter} onChange={setFilter} controls={REQUEST_LIST_ID} />}
       />
 
-      {/* Desktop: inline form. Mobile: bottom sheet (below). */}
-      {isDesktop && showForm ? (
+      {!canSubmit ? (
+        <section aria-labelledby="requests-closed-title" className="mb-6 rounded-(--g-radius-lg) border border-(--g-border) bg-(--g-surface) p-6">
+          <h2 id="requests-closed-title" className="g-h2 mb-1">Requests open when you check in</h2>
+          <p className="g-small text-(--g-text-muted) mb-4">
+            While you’re staying at a hotel, you can ask its front desk for towels, cleaning, repairs or anything else from here. Your past requests are below.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button icon={Hotel} onClick={() => navigate('/hotels')}>Browse hotels</Button>
+            <Button variant="secondary" onClick={() => navigate('/guest-dashboard/bookings')}>My bookings</Button>
+          </div>
+        </section>
+      ) : isDesktop && showForm ? (
         <section aria-labelledby="request-form-title" className="mb-6 rounded-(--g-radius-lg) border border-(--g-border) bg-(--g-surface) shadow-(--g-shadow-sm) p-6">
           <h2 id="request-form-title" className="g-h2 mb-4">Submit a new request</h2>
           <RequestForm {...formProps} />

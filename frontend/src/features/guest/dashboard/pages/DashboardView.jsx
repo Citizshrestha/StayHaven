@@ -471,7 +471,7 @@ const DashboardView = () => {
           <p className="g-small text-(--g-text-muted) mt-0.5">
             {activeBooking && !isCheckedIn
               ? 'Room service opens once you check in. You can preview the menu now.'
-              : 'Hungry? Room service is a tap away.'}
+              : isCheckedIn ? 'Hungry? Room service is a tap away.' : 'Room service opens once you check in.'}
           </p>
           {activeBooking && (
             <Button
@@ -542,7 +542,10 @@ const DashboardView = () => {
       <SectionHeader title={<span id="dash-actions-title">Quick actions</span>} />
       <div className="grid grid-cols-3 gap-2">
         {[
-          { label: activeBooking && !isCheckedIn ? 'Preview Menu' : 'Order Food', icon: UtensilsCrossed, to: '/guest-dashboard/room-service', tone: 'g-tone-orange' },
+          // No booking at all: hotel services are locked, so offer finding a stay instead.
+          activeBooking
+            ? { label: isCheckedIn ? 'Order Food' : 'Preview Menu', icon: UtensilsCrossed, to: '/guest-dashboard/room-service', tone: 'g-tone-orange' }
+            : { label: 'Browse hotels', icon: Hotel, to: '/hotels', tone: 'g-tone-orange' },
           { label: 'Billing', icon: Receipt, to: '/guest-dashboard/billing', tone: 'g-tone-teal' },
           { label: 'My Bookings', icon: CalendarDays, to: '/guest-dashboard/bookings', tone: 'g-tone-sky' },
         ].map(({ label, icon: Icon, to, tone }) => (
@@ -597,7 +600,8 @@ const DashboardView = () => {
     </section>
   );
 
-  const help = (
+  // Requests go to the hotel you're staying at, so the card only shows while checked in.
+  const help = isCheckedIn && (
     <section aria-labelledby="dash-help-title" className={CARD}>
       <SectionHeader title={<span id="dash-help-title">Need help?</span>} />
       <p className="g-small text-(--g-text-muted)">

@@ -571,25 +571,24 @@ const RoomsView = () => {
                         return (
                             <div
                                 key={room.id}
-                                className={`rv-room-card ${room.status}`}
+                                className={`rv-room-card ${room.status}${selectedRoomIds.includes(room.id) ? ' is-selected' : ''}`}
                                 onClick={() => setSelectedRoom(selectedRoom?.id === room.id ? null : room)}
                                 style={{ position: 'relative' }}
                             >
-                                {isSelectable && (
-                                    <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 10 }}>
-                                        <input
-                                            type="checkbox"
-                                            checked={selectedRoomIds.includes(room.id)}
-                                            onChange={() => toggleSelectRoom(room.id)}
-                                            style={{ width: 18, height: 18, cursor: 'pointer' }}
-                                            onClick={(e) => e.stopPropagation()}
-                                        />
-                                    </div>
-                                )}
-                                <div className="rv-room-header" style={isSelectable ? { paddingLeft: 28 } : {}}>
+                                <div className="rv-room-header">
                                     <div className="rv-room-number-wrap">
-                                        <DoorOpen size={16} className="rv-room-door-icon" />
-                                        <span className="rv-room-number">{room.number}</span>
+                                        {/* Selecting is for bulk Cleaning/Maintenance, so only free rooms have it. */}
+                                        {isSelectable && (
+                                            <input
+                                                type="checkbox"
+                                                className="rv-room-check"
+                                                checked={selectedRoomIds.includes(room.id)}
+                                                onChange={() => toggleSelectRoom(room.id)}
+                                                onClick={(e) => e.stopPropagation()}
+                                                aria-label={`Select room ${room.number}`}
+                                            />
+                                        )}
+                                        <span className="rv-room-number">Room {room.number}</span>
                                     </div>
                                     <span className={`rv-room-status ${statusConfig.class}`} style={{ '--status-color': statusConfig.color }}>
                                         <StatusIcon size={12} />
@@ -598,7 +597,7 @@ const RoomsView = () => {
                                 </div>
 
                                 <div className="rv-room-type-row">
-                                    <span className="rv-room-type">{room.type}</span>
+                                    <span className="rv-room-type">{room.type ? `${room.type.charAt(0).toUpperCase()}${room.type.slice(1)} room` : 'Room'}</span>
                                     <span className="rv-room-floor">Floor {room.floor}</span>
                                 </div>
 

@@ -302,6 +302,18 @@
   overflow: hidden;
   white-space: nowrap;
   transition: opacity 0.2s;
+  min-width: 0;
+}
+.sh-hotel-info p { overflow: hidden; text-overflow: ellipsis; }
+/* Hotel names can be long: up to two lines, then an ellipsis. */
+.sh-hotel-info h2 {
+  white-space: normal;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .sh-sidebar.collapsed .sh-hotel-info {

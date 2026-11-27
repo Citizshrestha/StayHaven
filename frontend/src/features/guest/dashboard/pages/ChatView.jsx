@@ -363,6 +363,13 @@ const ChatView = () => {
   }, [messages, myId]);
 
   const meta = CHANNELS[channel];
+  // After checkout a hotel can still message the guest: only the front desk
+  // thread is open then, as a follow-up from that hotel.
+  const followUp = Boolean(context?.followUp);
+  const channelOrder = followUp ? ['reception'] : CHANNEL_ORDER;
+  const subline = followUp
+    ? `${context.hotelName || 'The hotel'} sent you a message about your stay`
+    : `${context?.roomNumber ? `Room ${context.roomNumber} · ` : ''}We usually reply within minutes`;
   const shellHeight = 'g-chat-shell'; // full-bleed height, see guest-tokens.css
   const gatedWrap = 'px-4 sm:px-6 lg:px-8 pt-5 lg:pt-8 pb-6 max-w-2xl mx-auto';
 
@@ -407,8 +414,8 @@ const ChatView = () => {
         <h1 className="g-h1 text-(--g-text) mb-5">Chat</h1>
         <EmptyState
           icon={CalendarClock}
-          title="Chat opens with your stay"
-          description="Once you have a confirmed or active booking, you can message the front desk and room service here."
+          title="Chat opens when you check in"
+          description="While you’re staying at a hotel, you can message its front desk and room service here."
           action={<Button onClick={() => navigate('/guest-dashboard/bookings')}>View my bookings</Button>}
         />
       </div>
@@ -439,12 +446,12 @@ const ChatView = () => {
             {connectionPill}
           </div>
           <p className="g-small text-(--g-text-muted) mt-1">
-            {context.roomNumber ? `Room ${context.roomNumber} · ` : ''}We usually reply within minutes
+            {subline}
           </p>
         </div>
 
         <ul className="flex-1 overflow-y-auto p-2 space-y-1">
-          {CHANNEL_ORDER.map((ch) => {
+          {channelOrder.map((ch) => {
             const c = CHANNELS[ch];
             const active = ch === channel;
             const last = previews[ch];
@@ -479,9 +486,11 @@ const ChatView = () => {
           })}
         </ul>
 
-        <p className="px-5 py-4 border-t border-(--g-border) g-small text-(--g-text-subtle)">
-          For emergencies, please call reception directly from your room phone.
-        </p>
+        {!followUp && (
+          <p className="px-5 py-4 border-t border-(--g-border) g-small text-(--g-text-subtle)">
+            For emergencies, please call reception directly from your room phone.
+          </p>
+        )}
       </aside>
 
       {/* ── Conversation ── */}
@@ -491,12 +500,12 @@ const ChatView = () => {
           <div className="flex items-center justify-between gap-2 px-1">
             <div className="min-w-0">
               <h1 className="g-h2 text-(--g-text) leading-tight">Messages</h1>
-              {context.roomNumber && <p className="g-small text-(--g-text-muted)">Room {context.roomNumber}</p>}
+              {(followUp || context.roomNumber) && <p className="g-small text-(--g-text-muted)">{followUp ? subline : `Room ${context.roomNumber}`}</p>}
             </div>
             {connectionPill}
           </div>
-          <div role="tablist" aria-label="Choose who to message" className="grid grid-cols-2 gap-1 p-1 rounded-(--g-radius-sm) bg-(--g-surface-sunken)">
-            {CHANNEL_ORDER.map((ch) => {
+          <div role="tablist" aria-label="Choose who to message" className={cn(channelOrder.length < 2 ? 'hidden' : 'grid', 'grid-cols-2 gap-1 p-1 rounded-(--g-radius-sm) bg-(--g-surface-sunken)')}>
+            {channelOrder.map((ch) => {
               const c = CHANNELS[ch];
               const active = ch === channel;
               const CIcon = c.Icon;
