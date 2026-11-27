@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { formatRs } from '../utils/format';
+import { smoothPath } from '../utils/chartPath';
 import './SalesChart.css';
 
-const HEIGHT = 200;
+const MIN_HEIGHT = 200;
 const PAD = { top: 12, right: 8, bottom: 8, left: 56 };
 
 // Axis money: "Rs. 0", "Rs. 4K", "Rs. 1.2L" (lakh, as used in Nepal).
@@ -27,13 +28,19 @@ const niceMax = (max) => {
  */
 const SalesChart = ({ series, unit }) => {
   const wrapRef = useRef(null);
+  const plotRef = useRef(null);
   const [width, setWidth] = useState(600);
+  const [height, setHeight] = useState(MIN_HEIGHT);
   const [active, setActive] = useState(null);
 
   useEffect(() => {
-    const el = wrapRef.current;
+    const el = plotRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(240, entry.contentRect.width)));
+    // The plot area grows with its card, so the chart fills the space it is given.
+    const ro = new ResizeObserver(([entry]) => {
+      setWidth(Math.max(240, entry.contentRect.width));
+      setHeight(Math.max(MIN_HEIGHT, entry.contentRect.height));
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -42,25 +49,26 @@ const SalesChart = ({ series, unit }) => {
   const total = points.reduce((s, p) => s + (p.revenue || 0), 0);
   const max = niceMax(Math.max(0, ...points.map((p) => p.revenue || 0)));
   const plotW = width - PAD.left - PAD.right;
-  const plotH = HEIGHT - PAD.top - PAD.bottom;
+  const plotH = height - PAD.top - PAD.bottom;
   const x = (i) => PAD.left + (points.length <= 1 ? plotW / 2 : (i / (points.length - 1)) * plotW);
   const y = (v) => PAD.top + plotH - (v / max) * plotH;
 
   const { line, area } = useMemo(() => {
     if (!points.length) return { line: '', area: '' };
-    const coords = points.map((p, i) => `${x(i).toFixed(1)},${y(p.revenue || 0).toFixed(1)}`);
-    const l = `M${coords.join('L')}`;
-    return { line: l, area: `${l}L${x(points.length - 1).toFixed(1)},${y(0)}L${x(0).toFixed(1)},${y(0)}Z` };
+    const l = smoothPath(points.map((p, i) => ({ x: x(i), y: y(p.revenue || 0) })));
+    return { line: l, area: `${l}L${x(points.length - 1).toFixed(2)},${y(0)}L${x(0).toFixed(2)},${y(0)}Z` };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [points, width, max]);
+  }, [points, width, height, max]);
 
-  // About six readable date labels whatever the period length.
-  const step = Math.max(1, Math.ceil(points.length / 6));
-  const ticks = points.map((p, i) => i).filter((i) => i % step === 0 || i === points.length - 1)
-    .filter((i, k, arr) => k === arr.length - 1 || arr[k + 1] - i >= step * 0.6 || i === 0);
+  // Date labels at least ~100px apart, counted back from the latest day so the
+  // newest label is always there and none of them touch.
+  const gap = points.length > 1 ? plotW / (points.length - 1) : plotW;
+  const step = Math.max(1, Math.ceil(100 / gap));
+  const ticks = [];
+  for (let i = points.length - 1; i >= 0; i -= step) ticks.unshift(i);
 
   const pick = (clientX) => {
-    const rect = wrapRef.current.getBoundingClientRect();
+    const rect = plotRef.current.getBoundingClientRect();
     const rel = clientX - rect.left - PAD.left;
     const i = Math.round((rel / plotW) * (points.length - 1));
     setActive(Math.min(points.length - 1, Math.max(0, i)));
@@ -83,10 +91,11 @@ const SalesChart = ({ series, unit }) => {
       {total === 0 && points.length > 0 && (
         <p className="sc-empty">No paid bookings in this period yet.</p>
       )}
+      <div className="sc-plot" ref={plotRef}>
       <svg
         className="sc-svg"
         width={width}
-        height={HEIGHT}
+        height={height}
         role="img"
         aria-label={summary}
         tabIndex={0}
@@ -103,10 +112,20 @@ const SalesChart = ({ series, unit }) => {
             <text className="sc-axis" x={PAD.left - 8} y={y(max * f)} dy="0.32em" textAnchor="end">{compactRs(max * f)}</text>
           </g>
         ))}
+        <defs>
+          <linearGradient id="sc-fade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" className="sc-fade-top" />
+            <stop offset="100%" className="sc-fade-bottom" />
+          </linearGradient>
+        </defs>
         {points.length > 0 && (
           <>
             <path className="sc-area" d={area} />
             <path className="sc-line" d={line} />
+            {/* A small dot on each day that had sales, so a single busy day reads as a point and not a spike. */}
+            {points.length <= 14 && points.map((p, i) => (p.revenue > 0 ? (
+              <circle key={p.start} className="sc-point" cx={x(i)} cy={y(p.revenue)} r="3" />
+            ) : null))}
           </>
         )}
         {a && (
@@ -116,6 +135,7 @@ const SalesChart = ({ series, unit }) => {
           </>
         )}
       </svg>
+      </div>
       <div className="sc-xlabels" aria-hidden="true">
         {ticks.map((i) => (
           <span key={i} style={{ left: x(i) }} className={i === 0 ? 'first' : i === points.length - 1 ? 'last' : ''}>

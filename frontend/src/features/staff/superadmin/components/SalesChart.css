@@ -8,7 +8,12 @@
   position: relative;
   width: 100%;
   margin-top: 1rem;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
 }
+/* Takes whatever height the card has left; the SVG is sized from it. */
+.sc-plot { position: relative; flex: 1 1 200px; min-height: 200px; }
 .sa-layout.dark .sc-wrap {
   --sc-line: #2BB5A3;
   --sc-grid: #263449;
@@ -16,12 +21,15 @@
   --sc-ink: #94A3B8;
   --sc-surface: #1E293B;
 }
-.sc-svg { display: block; overflow: visible; touch-action: pan-y; }
+.sc-svg { position: absolute; inset: 0; display: block; overflow: visible; touch-action: pan-y; }
 .sc-svg:focus-visible { outline: 2px solid var(--sc-line); outline-offset: 4px; border-radius: 4px; }
 .sc-grid { stroke: var(--sc-grid); stroke-width: 1; }
 .sc-baseline { stroke: var(--sc-base); stroke-width: 1; }
 .sc-axis { fill: var(--sc-ink); font-size: 11px; font-variant-numeric: tabular-nums; }
-.sc-area { fill: var(--sc-line); fill-opacity: 0.1; }
+.sc-area { fill: url(#sc-fade); }
+.sc-fade-top { stop-color: var(--sc-line); stop-opacity: 0.22; }
+.sc-fade-bottom { stop-color: var(--sc-line); stop-opacity: 0.02; }
+.sc-point { fill: var(--sc-line); stroke: var(--sc-surface); stroke-width: 2; }
 .sc-line { fill: none; stroke: var(--sc-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .sc-cross { stroke: var(--sc-base); stroke-width: 1; stroke-dasharray: 3 3; }
 .sc-dot { fill: var(--sc-line); stroke: var(--sc-surface); stroke-width: 2; }

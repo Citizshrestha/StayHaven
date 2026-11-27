@@ -62,12 +62,13 @@ test('user hotels and permanent deletion', { timeout: 300000 }, async () => {
     assert.deepEqual(details.body.data.hotels.map((h) => h.name), ['Hill Lodge']);
 
     // ---- Permanent deletion ----
-    const purge = (id, confirmEmail) => call(admin.permanentlyDeleteUser, { user: superadmin, params: { id: String(id) }, body: { confirmEmail } });
+    const purge = (id, confirmEmail, mode) => call(admin.permanentlyDeleteUser, { user: superadmin, params: { id: String(id) }, body: { confirmEmail, ...(mode ? { mode } : {}) } });
     assert.equal((await purge(guest._id, 'rajesh@sh.test')).status, 409, 'must be in the Deleted tab first');
 
     await call(admin.deleteUser, { user: superadmin, params: { id: String(guest._id) } });
     assert.equal((await purge(guest._id, 'wrong@sh.test')).status, 400, 'email must match');
     assert.equal((await purge(guest._id, '')).status, 400);
+    assert.equal((await purge(guest._id, 'rajesh@sh.test', 'forever')).status, 400, 'unknown mode is refused');
 
     const room = await Room.create({ hotel: lake._id, company: company._id, roomName: 'R1', roomNumber: '101', type: 'double', price: 100 });
     const day = 86400000;
@@ -84,6 +85,23 @@ test('user hotels and permanent deletion', { timeout: 300000 }, async () => {
     const kept = await Booking.findById(stay._id).lean();
     assert.equal(kept.guestInfo.name, 'Rajesh Guest', 'booking keeps the guest name');
     assert.equal(kept.guestInfo.email, 'rajesh@sh.test');
+    assert.match(gone.body.message, /sign up again/);
+
+    // "Delete" frees the email: the same person can rejoin as a guest.
+    const rejoined = await User.create({ fullname: 'Rajesh Again', username: 'rajesh2', email: 'rajesh@sh.test', password: 'isolated-tests-only', role: guestRole._id });
+    assert.ok(rejoined._id);
+
+    // "Delete permanently" blocks the email from every way of creating an account.
+    await call(admin.deleteUser, { user: superadmin, params: { id: String(rejoined._id) } });
+    const banned = await purge(rejoined._id, 'rajesh@sh.test', 'block');
+    assert.equal(banned.status, 200, banned.body.message);
+    assert.equal(banned.body.mode, 'block');
+    assert.equal(await User.exists({ _id: rejoined._id }), null);
+    await assert.rejects(
+      User.create({ fullname: 'Rajesh Third', username: 'rajesh3', email: 'Rajesh@SH.test', password: 'isolated-tests-only', role: guestRole._id }),
+      (err) => err.statusCode === 403 && /can't be used/.test(err.message),
+    );
+    assert.equal(await User.exists({ email: 'rajesh@sh.test' }), null, 'nothing was created');
 
     // Owners of a hotel company and superadmins are refused.
     await call(admin.deleteUser, { user: superadmin, params: { id: String(owner._id) } });

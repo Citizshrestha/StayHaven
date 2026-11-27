@@ -945,10 +945,7 @@
 /* Deleted tab: restore + delete permanently */
 .um-deleted-actions { display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; flex-wrap: nowrap; }
 .um-deleted-actions button { white-space: nowrap; flex-shrink: 0; min-height: 36px; }
-.um-label-short { display: none; }
 @media (max-width: 1023px) {
-  .um-label-long { display: none; }
-  .um-label-short { display: inline; }
   .um-deleted-actions button { min-height: 44px; }
 }
 .um-purge-btn {
@@ -967,3 +964,27 @@
   font: inherit; font-size: 0.95rem; color: #111827; background: #fff;
 }
 .um-purge-confirm input:focus { outline: none; border-color: #DC2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.15); }
+
+/* Delete dialog: the two ways to delete, as one choice. */
+.um-purge-choice { margin: 0 0 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.um-purge-opt {
+  display: flex; gap: 0.65rem; align-items: flex-start; padding: 0.7rem 0.8rem;
+  border: 1px solid #E5E7EB; border-radius: 0.75rem; cursor: pointer; background: #fff;
+  width: 100%; font: inherit; text-align: left;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.um-purge-opt:hover { border-color: #CBD5E1; }
+.um-purge-dot {
+  width: 1.05rem; height: 1.05rem; margin-top: 0.15rem; flex-shrink: 0; border-radius: 50%;
+  border: 2px solid #94A3B8; background: #fff;
+}
+.um-purge-opt.is-on .um-purge-dot { border-color: #0D9488; box-shadow: inset 0 0 0 3px #fff; background: #0D9488; }
+.um-purge-opt.is-danger.is-on .um-purge-dot { border-color: #DC2626; background: #DC2626; }
+.um-purge-opt.is-on { border-color: #0D9488; background: rgba(13, 148, 136, 0.06); }
+.um-purge-opt.is-danger.is-on { border-color: #DC2626; background: rgba(220, 38, 38, 0.06); }
+.um-purge-opt:focus-visible { outline: 2px solid #0D9488; outline-offset: 2px; }
+.um-purge-opt.is-danger:focus-visible { outline-color: #DC2626; }
+.um-purge-opt:disabled { opacity: 0.6; cursor: not-allowed; }
+.um-purge-opt-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; text-align: left; }
+.um-purge-opt-text strong { font-size: 0.875rem; color: #111827; }
+.um-purge-opt-text span { font-size: 0.8125rem; line-height: 1.4; color: #4B5563; overflow-wrap: anywhere; }

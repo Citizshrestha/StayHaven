@@ -11,6 +11,7 @@ import { sendStaffResetLink } from "./staffController.js";
 import { STAFF_ROLES } from "../utils/staffRoleRoutes.js";
 import { normalizeRole, effectiveRole } from "../utils/roles.js";
 import { getCommissionRates } from "../services/platformFinance.js";
+import { blockEmail } from "../services/blockedEmails.js";
 import { randomBytes } from "crypto";
 import { sendEmail, emailConfigured } from "../config/nodemailer.js";
 
@@ -851,9 +852,12 @@ export const restoreUser = asyncHandler(async (req, res) => {
   });
 });
 
-// @desc    Permanently delete an account that is already in the Deleted tab
-// @route   DELETE /api/v1/users/admin/:id/permanent   { confirmEmail }
+// @desc    Delete an account that is already in the Deleted tab for good
+// @route   DELETE /api/v1/users/admin/:id/permanent   { confirmEmail, mode }
 // @access  Superadmin
+// mode "remove" (default): the account is gone, but the email is free, so the
+//   person can sign up again as a guest or be added as staff.
+// mode "block": the same, and the email can never be used on StayHaven again.
 // The account and its personal data (sign-in, notifications) are removed for
 // good. Bookings, payments, orders, invoices and audit logs stay, because the
 // hotels and StayHaven must keep financial records; the guest's name and
@@ -867,6 +871,10 @@ export const permanentlyDeleteUser = asyncHandler(async (req, res) => {
   }
   if (String(user._id) === String(req.user._id) || effectiveRole(user) === "superadmin") {
     return res.status(403).json({ success: false, message: "A superadmin account can’t be permanently deleted here" });
+  }
+  const mode = req.body?.mode ?? "remove";
+  if (mode !== "remove" && mode !== "block") {
+    return res.status(400).json({ success: false, message: "Choose Delete or Delete permanently" });
   }
   const confirm = typeof req.body?.confirmEmail === "string" ? req.body.confirmEmail.trim().toLowerCase() : "";
   if (!confirm || confirm !== String(user.email || "").toLowerCase()) {
@@ -894,11 +902,18 @@ export const permanentlyDeleteUser = asyncHandler(async (req, res) => {
   await Notification.deleteMany({ user: user._id }).catch(() => {});
   const before = auditUser(user);
   await User.deleteOne({ _id: user._id, isDeleted: true });
-  await logAudit(req.user._id, "permanently_delete_user", "user", user._id, before, { permanentlyDeleted: true }, req);
+  if (mode === "block") {
+    await blockEmail(user.email, { blockedBy: req.user._id, fullname: user.fullname, role: effectiveRole(user) });
+  }
+  await logAudit(req.user._id, "permanently_delete_user", "user", user._id, before, { permanentlyDeleted: true, mode }, req);
 
+  const who = user.fullname || user.email;
   res.status(200).json({
     success: true,
-    message: `${user.fullname || user.email} has been permanently deleted from StayHaven`,
+    mode,
+    message: mode === "block"
+      ? `${who} has been permanently deleted. This email can't be used on StayHaven again.`
+      : `${who} has been deleted. They can sign up again as a guest or be added as staff.`,
   });
 });
 
