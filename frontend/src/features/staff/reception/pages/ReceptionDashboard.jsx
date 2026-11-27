@@ -23,6 +23,7 @@ import { useTheme } from '../../../../core/hooks/useTheme';
 import { useSocket } from '../../../../core/context/SocketContext';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import { toast } from 'react-toastify';
+import { FIELD_STAFF_ENABLED } from '../../../../core/config/features';
 
 const formatOrderLocation = ({ orderType, roomNumber, tableNumber }) => {
   if (orderType === 'roomService') {
@@ -42,7 +43,7 @@ const formatOrderLocation = ({ orderType, roomNumber, tableNumber }) => {
 
 // Sections that have their own address (/reception-dashboard#bookings), so a
 // refresh, the Back button and a shared link all land on the same section.
-const VIEWS = ['dashboard', 'bookings', 'checkinout', 'rooms', 'housekeeping', 'guests', 'orders', 'restaurantBills', 'billing', 'guestEmails', 'reports', 'staff', 'settings'];
+const VIEWS = ['dashboard', 'bookings', 'checkinout', 'rooms', ...(FIELD_STAFF_ENABLED ? ['housekeeping'] : []), 'guests', 'orders', 'restaurantBills', 'billing', 'guestEmails', 'reports', 'staff', 'settings'];
 const viewFromHash = (hash) => {
   const id = decodeURIComponent(String(hash || '').replace(/^#/, ''));
   return VIEWS.includes(id) ? id : 'dashboard';
@@ -113,8 +114,13 @@ const ReceptionDashboard = () => {
 
   // The address decides the section; changing section changes the address.
   useEffect(() => {
+    // An old Housekeeping link opens Rooms, where cleaning is handled while that page is off.
+    if (!FIELD_STAFF_ENABLED && location.hash === '#housekeeping') {
+      navigate({ hash: 'rooms' }, { replace: true });
+      return;
+    }
     dispatch({ type: 'SET_ACTIVE_VIEW', payload: viewFromHash(location.hash) });
-  }, [location.hash]);
+  }, [location.hash, navigate]);
 
   const handleViewChange = useCallback((view) => {
     if (view === 'messages') {

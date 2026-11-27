@@ -4,16 +4,19 @@ import { UserPlus, Mail, X, Clock, RotateCcw, Trash2 } from 'lucide-react';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import { getActiveHotelId } from '../../../../core/utils/authSession';
 import './StaffInvitesPanel.css';
+import { FIELD_STAFF_ENABLED, withoutFieldRoles } from '../../../../core/config/features';
 
 // Receptionists invite the floor team. Managers, receptionists and hotel
 // admins are invited from the Hotel Admin dashboard.
-const ROLES = [
+const ALL_ROLES = [
   { value: 'waiter', label: 'Waiter' },
   { value: 'chief', label: 'Kitchen' },
   { value: 'housekeeping', label: 'Housekeeping' },
   { value: 'maintenance', label: 'Maintenance' },
 ];
-const ROLE_LABEL = Object.fromEntries(ROLES.map((r) => [r.value, r.label]));
+const ROLES = withoutFieldRoles(ALL_ROLES);
+// Labels for every role, so invites sent before a role was hidden still read well.
+const ROLE_LABEL = Object.fromEntries(ALL_ROLES.map((r) => [r.value, r.label]));
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const activeHotelId = () => getActiveHotelId();
@@ -105,7 +108,7 @@ const StaffInvitesPanel = ({ isDark }) => {
       <div className="sip__head">
         <div>
           <h2 id="sip-title" className="sip__title">Staff invitations</h2>
-          <p className="sip__sub">Invite waiters, kitchen, housekeeping and maintenance staff. They get an email to set up their account.</p>
+          <p className="sip__sub">{FIELD_STAFF_ENABLED ? 'Invite waiters, kitchen, housekeeping and maintenance staff.' : 'Invite waiters and kitchen staff.'} They get an email to set up their account.</p>
         </div>
         <button type="button" className="sip__primary" onClick={() => { setErrors({}); setOpen(true); }}>
           <UserPlus size={16} aria-hidden="true" /> Invite staff
