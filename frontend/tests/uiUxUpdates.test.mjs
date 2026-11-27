@@ -21,8 +21,11 @@ test('Kitchen OrderCard uses StayHaven surface theme instead of full yellow back
   assert.match(orderCard, /borderLeft:\s*`4px solid \$\{accentColor\}`/);
   assert.match(orderCard, /Waiting 5m\+/);
 
-  // Grid prevents short cards from stretching vertically to match taller neighbor cards
-  assert.match(dashboardContent, /alignItems:\s*"start"/);
+  // Cards sit in independent columns: no stretching and no gap under a short card
+  const masonry = read('src', 'features', 'staff', 'kitchen', 'pages', 'MasonryColumns.jsx');
+  assert.match(dashboardContent, /<MasonryColumns/);
+  assert.match(masonry, /alignItems:\s*"flex-start"/);
+  assert.match(masonry, /i % columns/);
 
   // TakeawayRequestsPanel matches StayHaven's teal/emerald theme instead of yellow
   assert.match(takeawayPanelCss, /--trp-bg:\s*#f0fdfa;/);
