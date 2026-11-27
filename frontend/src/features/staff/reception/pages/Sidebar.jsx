@@ -17,6 +17,9 @@ const Sidebar = ({ activeView, onViewChange, collapsed, onToggleCollapse }) => {
     logout = auth?.logout || logout;
   } catch { /* dev mode */ }
 
+  const hotel = staffUser?.activeProperty || staffUser?.assignedProperties?.[0] || null;
+  const hotelName = hotel?.name || 'StayHaven';
+  const hotelSub = hotel?.city ? `${hotel.city} · Front desk` : 'Front desk';
   const profilePic = staffUser?.profilePicture || null;
 
   const sections = [
@@ -61,10 +64,11 @@ const Sidebar = ({ activeView, onViewChange, collapsed, onToggleCollapse }) => {
   return (
     <aside className={`sh-sidebar ${collapsed ? 'collapsed' : ''}`}>
       <div className="sh-sidebar-header">
-        <div className="sh-logo-icon">S</div>
+        {/* The hotel this receptionist works at, not the platform. */}
+        <div className="sh-logo-icon" aria-hidden="true">{hotelName.charAt(0).toUpperCase()}</div>
         <div className="sh-hotel-info">
-          <h2>StayHaven</h2>
-          <p>Hotel & Resort</p>
+          <h2 title={hotelName}>{hotelName}</h2>
+          <p title={hotelSub}>{hotelSub}</p>
         </div>
       </div>
 

@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
   ShoppingCart, Plus, Minus, Search, UtensilsCrossed, Flame, X, Clock, Truck,
-  ChevronDown, StickyNote, AlertTriangle, RefreshCw, Info, Lock, MessagesSquare,
+  ChevronDown, StickyNote, AlertTriangle, RefreshCw, Info, Lock, MessagesSquare, Hotel,
 } from 'lucide-react';
 import { getGuestMenu, placeOrder, getGuestOrders } from '../guestDashboardApi';
 import { useSocket } from '../../../../core/context/SocketContext';
@@ -56,6 +56,7 @@ const RoomServiceView = () => {
 
   const [menuLoading, setMenuLoading] = useState(true);
   const [menuError, setMenuError] = useState(null);
+  const [noStay, setNoStay] = useState(false); // no current or upcoming booking
   const [menuData, setMenuData] = useState(null);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [activeOrders, setActiveOrders] = useState([]);
@@ -96,6 +97,7 @@ const RoomServiceView = () => {
     try {
       setMenuLoading(true);
       setMenuError(null);
+      setNoStay(false);
       const res = await getGuestMenu();
       if (res?.success) {
         setMenuData(res);
@@ -103,6 +105,11 @@ const RoomServiceView = () => {
         setMenuError(res?.message || 'We couldn’t load the menu.');
       }
     } catch (error) {
+      if (error?.response?.data?.code === 'NO_ACTIVE_STAY') {
+        setNoStay(true);
+        setMenuData(null);
+        return;
+      }
       console.error('Menu load error:', error);
       setMenuError(errorMessage(error, 'We couldn’t load the menu. Check your connection and try again.'));
     } finally {
@@ -353,7 +360,7 @@ const RoomServiceView = () => {
       <PageHeader
         title="Room Service"
         subtitle={pageSubtitle}
-        actions={cartButton}
+        actions={noStay && !cart.length ? null : cartButton}
       />
 
       {/* Pre-check-in preview notice so guests know upfront before building a cart */}
@@ -449,6 +456,18 @@ const RoomServiceView = () => {
           <span className="sr-only">Loading menu…</span>
           {Array.from({ length: 6 }, (_, i) => <MenuCardSkeleton key={i} />)}
         </div>
+      ) : noStay || (!menuError && !hasHotel) ? (
+        <EmptyState
+          icon={UtensilsCrossed}
+          title="Room service opens during your stay"
+          description="When you have a booking you can look at the hotel’s menu here, and order to your room once you’ve checked in. Past orders and bills are in Billing."
+          action={(
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button icon={Hotel} onClick={() => navigate('/hotels')}>Browse hotels</Button>
+              <Button variant="secondary" onClick={() => navigate('/guest-dashboard/bookings')}>My bookings</Button>
+            </div>
+          )}
+        />
       ) : menuError ? (
         <div role="alert">
           <EmptyState
@@ -458,12 +477,6 @@ const RoomServiceView = () => {
             action={<Button variant="secondary" icon={RefreshCw} onClick={loadMenu}>Try again</Button>}
           />
         </div>
-      ) : !hasHotel ? (
-        <EmptyState
-          icon={UtensilsCrossed}
-          title="Menu unavailable"
-          description="We couldn’t find an active booking to load a hotel menu for."
-        />
       ) : allItems.length === 0 ? (
         <EmptyState
           icon={UtensilsCrossed}
