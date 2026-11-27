@@ -196,12 +196,13 @@ export const createBookingWithPayment = async (bookingData, idempotencyKey) => {
     // Handle validation errors
     if (error.response?.status === 400) {
       const message = error.response?.data?.message || 'Invalid booking details. Please check your information.';
-      throw new Error(message);
+      throw Object.assign(new Error(message), { status: 400, code: error.response?.data?.code });
     }
 
-    // Re-throw with better error message
+    // Re-throw with better error message. The status and code say whether the
+    // server refused before any payment started (4xx), e.g. ROOM_PRICE_CHANGED.
     if (error.response?.data?.message) {
-      throw new Error(error.response.data.message);
+      throw Object.assign(new Error(error.response.data.message), { status: error.response.status, code: error.response.data.code });
     } else if (error.message) {
       throw new Error(error.message);
     } else {

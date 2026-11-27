@@ -29,3 +29,27 @@ export const clearPendingBooking = (storage = globalThis.sessionStorage) => {
     /* ignore storage errors */
   }
 };
+
+// The dates and guests last chosen for a hotel, so coming back to it (after an
+// unfinished payment, or from another page) does not mean choosing them again.
+const stayKey = (hotelId) => `stayChoice:${hotelId}`;
+
+export const readStayChoice = (hotelId, storage = globalThis.sessionStorage) => {
+  if (!hotelId) return null;
+  try {
+    const saved = JSON.parse(storage?.getItem?.(stayKey(hotelId)) || 'null');
+    if (!saved || typeof saved.checkIn !== 'string' || typeof saved.checkOut !== 'string') return null;
+    return saved;
+  } catch {
+    return null;
+  }
+};
+
+export const saveStayChoice = (hotelId, choice, storage = globalThis.sessionStorage) => {
+  if (!hotelId) return;
+  try {
+    storage?.setItem?.(stayKey(hotelId), JSON.stringify(choice));
+  } catch {
+    /* ignore storage errors */
+  }
+};

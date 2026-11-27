@@ -6,7 +6,7 @@ import PropTypes from 'prop-types';
 import BookingPaymentModal from '../../components/BookingPaymentModal';
 import Sheet from '../../lib/Sheet';
 import { cancellationNote, formatRs, nightsBetween, quoteStay, toLocalISODate } from '../../lib/money';
-import { readPendingBooking, clearPendingBooking } from '../../lib/pendingBooking';
+import { readPendingBooking, clearPendingBooking, readStayChoice, saveStayChoice } from '../../lib/pendingBooking';
 
 const MAX_STAY_NIGHTS = 365;
 // No focus ring of its own: the date box's single border turns teal instead
@@ -54,12 +54,14 @@ Stepper.propTypes = {
 
 const BookingSidebar = ({
   pricePerNight, hotelName, hotelAddress, hotelImage, hotelId, roomId, roomName,
-  maxGuests = 2, soldOut = false, onDatesChange, taxRate = null, memberDiscount = null,
+  maxGuests = 2, soldOut = false, onDatesChange, onRoomsChanged, taxRate = null, memberDiscount = null,
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const resumeFromState = location.state?.resumeBooking;
+  // A booking interrupted by sign-in first, else the dates last chosen here.
   const [pending] = useState(() => readPendingBooking(hotelId, resumeFromState));
+  const [remembered] = useState(() => (pending ? null : readStayChoice(hotelId)));
   useEffect(() => {
     if (!pending) return;
     clearPendingBooking();
@@ -72,10 +74,14 @@ const BookingSidebar = ({
     }
   }, [pending, resumeFromState, location.pathname, location.search, location.state, navigate]);
   const today = toLocalISODate();
-  const [checkIn, setCheckIn] = useState(pending?.checkIn && pending.checkIn >= today ? pending.checkIn : '');
-  const [checkOut, setCheckOut] = useState(pending?.checkIn && pending.checkIn >= today ? pending.checkOut || '' : '');
-  const [adults, setAdults] = useState(Number.isInteger(pending?.guests?.adults) ? pending.guests.adults : 2);
-  const [children, setChildren] = useState(Number.isInteger(pending?.guests?.children) ? pending.guests.children : 0);
+  const start = pending || remembered;
+  const [checkIn, setCheckIn] = useState(start?.checkIn && start.checkIn >= today ? start.checkIn : '');
+  const [checkOut, setCheckOut] = useState(start?.checkIn && start.checkIn >= today ? start.checkOut || '' : '');
+  const [adults, setAdults] = useState(Number.isInteger(start?.guests?.adults) ? start.guests.adults : 2);
+  const [children, setChildren] = useState(Number.isInteger(start?.guests?.children) ? start.guests.children : 0);
+  useEffect(() => {
+    if (checkIn && checkOut) saveStayChoice(hotelId, { checkIn, checkOut, guests: { adults, children } });
+  }, [hotelId, checkIn, checkOut, adults, children]);
   const [showGuestForm, setShowGuestForm] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [guestInfo, setGuestInfo] = useState({
@@ -379,6 +385,7 @@ const BookingSidebar = ({
         }}
         onPaymentSuccess={handlePaymentSuccess}
         onPaymentError={handlePaymentError}
+        onRoomsChanged={onRoomsChanged}
       />
     </>
   );
@@ -397,6 +404,7 @@ BookingSidebar.propTypes = {
   maxGuests: PropTypes.number,
   soldOut: PropTypes.bool,
   onDatesChange: PropTypes.func,
+  onRoomsChanged: PropTypes.func,
 };
 
 export default BookingSidebar;
