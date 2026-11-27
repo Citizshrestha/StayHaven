@@ -317,6 +317,37 @@ export const guestOrderLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Room QR stay check: only wrong answers count (skipSuccessfulRequests), per
+// phone network + room and per room across all networks, so the phone number
+// or email on a booking can't be guessed.
+export const roomVerifyDeviceLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isDev ? 50 : 5,
+  store: redisStore("room-verify-device"),
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip || "")}:${String(req.params?.token || "none").slice(0, 40)}`,
+  message: {
+    success: false,
+    message: "Too many attempts. Wait 15 minutes, sign in to StayHaven, or ask the front desk.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const roomVerifyRoomLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isDev ? 100 : 12,
+  store: redisStore("room-verify-room"),
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `room:${String(req.params?.token || "none").slice(0, 40)}`,
+  message: {
+    success: false,
+    message: "Too many attempts for this room. Sign in to StayHaven or ask the front desk.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Anonymous room-QR service requests (housekeeping, maintenance, ...).
 // Same IP + scanned-token keying as guest orders.
 export const guestRequestLimiter = rateLimit({
