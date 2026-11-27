@@ -96,7 +96,7 @@ CardCheckoutForm.propTypes = {
   onStateChange: PropTypes.func,
 };
 
-const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, onPaymentError }) => {
+const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, onPaymentError, onRoomsChanged }) => {
   const navigate = useNavigate();
   const [selectedMethod, setSelectedMethod] = useState('esewa');
   const [processing, setProcessing] = useState(false);
@@ -314,6 +314,20 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
         throw new Error(result.message || 'Payment failed');
       }
     } catch (err) {
+      // Refused before any payment started (no room free, the price changed,
+      // an earlier payment of yours is still being checked): say exactly why.
+      const refusedBeforePaying = err?.status >= 400 && err?.status < 500 && !walletAttemptId;
+      if (refusedBeforePaying) {
+        setPaymentStatus('error');
+        setErrorMessage(err.message);
+        toast.error(err.message, { autoClose: 8000, toastId: 'payment-error' });
+        if (['ROOM_PRICE_CHANGED', 'NO_ROOMS_FREE'].includes(err.code)) {
+          // The page reloads which rooms are free and shows the right price.
+          onRoomsChanged?.();
+          onClose();
+        }
+        return;
+      }
       setPaymentStatus(walletSelected ? 'pending' : 'error');
       // Wallet checkouts can be in an unknown state, so they get a deliberately cautious message.
       // Card / bank failures carry a safe, specific server message (e.g. "room already booked").
@@ -613,6 +627,7 @@ BookingPaymentModal.propTypes = {
   onClose: PropTypes.func.isRequired,
   bookingData: PropTypes.object,
   onPaymentSuccess: PropTypes.func.isRequired,
+  onRoomsChanged: PropTypes.func,
   onPaymentError: PropTypes.func,
 };
 

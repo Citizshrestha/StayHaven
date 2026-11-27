@@ -8,7 +8,7 @@ import { User } from "../models/user.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { createLogger } from "../utils/logger.js";
-import { validateStayDates, findReservationConflict } from "../services/bookingAvailability.js";
+import { validateStayDates } from "../services/bookingAvailability.js";
 import { bookingQuote } from "../utils/paymentMoney.js";
 import { getBookingTaxRate } from "../services/bookingTax.js";
 import { getMemberDiscount } from "../services/membershipService.js";
@@ -16,6 +16,7 @@ import { acceptsDirectPayment } from "../utils/hotelPayments.js";
 import { buildBookingConfirmationPdf } from "../services/bookingConfirmationService.js";
 import { announceNewBooking } from "../services/bookingAlerts.js";
 import { releaseOwnWalletHolds } from "../services/walletPaymentService.js";
+import { pickFreeRoom, hotelHasFreeRoom } from "../services/roomAssignment.js";
 
 const logger = createLogger('PublicBookingController');
 import {
@@ -36,8 +37,6 @@ const generateConfirmationCode = () => {
 // Helper function to validate dates
 const validateDates = validateStayDates;
 
-const checkRoomAvailability = async (roomId, checkIn, checkOut, session) =>
-  !(await findReservationConflict({ room: roomId, checkIn, checkOut, session }));
 
 /**
  * Create booking with payment
@@ -46,11 +45,17 @@ const checkRoomAvailability = async (roomId, checkIn, checkOut, session) =>
  */
 export const createBookingWithPayment = asyncHandler(async (req, res) => {
   const bookingTaxRate = await getBookingTaxRate();
-  // A guest who gave up on a Khalti / eSewa checkout for this room and now
-  // pays another way must not be blocked by their own unpaid hold. Done
-  // before the transaction: it may ask Khalti / eSewa about that payment.
-  if (req.user && typeof req.body?.checkIn === "string" && typeof req.body?.checkOut === "string") {
-    await releaseOwnWalletHolds({ userId: req.user._id, roomId: req.body.roomId, start: new Date(req.body.checkIn), end: new Date(req.body.checkOut) });
+  // A guest who gave up on a Khalti / eSewa checkout here and now pays another
+  // way must not be locked out by their own unpaid hold when the hotel has no
+  // other room left. Done before the transaction: it may ask Khalti / eSewa
+  // about that payment. With another room free, the hold is left alone (it may
+  // be the guest's other room of a group booking).
+  const { hotelId: bodyHotel, checkIn: bodyIn, checkOut: bodyOut, guests: bodyGuests } = req.body || {};
+  if (req.user && mongoose.isValidObjectId(String(bodyHotel)) && typeof bodyIn === "string" && typeof bodyOut === "string" &&
+      Number.isFinite(+new Date(bodyIn)) && Number.isFinite(+new Date(bodyOut))) {
+    const scope = { userId: req.user._id, hotelId: bodyHotel, start: new Date(bodyIn), end: new Date(bodyOut) };
+    const guestCount = (Number(bodyGuests?.adults) || 1) + (Number(bodyGuests?.children) || 0);
+    if (!(await hotelHasFreeRoom({ hotelId: bodyHotel, start: scope.start, end: scope.end, guestCount }))) await releaseOwnWalletHolds(scope);
   }
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -162,27 +167,11 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
     if ((paymentMethod === "bank" || paymentMethod === "bank-transfer") && !acceptsDirectPayment(hotel)) {
       throw Object.assign(new Error("This hotel does not accept bank transfer or QR payments yet"), { status: 400 });
     }
-    // Shares the inventory write lock with wallet checkout and front-desk bookings.
-    const room = await Room.findOneAndUpdate(
-      { _id: roomId, hotel: hotelId, status: { $ne: 'maintenance' } },
-      { $inc: { reservationVersion: 1 } }, { new: true, session }
-    );
+    // The room the page showed. It is only a preference: pickFreeRoom() below
+    // locks and books it if still free, or another free room otherwise.
+    let room = await Room.findOne({ _id: roomId, hotel: hotelId }).session(session);
     if (!room) {
-      console.error('Room not found:', roomId);
       throw Object.assign(new Error("Room not found"), { status: 404 });
-    }
-
-    if (room.hotel.toString() !== hotelId.toString()) {
-      throw Object.assign(new Error("Room does not belong to this hotel"), { status: 400 });
-    }
-
-    // room.status is real-time front-desk state (today's occupancy, set by
-    // the reception walk-in flow) — irrelevant to an online booking for a
-    // future date range, so only block rooms that are permanently out of
-    // service. Actual date-clash checking is checkRoomAvailability() below,
-    // which looks at real booking date ranges instead of a single flag.
-    if (room.status === "maintenance") {
-      throw Object.assign(new Error("Room is currently under maintenance and cannot be booked"), { status: 400 });
     }
 
     const adults = guests?.adults ?? 2;
@@ -206,11 +195,13 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
       await hold.save({ session });
       releasedIntents.push(hold.paymentReference);
     }
-    // Check room availability within the same transaction as the inventory lock.
-    const isAvailable = await checkRoomAvailability(roomId, checkIn, checkOut, session);
-    if (!isAvailable) {
-      throw Object.assign(new Error("Room is already booked for selected dates"), { status: 400 });
-    }
+    // The server picks the room: the one shown if still free, else another free
+    // room at the same price or less. Each is locked in this transaction first.
+    const shownRoom = room;
+    room = await pickFreeRoom({
+      hotelId: hotel._id, preferredRoomId: shownRoom._id, start: new Date(checkIn), end: new Date(checkOut),
+      guestCount: adults + children, maxPrice: Number(shownRoom.price), company: hotel.company, session,
+    });
 
     // ============================================
     // 3. CALCULATE TOTAL AMOUNT
@@ -240,7 +231,7 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
       },
       hotel: hotelId,
       company: hotel.company,
-      room: roomId,
+      room: room._id,
       checkIn: new Date(checkIn),
       checkOut: new Date(checkOut),
       guests: {
