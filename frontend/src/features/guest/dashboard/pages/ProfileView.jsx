@@ -16,7 +16,7 @@ import {
 import { cn } from '../../../../core/utils/cn';
 import { useGuestProfileContext } from '../hooks/useGuestProfile';
 import { useGuestOverviewContext } from '../hooks/useGuestOverview';
-import { formatDate, formatLocation, formatMoney, nightsBetween } from '../utils/format';
+import { formatDate, formatLocation, nightsBetween, formatMoneyCompact } from '../utils/format';
 import PageHeader from '../components/ui/PageHeader';
 import Button from '../components/ui/Button';
 import Avatar from '../components/ui/Avatar';
@@ -400,7 +400,7 @@ const ProfileView = () => {
               icon={Wallet}
               tone="success"
               label="Total spent"
-              value={formatMoney(stats?.totalSpent, 0)}
+              value={formatMoneyCompact(stats?.totalSpent)}
               onClick={() => navigate('/guest-dashboard/billing')}
               className="col-span-2 sm:col-span-1 sm:order-2"
             />

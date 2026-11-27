@@ -25,7 +25,7 @@ import { getCheckoutIdempotencyKey, rememberPaymentAttempt, redirectToWalletPaym
 import {
   getMyMembership, getMembershipPaymentOptions, purchaseMembership, confirmMembershipCard,
 } from '../../../../core/api/services/membership.service';
-import { formatDate, formatMoney } from '../utils/format';
+import { formatDate, formatMoney, formatMoneyCompact } from '../utils/format';
 import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
@@ -240,7 +240,7 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
 
   return (
     <Sheet open onClose={onClose} dismissible={!busy || Boolean(card)} title={`${renewing ? 'Renew' : 'Join'} ${plan.name}`}
-      description={`${formatMoney(plan.price, 0)} per ${cycleLabel(plan.billingCycle)}`}>
+      description={`${formatMoneyCompact(plan.price)} per ${cycleLabel(plan.billingCycle)}`}>
       <div className="space-y-5">
         <div className="rounded-(--g-radius-md) bg-(--g-primary-tint) text-(--g-primary-text) p-4">
           <p className="g-body-strong flex items-center gap-2"><Percent className="w-4 h-4" aria-hidden="true" />
@@ -489,7 +489,7 @@ const MembershipView = () => {
                         <h3 className="g-h2">{plan.name}</h3>
                         {plan.popular && <span className="rounded-full bg-(--g-primary-tint) text-(--g-primary-text) px-2.5 py-1 g-small font-semibold">Most popular</span>}
                       </div>
-                      <p className="mt-2"><span className="g-money-lg text-(--g-text)">{formatMoney(plan.price, 0)}</span>
+                      <p className="mt-2"><span className="g-money-lg text-(--g-text)">{formatMoneyCompact(plan.price)}</span>
                         <span className="g-small text-(--g-text-muted)"> / {cycleLabel(plan.billingCycle)}</span></p>
                       {plan.discountPercent > 0 && (
                         <p className="mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-(--g-success-bg) text-(--g-success-text) px-2.5 py-1 g-small font-semibold">
@@ -527,7 +527,7 @@ const MembershipView = () => {
                     <div className="min-w-0">
                       <p className="g-body-strong">{p.tierName}</p>
                       <p className="g-small text-(--g-text-muted)">
-                        {formatMoney(p.price, 0)} · {formatDate(p.createdAt)}{p.endsAt && p.status !== 'rejected' ? ` · until ${formatDate(p.endsAt)}` : ''}
+                        {formatMoneyCompact(p.price)} · {formatDate(p.createdAt)}{p.endsAt && p.status !== 'rejected' ? ` · until ${formatDate(p.endsAt)}` : ''}
                       </p>
                     </div>
                     <Pill status={p.status} />

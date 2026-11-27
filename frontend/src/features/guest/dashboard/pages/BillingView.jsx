@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../../../core/utils/cn';
 import usePullToRefresh from '../hooks/usePullToRefresh';
-import { formatDate, formatMoney, formatStayRange } from '../utils/format';
+import { formatDate, formatMoney, formatStayRange, formatMoneyCompact } from '../utils/format';
 import { shortRef } from '../../../../core/utils/bookingRef';
 import Button from '../components/ui/Button';
 import Money from '../components/ui/Money';
@@ -223,7 +223,7 @@ const BillingView = () => {
 
       {/* Phones: the amount gets its own row so it is never cut off. */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-5">
-        <StatCard icon={Wallet} tone="success" label="Total paid" value={formatMoney(totals.totalPaid, 0)} className="col-span-2 sm:col-span-1 sm:order-2" />
+        <StatCard icon={Wallet} tone="success" label="Total paid" value={formatMoneyCompact(totals.totalPaid)} className="col-span-2 sm:col-span-1 sm:order-2" />
         <StatCard icon={Receipt} tone="indigo" label="Total invoices" value={<span className="guestNum">{totals.totalInvoices}</span>} className="sm:order-1" />
         <StatCard
           icon={Clock}

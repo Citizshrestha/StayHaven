@@ -49,6 +49,11 @@ const CHANNELS = {
 };
 const CHANNEL_ORDER = ['reception', 'room-service'];
 
+const STAFF_ROLE_LABEL = {
+  receptionist: 'Receptionist', manager: 'Manager', hoteladmin: 'Hotel admin', owner: 'Owner',
+  waiter: 'Waiter', chief: 'Kitchen', kitchen: 'Kitchen', housekeeping: 'Housekeeping', maintenance: 'Maintenance',
+};
+
 const PAGE_SIZE = 50;
 const MAX_LEN = 2000;
 const GROUP_WINDOW_MS = 5 * 60 * 1000; // consecutive messages within 5 min are grouped
@@ -367,9 +372,13 @@ const ChatView = () => {
   // thread is open then, as a follow-up from that hotel.
   const followUp = Boolean(context?.followUp);
   const channelOrder = followUp ? ['reception'] : CHANNEL_ORDER;
-  const subline = followUp
-    ? `${context.hotelName || 'The hotel'} sent you a message about your stay`
-    : `${context?.roomNumber ? `Room ${context.roomNumber} · ` : ''}We usually reply within minutes`;
+  const hotelName = context?.hotelName || 'the hotel';
+  const subline = {
+    stay: `${hotelName}${context?.roomNumber ? ` · Room ${context.roomNumber}` : ''} · We usually reply within minutes`,
+    followUp: `${hotelName} sent you a message about your stay`,
+    upcoming: `${hotelName} · Ask anything before you arrive`,
+    past: `${hotelName} · About your recent stay`,
+  }[context?.mode] || 'We usually reply within minutes';
   const shellHeight = 'g-chat-shell'; // full-bleed height, see guest-tokens.css
   const gatedWrap = 'px-4 sm:px-6 lg:px-8 pt-5 lg:pt-8 pb-6 max-w-2xl mx-auto';
 
@@ -414,8 +423,8 @@ const ChatView = () => {
         <h1 className="g-h1 text-(--g-text) mb-5">Chat</h1>
         <EmptyState
           icon={CalendarClock}
-          title="Chat opens when you check in"
-          description="While you’re staying at a hotel, you can message its front desk and room service here."
+          title="No conversations yet"
+          description="Once you book a stay, you can message the hotel’s front desk here, before you arrive, during your stay and after you leave."
           action={<Button onClick={() => navigate('/guest-dashboard/bookings')}>View my bookings</Button>}
         />
       </div>
@@ -500,7 +509,7 @@ const ChatView = () => {
           <div className="flex items-center justify-between gap-2 px-1">
             <div className="min-w-0">
               <h1 className="g-h2 text-(--g-text) leading-tight">Messages</h1>
-              {(followUp || context.roomNumber) && <p className="g-small text-(--g-text-muted)">{followUp ? subline : `Room ${context.roomNumber}`}</p>}
+              <p className="g-small text-(--g-text-muted) truncate">{subline}</p>
             </div>
             {connectionPill}
           </div>
@@ -611,6 +620,9 @@ const ChatView = () => {
 
                     {section.items.map(({ m, mine, first, last }) => {
                       const staffName = !mine ? (idOf(m.sender) && m.sender?.fullname) || meta.team : null;
+                      // "Raj Kumar Shrestha · Receptionist, MY Test Hotel", so the guest knows who is writing and from where.
+                      const staffRole = !mine ? STAFF_ROLE_LABEL[String(m.sender?.companyRole || m.sender?.role?.name || m.sender?.role || '').toLowerCase()] : null;
+                      const staffLine = staffName && staffRole ? `${staffName} · ${staffRole}${context?.hotelName ? `, ${context.hotelName}` : ''}` : staffName;
                       return (
                         <div key={m._id} className={cn('flex items-end gap-2', mine ? 'justify-end' : 'justify-start', first ? 'mt-3' : 'mt-0.5')}>
                           {!mine && (
@@ -621,7 +633,7 @@ const ChatView = () => {
 
                           <div className={cn('flex flex-col max-w-[82%] sm:max-w-[68%]', mine ? 'items-end' : 'items-start')}>
                             {!mine && first && (
-                              <span className="g-small font-semibold text-(--g-text-muted) mb-1 ml-1">{staffName}</span>
+                              <span className="g-small font-semibold text-(--g-text-muted) mb-1 ml-1">{staffLine}</span>
                             )}
                             <div
                               className={cn(
