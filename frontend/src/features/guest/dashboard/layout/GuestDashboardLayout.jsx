@@ -9,9 +9,9 @@
  */
 
 import React, { useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, UtensilsCrossed, CalendarDays, Receipt, MessageSquare, MessagesSquare, User, LogOut, HelpCircle, Moon, Sun, Settings, Crown, Star,
+  LayoutDashboard, UtensilsCrossed, CalendarDays, Receipt, MessageSquare, MessagesSquare, User, LogOut, HelpCircle, Moon, Sun, Settings, Crown, Star, Lock, Globe, Hotel,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { logout } from '../../../../core/api/services/auth.service';
@@ -33,13 +33,13 @@ import '../styles/guest-tokens.css';
 // Each section has its own accent so the nav reads at a glance (see guest-tokens.css).
 const navItems = [
   { path: '/guest-dashboard', end: true, icon: LayoutDashboard, label: 'Dashboard', tone: 'g-tone-indigo' },
-  { path: '/guest-dashboard/chat', icon: MessagesSquare, label: 'Chat', tone: 'g-tone-violet' },
-  { path: '/guest-dashboard/room-service', icon: UtensilsCrossed, label: 'Room Service', tone: 'g-tone-orange' },
+  { path: '/guest-dashboard/chat', stayOnly: true, icon: MessagesSquare, label: 'Chat', tone: 'g-tone-violet' },
+  { path: '/guest-dashboard/room-service', stayOnly: true, icon: UtensilsCrossed, label: 'Room Service', tone: 'g-tone-orange' },
   { path: '/guest-dashboard/bookings', icon: CalendarDays, label: 'My Bookings', tone: 'g-tone-sky' },
   { path: '/guest-dashboard/reviews', icon: Star, label: 'Reviews', tone: 'g-tone-amber' },
   { path: '/guest-dashboard/billing', icon: Receipt, label: 'Billing', tone: 'g-tone-teal' },
   { path: '/guest-dashboard/membership', icon: Crown, label: 'Membership', tone: 'g-tone-indigo' },
-  { path: '/guest-dashboard/requests', icon: MessageSquare, label: 'Requests', tone: 'g-tone-amber' },
+  { path: '/guest-dashboard/requests', stayOnly: true, icon: MessageSquare, label: 'Requests', tone: 'g-tone-amber' },
   { path: '/guest-dashboard/profile', icon: User, label: 'Profile', tone: 'g-tone-rose' },
   { path: '/guest-dashboard/settings', icon: Settings, label: 'Settings', tone: 'bg-(--g-neutral-bg) text-(--g-neutral-text)' },
 ];
@@ -56,7 +56,8 @@ const Brand = () => (
 // not the platform's: they are that hotel's guest for the stay.
 const StayBrand = ({ stay, compact = false }) => {
   const hotel = stay?.hotel;
-  if (!hotel?.name) return <Brand />;
+  // Outside a stay the StayHaven name is also the way back to the website.
+  if (!hotel?.name) return <Link to="/" aria-label="StayHaven website" className="rounded-sm"><Brand /></Link>;
   return (
     <span className="flex items-center gap-2.5 min-w-0">
       {hotel.logo ? (
@@ -88,6 +89,9 @@ const GuestDashboardLayout = () => {
   const currentStay = activeBookingStatus === 'Checked-In' ? overviewState.overview.activeBooking : null;
   const stayRoom = currentStay?.room?.roomNumber;
   const roomServicePreview = Boolean(activeBookingStatus && activeBookingStatus !== 'Checked-In');
+  // Chat, room service and requests belong to a stay. Until check-in they show a
+  // lock (room service keeps its menu preview for an upcoming booking).
+  const servicesLocked = !overviewState.loading && !currentStay;
   const displayName = profile?.fullname || profile?.username || localStorage.getItem('username') || 'Guest';
   const displayEmail = profile?.email || localStorage.getItem('email') || '';
   const profilePicture = profile?.profilePicture || null;
@@ -152,7 +156,7 @@ const GuestDashboardLayout = () => {
 
           <nav aria-label="Guest portal" className="flex-1 px-3">
             <ul className="space-y-1">
-              {navItems.map(({ path, end, icon: Icon, label, tone }) => (
+              {navItems.map(({ path, end, icon: Icon, label, tone, stayOnly }) => (
                 <li key={path}>
                   <NavLink
                     to={path}
@@ -169,11 +173,13 @@ const GuestDashboardLayout = () => {
                       <Icon className="w-[18px] h-[18px]" />
                     </span>
                     <span className="flex-1">{label}</span>
-                    {path === '/guest-dashboard/room-service' && roomServicePreview && (
+                    {path === '/guest-dashboard/room-service' && roomServicePreview ? (
                       <span className="px-2 py-0.5 rounded-(--g-radius-pill) bg-(--g-surface-sunken) text-(--g-text-muted) text-[11px] font-medium">
                         Preview
                       </span>
-                    )}
+                    ) : stayOnly && servicesLocked && !(path === '/guest-dashboard/chat' && chatUnread > 0) ? (
+                      <Lock className="w-4 h-4 text-(--g-text-muted)" aria-label="Opens when you check in" />
+                    ) : null}
                     {path === '/guest-dashboard/chat' && chatUnread > 0 && (
                       <span className="min-w-[22px] h-[22px] px-1.5 rounded-(--g-radius-pill) bg-(--g-danger-fill) text-white g-small font-bold guestNum flex items-center justify-center">
                         <span className="sr-only">Unread messages: </span>
@@ -185,6 +191,15 @@ const GuestDashboardLayout = () => {
               ))}
             </ul>
           </nav>
+
+          <div className="px-3 pb-3">
+            <Link to="/" className={cn(rowClass, 'px-2.5 text-(--g-text-muted) hover:bg-(--g-surface-sunken) hover:text-(--g-text)')}>
+              <span className="w-8 h-8 shrink-0 rounded-[9px] flex items-center justify-center bg-(--g-neutral-bg) text-(--g-neutral-text)" aria-hidden="true">
+                <Globe className="w-[18px] h-[18px]" />
+              </span>
+              <span className="flex-1">StayHaven website</span>
+            </Link>
+          </div>
 
           <div className="p-3 border-t border-(--g-border) space-y-1">
             {/* Signed-in guest */}
@@ -237,7 +252,7 @@ const GuestDashboardLayout = () => {
           </div>
         </main>
 
-        <GuestBottomNav chatUnread={chatUnread} />
+        <GuestBottomNav chatUnread={chatUnread} locked={servicesLocked} />
 
         {/* Mobile account sheet */}
         <Sheet open={accountOpen} onClose={() => setAccountOpen(false)} title={displayName} description={displayEmail || 'Guest account'}>
@@ -249,6 +264,18 @@ const GuestDashboardLayout = () => {
                 {displayEmail && <p className="g-small text-(--g-text-muted) truncate">{displayEmail}</p>}
               </div>
             </div>
+            <Link to="/" className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}>
+              <Globe className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
+              <span>StayHaven website</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => { setAccountOpen(false); navigate('/hotels'); }}
+              className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
+            >
+              <Hotel className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
+              <span>Browse hotels</span>
+            </button>
             <button
               type="button"
               onClick={() => { setAccountOpen(false); navigate('/guest-dashboard/settings'); }}
@@ -287,7 +314,8 @@ const GuestDashboardLayout = () => {
               className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}
             >
               <HelpCircle className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />
-              <span>Help &amp; Support</span>
+              <span className="flex-1 text-left">Help &amp; Support</span>
+              {servicesLocked && <Lock className="w-4 h-4 text-(--g-text-muted)" aria-label="Opens when you check in" />}
             </button>
             <button type="button" onClick={toggleTheme} className={cn(rowClass, 'text-(--g-text) hover:bg-(--g-surface-sunken)')}>
               <ThemeIcon className="w-5 h-5 shrink-0 text-(--g-text-muted)" aria-hidden="true" />

@@ -121,10 +121,6 @@ export const getDashboardSummary = async (req, res) => {
             { $match: { status: "Checked-Out", updatedAt: { $gte: start, $lte: end } } },
             { $count: "n" },
           ],
-          todayRevenue: [
-            { $match: { status: { $in: ["Checked-In", "Checked-Out"] }, updatedAt: { $gte: start, $lte: end } } },
-            { $group: { _id: null, total: { $sum: "$totalAmount" } } },
-          ],
           pendingPayments: [
             { $match: { paymentStatus: { $in: ["unpaid", "partial"] }, status: { $nin: ["Cancelled"] } } },
             { $count: "n" },
@@ -136,10 +132,6 @@ export const getDashboardSummary = async (req, res) => {
           yesterdayCheckOuts: [
             { $match: { status: "Checked-Out", updatedAt: { $gte: yesterday, $lte: yesterdayEnd } } },
             { $count: "n" },
-          ],
-          yesterdayRevenue: [
-            { $match: { status: { $in: ["Checked-In", "Checked-Out"] }, updatedAt: { $gte: yesterday, $lte: yesterdayEnd } } },
-            { $group: { _id: null, total: { $sum: "$totalAmount" } } },
           ],
           totalArrivals: [
             { $match: { checkIn: { $gte: start, $lte: end }, status: { $in: ["Confirmed", "Pending"] } } },
@@ -187,10 +179,6 @@ export const getDashboardSummary = async (req, res) => {
         { $match: { status: "Checked-Out", updatedAt: { $gte: d.dayStart, $lte: d.dayEnd } } },
         { $count: "n" },
       ];
-      sparkFacet[`rev_${idx}`] = [
-        { $match: { status: { $in: ["Checked-In", "Checked-Out"] }, updatedAt: { $gte: d.dayStart, $lte: d.dayEnd } } },
-        { $group: { _id: null, total: { $sum: "$totalAmount" } } },
-      ];
       sparkFacet[`occ_${idx}`] = [
         { $match: { checkIn: { $lte: d.dayEnd }, checkOut: { $gte: d.dayStart }, status: { $in: ["Confirmed", "Checked-In"] } } },
         { $count: "n" },
@@ -202,11 +190,34 @@ export const getDashboardSummary = async (req, res) => {
       { $facet: sparkFacet },
     ]);
 
+    // Revenue = money the hotel actually received that day: every payment
+    // (room bills, food, deposits, any method) minus refunds, from the payments
+    // ledger. Room prices of bookings touched that day were counted before,
+    // which left out food and taxes and counted a booking again whenever it
+    // was edited.
+    const moneyIn = (from, to) => ({
+      createdAt: { $gte: from, $lte: to },
+      $or: [
+        { type: "capture", status: { $in: ["captured", "settled"] } },
+        { type: "refund", status: "refunded" },
+      ],
+    });
+    const revenueFacet = { today: [], yesterday: [] };
+    const sumNet = [{ $group: { _id: null, total: { $sum: { $cond: [{ $eq: ["$type", "refund"] }, { $multiply: ["$amount", -1] }, "$amount"] } } } }];
+    revenueFacet.today = [{ $match: moneyIn(start, end) }, ...sumNet];
+    revenueFacet.yesterday = [{ $match: moneyIn(yesterday, yesterdayEnd) }, ...sumNet];
+    sparkDayBounds.forEach((d, idx) => { revenueFacet[`d_${idx}`] = [{ $match: moneyIn(d.dayStart, d.dayEnd) }, ...sumNet]; });
+    const [revenueResult] = await PaymentTransaction.aggregate([
+      { $match: filter },
+      { $facet: revenueFacet },
+    ]);
+    const moneyFor = (key) => Math.round((revenueResult?.[key]?.[0]?.total || 0) * 100) / 100;
+
     const sparklineData = { checkIns: [], checkOuts: [], occupancy: [], revenue: [] };
     sparkDayBounds.forEach((_, idx) => {
       sparklineData.checkIns.push(sparkResult[`ci_${idx}`]?.[0]?.n || 0);
       sparklineData.checkOuts.push(sparkResult[`co_${idx}`]?.[0]?.n || 0);
-      sparklineData.revenue.push(sparkResult[`rev_${idx}`]?.[0]?.total || 0);
+      sparklineData.revenue.push(moneyFor(`d_${idx}`));
       const occ = sparkResult[`occ_${idx}`]?.[0]?.n || 0;
       sparklineData.occupancy.push(totalRooms > 0 ? Math.round((occ / totalRooms) * 100) : 0);
     });
@@ -220,8 +231,8 @@ export const getDashboardSummary = async (req, res) => {
     const yesterdayCheckOuts_ = f(bookingStats.yesterdayCheckOuts);
     const totalArrivals = f(bookingStats.totalArrivals);
     const totalDepartures = f(bookingStats.totalDepartures);
-    const revenue = bookingStats.todayRevenue?.[0]?.total || 0;
-    const yRevenue = bookingStats.yesterdayRevenue?.[0]?.total || 0;
+    const revenue = moneyFor("today");
+    const yRevenue = moneyFor("yesterday");
     const occupancy = totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0;
     // Trend compares booking-based occupancy for today vs yesterday (same measure on both sides).
     const occToday = sparklineData.occupancy[6] || 0;
@@ -1141,8 +1152,17 @@ export const getGuestsList = async (req, res) => {
       Guest.countDocuments({ ...filter, createdAt: { $gte: monthStart(timezone) } }),
     ]);
 
+    // The guest's StayHaven account (matched by email), so staff can message
+    // them in the app. Walk-ins without an account have none.
+    const emails = [...new Set(result.items.map((g) => String(g.email || "").toLowerCase()).filter(Boolean))];
+    const accounts = emails.length
+      ? await User.find({ email: { $in: emails }, isDeleted: { $ne: true } }).select("_id email profilePicture").lean()
+      : [];
+    const accountByEmail = new Map(accounts.map((u) => [u.email.toLowerCase(), u]));
+
     const formatted = result.items.map((g) => ({
       _id: g._id,
+      userId: accountByEmail.get(String(g.email || "").toLowerCase())?._id || null,
       guestId: g.guestId,
       fullName: g.fullName,
       email: g.email,

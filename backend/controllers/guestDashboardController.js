@@ -52,6 +52,16 @@ const resolveActiveStay = async (userId, hotelId = null) => {
     .lean();
 };
 
+// Room service and requests need a current or upcoming booking. The code lets
+// the guest portal show "book a stay" instead of an error.
+const NO_ACTIVE_STAY = "NO_ACTIVE_STAY";
+
+// Hotel services (requests, chat, ordering) are for guests who are in the hotel now.
+const resolveCheckedInHotel = async (userId) => {
+  const stay = await Booking.findOne({ user: userId, status: "Checked-In" }).sort({ checkIn: -1 }).select("hotel").lean();
+  return stay?.hotel ? String(stay.hotel) : null;
+};
+
 const resolveActiveHotel = async (userId) => {
   const activeBooking = await resolveActiveStay(userId);
   if (!activeBooking) return null;
@@ -201,9 +211,10 @@ export const getAuthenticatedMenu = asyncHandler(async (req, res) => {
   }
 
   if (!targetHotelId) {
-    return res.status(400).json({
+    return res.status(409).json({
       success: false,
-      message: "No active hotel found. Please specify a hotelId query parameter.",
+      code: NO_ACTIVE_STAY,
+      message: "Room service is available while you have a booking with us.",
     });
   }
 
@@ -1525,12 +1536,13 @@ export const submitRequest = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: "Invalid hotel ID" });
   }
 
-  const targetHotelId = hotelId || (await resolveActiveHotel(req.user._id));
+  const targetHotelId = hotelId || (await resolveCheckedInHotel(req.user._id));
 
   if (!targetHotelId) {
-    return res.status(400).json({
+    return res.status(409).json({
       success: false,
-      message: "Hotel ID is required. Please specify or have an active booking.",
+      code: NO_ACTIVE_STAY,
+      message: "Requests open once you’ve checked in.",
     });
   }
 
@@ -1562,13 +1574,14 @@ export const submitRequest = asyncHandler(async (req, res) => {
   const activeBooking = await Booking.findOne({
     user: req.user._id,
     hotel: targetHotelId,
-    status: { $in: ["Confirmed", "Checked-In"] },
+    status: "Checked-In",
   }).populate("room", "roomNumber _id");
 
   if (!activeBooking?.room?.roomNumber) {
-    return res.status(400).json({
+    return res.status(409).json({
       success: false,
-      message: "You need an active booking at this hotel to submit a request.",
+      code: NO_ACTIVE_STAY,
+      message: "Requests open once you’ve checked in.",
     });
   }
 
@@ -1637,7 +1650,7 @@ export const getGuestRequests = asyncHandler(async (req, res) => {
     query.status = status === "in-progress" ? "assigned" : status;
   }
 
-  const [requests, total] = await Promise.all([
+  const [requests, total, activeHotel] = await Promise.all([
     GuestRequest.find(query)
       .populate("assignedTo", "fullname")
       .sort({ createdAt: -1 })
@@ -1645,10 +1658,12 @@ export const getGuestRequests = asyncHandler(async (req, res) => {
       .limit(limit)
       .lean(),
     GuestRequest.countDocuments(query),
+    resolveCheckedInHotel(req.user._id),
   ]);
 
   res.status(200).json({
     success: true,
+    canSubmit: Boolean(activeHotel), // only while checked in
     count: requests.length,
     total,
     totalPages: Math.ceil(total / limit),
