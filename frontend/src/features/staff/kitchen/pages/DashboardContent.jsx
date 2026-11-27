@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from "react";
 import { LayoutGrid, Bell, ChefHat, CheckCircle, Clock, RefreshCw } from "lucide-react";
 import OrderCard from "./OrderCard";
+import MasonryColumns from "./MasonryColumns";
 import "./KitchenDashboard.css";
 
 // Active filter tabs (All → Done) share one teal-green; Cancelled keeps its red.
@@ -240,85 +241,38 @@ const DashboardContent = ({
         )}
       </div>
 
-      {/* Order Cards Grid */}
-      <div style={{
-        display: "grid",
-        gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fill, minmax(min(400px, 100%), 1fr))",
-        gap: isMobile ? "12px" : "16px",
-        alignItems: "start",
-      }}>
-        {activeFilter === "cancelled" ? (
-          filteredOrders.length === 0 ? (
+      {/* Order cards: independent columns so a short card never leaves a gap */}
+      {(() => {
+        const list = activeFilter === "completed" ? recentlyCompleted : filteredOrders;
+        if (list.length === 0) {
+          const label = activeFilter === "cancelled" ? "No cancelled orders"
+            : activeFilter === "completed" ? "No completed orders yet"
+              : `No ${activeFilter !== "all" ? activeFilter : ""} orders`;
+          return (
             <div style={{
               padding: isMobile ? "32px 20px" : "48px",
               textAlign: "center",
               backgroundColor: colors.card,
               borderRadius: "24px",
               border: `2px dashed ${colors.border}`,
-              gridColumn: "1 / -1",
             }}>
-              <p style={{ fontSize: "16px", color: colors.textSecondary, fontWeight: "600" }}>
-                No cancelled orders
-              </p>
+              <p style={{ fontSize: "16px", color: colors.textSecondary, fontWeight: "600" }}>{label}</p>
             </div>
-          ) : (
-            filteredOrders.map((order) => (
+          );
+        }
+        return (
+          <MasonryColumns minColumnWidth={isMobile ? 10000 : 400} gap={isMobile ? 12 : 16}>
+            {list.map((order) => (
               <OrderCard
                 key={order._id || order.id}
                 order={order}
                 onUpdateOrderStatus={onUpdateOrderStatus}
                 isDarkMode={isDarkMode}
               />
-            ))
-          )
-        ) : activeFilter === "completed" ? (
-          recentlyCompleted.length === 0 ? (
-            <div style={{
-              padding: isMobile ? "32px 20px" : "48px",
-              textAlign: "center",
-              backgroundColor: colors.card,
-              borderRadius: "24px",
-              border: `2px dashed ${colors.border}`,
-              gridColumn: "1 / -1",
-            }}>
-              <p style={{ fontSize: "16px", color: colors.textSecondary, fontWeight: "600" }}>
-                No completed orders yet
-              </p>
-            </div>
-          ) : (
-            recentlyCompleted.map((order) => (
-              <OrderCard
-                key={order._id || order.id}
-                order={order}
-                onUpdateOrderStatus={onUpdateOrderStatus}
-                isDarkMode={isDarkMode}
-              />
-            ))
-          )
-        ) : filteredOrders.length === 0 ? (
-          <div style={{
-            padding: isMobile ? "32px 20px" : "48px",
-            textAlign: "center",
-            backgroundColor: colors.card,
-            borderRadius: "24px",
-            border: `2px dashed ${colors.border}`,
-            gridColumn: "1 / -1",
-          }}>
-            <p style={{ fontSize: "16px", color: colors.textSecondary, fontWeight: "600" }}>
-              No {activeFilter !== "all" ? activeFilter : ""} orders
-            </p>
-          </div>
-        ) : (
-          filteredOrders.map((order) => (
-            <OrderCard
-              key={order._id || order.id}
-              order={order}
-              onUpdateOrderStatus={onUpdateOrderStatus}
-              isDarkMode={isDarkMode}
-            />
-          ))
-        )}
-      </div>
+            ))}
+          </MasonryColumns>
+        );
+      })()}
     </div>
   );
 };

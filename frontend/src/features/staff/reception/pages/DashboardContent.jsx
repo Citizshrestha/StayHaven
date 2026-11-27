@@ -343,6 +343,12 @@ const EnhancedDonutChart = ({ segments }) => {
 };
 
 /* ── Animated Number ── */
+// Exact amount: whole rupees without decimals, otherwise always two (1,469 / 1,751.50).
+const formatRupees = (amount) => {
+  const n = Math.round((Number(amount) || 0) * 100) / 100;
+  return n.toLocaleString('en-IN', Number.isInteger(n) ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
 const AnimatedNumber = ({ value, suffix = '' }) => {
   const [display, setDisplay] = useState(0);
   const num = parseInt(String(value).replace(/[^0-9]/g, '')) || 0;
@@ -575,7 +581,7 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
           { title: "Check-ins", value: String(s.checkIns?.value ?? 0), sub: `/${s.checkIns?.total ?? 0}`, trend: s.checkIns?.trend ?? '+0%', up: !String(s.checkIns?.trend).startsWith('-'), icon: CalendarCheck, color: '#6366f1', sparkline: s.checkIns?.sparkline ?? [0,0,0,0,0,0,0] },
           { title: "Check-outs", value: String(s.checkOuts?.value ?? 0), sub: `/${s.checkOuts?.total ?? 0}`, trend: s.checkOuts?.trend ?? '+0%', up: !String(s.checkOuts?.trend).startsWith('-'), icon: LogOutIcon, color: '#f97316', sparkline: s.checkOuts?.sparkline ?? [0,0,0,0,0,0,0] },
           { title: "Occupancy", value: String(s.occupancy?.value ?? 0), sub: '%', trend: s.occupancy?.trend ?? '+0%', up: !String(s.occupancy?.trend).startsWith('-'), icon: Building2, color: '#10b981', sparkline: s.occupancy?.sparkline ?? [0,0,0,0,0,0,0] },
-          { title: "Revenue today", value: s.revenue?.value ?? 'Rs. 0', sub: 'Money received today', trend: s.revenue?.trend ?? '+0%', up: !String(s.revenue?.trend).startsWith('-'), icon: DollarSign, color: '#8b5cf6', sparkline: s.revenue?.sparkline ?? [0,0,0,0,0,0,0] },
+          { title: "Revenue today", value: formatRupees(s.revenue?.amount), currency: 'Rs', note: 'Money received today', trend: s.revenue?.trend ?? '+0%', up: !String(s.revenue?.trend).startsWith('-'), icon: DollarSign, color: '#8b5cf6', sparkline: s.revenue?.sparkline ?? [0,0,0,0,0,0,0] },
           { title: "Pending Pay", value: String(s.pendingPayments?.value ?? 0), sub: '', trend: s.pendingPayments?.trend ?? null, up: false, icon: CreditCard, color: '#f59e0b', sparkline: s.pendingPayments?.sparkline ?? [0,0,0,0,0,0,0] },
           { title: "Available", value: String(s.availableRooms?.value ?? 0), sub: '', trend: s.availableRooms?.trend ?? null, up: false, icon: Bed, color: '#06b6d4', sparkline: s.availableRooms?.sparkline ?? [0,0,0,0,0,0,0] },
         ]);
@@ -956,12 +962,17 @@ const DashboardContent = ({ onNavigate, onOpenMessageNotification }) => {
                   </div>
                   <span className="sh-kpi-title">{kpi.title}</span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
-                  <h2 className="sh-kpi-value">
-                    {/^(Rs|₹)/.test(String(kpi.value)) ? kpi.value : <AnimatedNumber value={kpi.value} />}
-                  </h2>
+                <div className="sh-kpi-value-row">
+                  {kpi.currency ? (
+                    <h2 className={`sh-kpi-value is-money${String(kpi.value).length > 8 ? ' is-long' : ''}`}>
+                      <span className="sh-kpi-currency">{kpi.currency}</span>{kpi.value}
+                    </h2>
+                  ) : (
+                    <h2 className="sh-kpi-value"><AnimatedNumber value={kpi.value} /></h2>
+                  )}
                   {kpi.sub && <span className="sh-kpi-sub">{kpi.sub}</span>}
                 </div>
+                {kpi.note && <p className="sh-kpi-note">{kpi.note}</p>}
                 <Sparkline data={kpi.sparkline} color={kpi.color} />
                 {kpi.trend != null && (
                   <div className={`sh-kpi-trend ${kpi.up ? 'up' : 'down'}`}>
