@@ -4,7 +4,6 @@ import MaintenanceMessageModal from '../components/MaintenanceMessageModal';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import { toast } from 'react-toastify';
 import { apiError } from '../utils/apiError';
-import DeleteAccountSection from '../../../../shared/components/DeleteAccountSection';
 import {
   getProfile,
   updateProfile,
@@ -736,8 +735,6 @@ const SystemConfiguration = () => {
                       </form>
                     )}
                   </div>
-
-                  <DeleteAccountSection scope="staff" />
                 </div>
               </div>
             )}

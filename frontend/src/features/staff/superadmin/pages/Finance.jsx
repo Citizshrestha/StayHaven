@@ -414,11 +414,11 @@ const Finance = () => {
                         <thead>
                           <tr>
                             <th>Hotel</th>
-                            <th>Bookings</th>
-                            <th>Gross Revenue</th>
-                            <th>Commission</th>
-                            <th>Net Payout</th>
-                            <th>Avg Value</th>
+                            <th className="fin-num">Bookings</th>
+                            <th className="fin-num">Gross Revenue</th>
+                            <th className="fin-num">Commission</th>
+                            <th className="fin-num">Net Payout</th>
+                            <th className="fin-num">Avg Value</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -456,9 +456,9 @@ const Finance = () => {
                           <tr>
                             <th>Hotel</th>
                             <th>Period</th>
-                            <th>Gross</th>
-                            <th>Commission</th>
-                            <th>Net Payout</th>
+                            <th className="fin-num">Gross</th>
+                            <th className="fin-num">Commission</th>
+                            <th className="fin-num">Net Payout</th>
                             <th>Status</th>
                             <th>Scheduled</th>
                             <th>Actions</th>
@@ -516,7 +516,7 @@ const Finance = () => {
                             <th>Booking</th>
                             <th>Hotel</th>
                             <th>Guest</th>
-                            <th>Amount</th>
+                            <th className="fin-num">Amount</th>
                             <th>Reason</th>
                             <th>Status</th>
                             <th>Requested</th>
@@ -579,10 +579,10 @@ const Finance = () => {
                             <th>Scope</th>
                             <th>Hotel</th>
                             <th>Room Type</th>
-                            <th>Rate</th>
-                            <th>Flat Fee</th>
+                            <th className="fin-num">Rate</th>
+                            <th className="fin-num">Flat Fee</th>
                             <th>Valid From</th>
-                            <th>Priority</th>
+                            <th className="fin-num">Priority</th>
                             <th>Status</th>
                             <th>Actions</th>
                           </tr>
@@ -634,11 +634,11 @@ const Finance = () => {
                         <thead>
                           <tr>
                             <th>Date</th>
-                            <th>Bookings</th>
-                            <th>Revenue</th>
-                            <th>Commission</th>
-                            <th>Payouts</th>
-                            <th>Refunds</th>
+                            <th className="fin-num">Bookings</th>
+                            <th className="fin-num">Revenue</th>
+                            <th className="fin-num">Commission</th>
+                            <th className="fin-num">Payouts</th>
+                            <th className="fin-num">Refunds</th>
                           </tr>
                         </thead>
                         <tbody>

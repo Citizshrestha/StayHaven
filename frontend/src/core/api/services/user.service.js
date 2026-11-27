@@ -100,9 +100,12 @@ export const createAdminUser = async (payload) => {
 };
 
 // Superadmin: bring a deleted account back (same role, history and password).
-/** Removes an account in the Deleted tab for good. confirmEmail must be the account's email. */
-export const permanentlyDeleteUser = async (userId, confirmEmail) => {
-  const { data } = await axiosClient.delete(`/api/v1/users/admin/${userId}/permanent`, { data: { confirmEmail } });
+/**
+ * Removes an account in the Deleted tab. confirmEmail must be the account's email.
+ * mode "remove": the email is freed, so they can rejoin. mode "block": it can never be used again.
+ */
+export const permanentlyDeleteUser = async (userId, confirmEmail, mode = 'remove') => {
+  const { data } = await axiosClient.delete(`/api/v1/users/admin/${userId}/permanent`, { data: { confirmEmail, mode } });
   return data;
 };
 
@@ -144,13 +147,18 @@ export const USER_COPY = {
   ownerNoHotel: 'No hotels yet',
   ownerNoHotelHint: 'Add their hotel from Hotel Management.',
   hotelRemoved: 'removed',
-  // Permanent deletion (Deleted tab)
-  purge: 'Delete permanently',
-  purgeTitle: 'Delete this account permanently?',
-  purgeMessage: (who) => `${who} will be removed from StayHaven for good: they can’t sign in, and the account can’t be restored. Bookings, payments and invoices stay on record for the hotels, with the guest’s name on them.`,
-  purgeWarning: 'This is permanent and cannot be undone.',
+  // Deleting from the Deleted tab
+  purge: 'Delete',
+  purgeTitle: 'Delete this account?',
+  purgeMessage: (who) => `Choose how to delete ${who}. Bookings, payments and invoices stay on record for the hotels, with the guest’s name on them.`,
+  purgeRemoveLabel: 'Delete',
+  purgeRemoveText: 'The account is removed and can’t be restored. They can sign up again as a guest, or be added as staff, with the same email.',
+  purgeBlockLabel: 'Delete permanently',
+  purgeBlockText: 'The account is removed and this email can never be used on StayHaven again, for signing up, staff accounts or bookings.',
+  purgeWarning: 'This can’t be undone.',
   purgeTypeLabel: (email) => `Type ${email} to confirm`,
-  purgeDone: 'Account permanently deleted',
+  purgeDone: 'Account deleted',
+  purgeBlockDone: 'Account permanently deleted',
   purgeFail: 'Could not delete the account',
   purgeBusy: 'Deleting…',
 };

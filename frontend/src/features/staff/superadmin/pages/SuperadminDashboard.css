@@ -145,7 +145,8 @@
   display: grid;
   grid-template-columns: 1fr;
   gap: 1.25rem;
-  align-items: start;
+  /* Both cards are as tall as the taller one, and the chart grows to fill its card. */
+  align-items: stretch;
 }
 
 @media (min-width: 1024px) {
