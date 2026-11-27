@@ -22,6 +22,7 @@ import { priceMenuLines, sendPricingError } from "../services/orderPricing.js";
 import { Booking } from "../models/booking.schema.js";
 import { emitToHotelStaff, emitToGuestSession } from "../config/socket.js";
 import { announceGuestOrder, announceTakeawayRequest, announceGuestCancellation } from "../services/guestOrderAlerts.js";
+import { notifyDesk } from "../services/bookingAlerts.js";
 import { notifySuperadmins } from "./notificationController.js";
 import {
   checkStayPass,
@@ -826,7 +827,16 @@ export const requestBill = asyncHandler(async (req, res) => {
     return { call: created, duplicate: false };
   });
 
-  if (!duplicate) announceCall(hotelId, call, `Bill requested at Table ${table.tableNumber}`);
+  if (!duplicate) {
+    announceCall(hotelId, call, `Bill requested at Table ${table.tableNumber}`);
+    // The front desk settles restaurant bills too, so it gets a saved notice.
+    notifyDesk(hotelId, {
+      type: 'waiter_call',
+      title: `Table ${table.tableNumber} asked for the bill`,
+      message: call.description || `Bill requested at Table ${table.tableNumber}`,
+      payload: { callId: String(call._id), tableNumber: table.tableNumber, view: 'restaurantBills' },
+    }).catch(() => {});
+  }
 
   res.status(duplicate ? 200 : 201).json({
     success: true,

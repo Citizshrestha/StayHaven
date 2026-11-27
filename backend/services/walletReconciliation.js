@@ -6,7 +6,10 @@ import { hotelBillingTick } from './hotelBillingService.js';
 import { guestReminderTick } from './guestReminders.js';
 import { releaseExpiredHolds } from './bookingHolds.js';
 import { sendBookingConfirmationEmail } from './bookingConfirmationService.js';
-import { announceNewBooking } from './bookingAlerts.js';
+import { announceNewBooking, notifyDesk, deskMoney } from './bookingAlerts.js';
+import { Order } from '../models/order.schema.js';
+import { Invoice } from '../models/invoice.schema.js';
+import { DiningSession } from '../models/diningSession.schema.js';
 import { createLogger } from '../utils/logger.js';
 import { emailConfigured } from '../config/nodemailer.js';
 
@@ -35,6 +38,32 @@ export async function reconcileWalletBatch() {
   try { await expireDueMemberships(); } catch { logger.warn('Membership expiry sweep will retry'); }
   // Unpaid online bookings whose payment window ended give their dates back.
   try { await releaseExpiredHolds(); } catch { logger.warn('Booking hold sweep will retry'); }
+}
+
+const TARGET_WORDS = { booking: 'booking', order: 'food order', invoice: 'bill', tab: 'room service bill' };
+
+// A guest paid a bill, food order or room service tab online: the front desk
+// sees it in the bell, not only as a live event they may have missed.
+async function announceBillPayment(attempt) {
+  let where = '';
+  try {
+    if (attempt.targetType === 'order') {
+      const order = await Order.findById(attempt.targetId).select('orderNumber roomNumber tableNumber').lean();
+      where = order ? `order #${order.orderNumber}${order.roomNumber ? ` (Room ${order.roomNumber})` : order.tableNumber ? ` (Table ${order.tableNumber})` : ''}` : '';
+    } else if (attempt.targetType === 'invoice') {
+      const invoice = await Invoice.findById(attempt.targetId).select('invoiceId guestName').lean();
+      where = invoice ? `invoice ${invoice.invoiceId}${invoice.guestName ? ` (${invoice.guestName})` : ''}` : '';
+    } else if (attempt.targetType === 'tab') {
+      const tab = await DiningSession.findById(attempt.targetId).select('roomNumber tableNumber').lean();
+      where = tab ? `room service bill${tab.roomNumber ? ` (Room ${tab.roomNumber})` : tab.tableNumber ? ` (Table ${tab.tableNumber})` : ''}` : '';
+    }
+  } catch { /* the notice still goes out without the detail */ }
+  await notifyDesk(attempt.hotel, {
+    type: 'payment_received',
+    title: `Payment received: ${deskMoney(attempt.amountPaisa / 100)}`,
+    message: `Paid by ${attempt.gateway === 'khalti' ? 'Khalti' : 'eSewa'} for ${where || `a ${TARGET_WORDS[attempt.targetType] || 'bill'}`}. The money went to your hotel's account.`,
+    payload: { paymentAttemptId: String(attempt._id), [`${attempt.targetType}Id`]: String(attempt.targetId), view: attempt.targetType === 'order' ? 'orders' : 'billing' },
+  });
 }
 
 export async function deliverWalletNotification(attemptOrId) {
@@ -66,6 +95,7 @@ export async function deliverWalletNotification(attemptOrId) {
       emitToHotel(String(attempt.hotel), attempt.targetType === 'booking' ? 'booking-confirmed' : 'payment-received', event);
       // The front desk hears about the new booking (once, even if this retries).
       if (attempt.targetType === 'booking') await announceNewBooking(attempt.targetId, { stage: 'paid' });
+      if (attempt.targetType !== 'booking') await announceBillPayment(attempt);
       if (attempt.targetType === 'booking' && emailConfigured()) {
         await sendBookingConfirmationEmail(attempt.targetId, {
           messageId: `<wallet-${attempt._id}@stayhaven>`,
@@ -73,6 +103,12 @@ export async function deliverWalletNotification(attemptOrId) {
       }
     } else {
       emitToHotel(String(attempt.hotel), 'payment-review-required', event);
+      await notifyDesk(attempt.hotel, {
+        type: 'payment_failed', priority: 'high',
+        title: `Payment needs checking: ${deskMoney(attempt.amountPaisa / 100)}`,
+        message: `A ${attempt.gateway === 'khalti' ? 'Khalti' : 'eSewa'} payment for a ${TARGET_WORDS[attempt.targetType] || 'bill'} went through, but it no longer matches what is owed (already paid, cancelled or the room was taken). Check it in your ${attempt.gateway === 'khalti' ? 'Khalti' : 'eSewa'} account and refund the guest if needed.`,
+        payload: { paymentAttemptId: String(attempt._id), [`${attempt.targetType}Id`]: String(attempt.targetId), view: 'billing' },
+      });
     }
     return true;
   } catch (err) {

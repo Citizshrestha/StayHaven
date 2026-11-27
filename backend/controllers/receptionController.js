@@ -122,7 +122,8 @@ export const getDashboardSummary = async (req, res) => {
             { $count: "n" },
           ],
           pendingPayments: [
-            { $match: { paymentStatus: { $in: ["unpaid", "partial"] }, status: { $nin: ["Cancelled"] } } },
+            // An unpaid online checkout that ran out of time is not money owed.
+            { $match: { paymentStatus: { $in: ["unpaid", "partial"] }, status: { $nin: ["Cancelled", "No-Show"] }, $nor: [{ status: "Pending", paymentHoldExpiresAt: { $lte: new Date() } }] } },
             { $count: "n" },
           ],
           yesterdayCheckIns: [
@@ -134,7 +135,7 @@ export const getDashboardSummary = async (req, res) => {
             { $count: "n" },
           ],
           totalArrivals: [
-            { $match: { checkIn: { $gte: start, $lte: end }, status: { $in: ["Confirmed", "Pending"] } } },
+            { $match: { checkIn: { $gte: start, $lte: end }, status: "Confirmed" } },
             { $count: "n" },
           ],
           totalDepartures: [
@@ -406,9 +407,12 @@ export const getTodayArrivals = async (req, res) => {
     const { filter, timezone } = getCtx(req);
     const { start, end } = todayRange(req);
 
+    // Only real stays: not cancelled ones, and not unpaid online checkouts that
+    // are still waiting for (or never got) their Khalti / eSewa / bank payment.
     const arrivals = await Booking.find({
       ...filter,
       checkIn: { $gte: start, $lte: end },
+      status: { $in: ["Confirmed", "Checked-In", "Checked-Out"] },
     })
       .populate("room", "roomNumber roomName type price floor")
       .populate("guest", "fullName email phone guestId avatarUrl membershipTier vipStatus")
@@ -432,7 +436,8 @@ export const getTodayArrivals = async (req, res) => {
       },
       expectedTime: b.expectedArrivalTime || new Date(b.checkIn).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: timezone }),
       nights: b.durationNights || Math.ceil((b.checkOut - b.checkIn) / (1000 * 60 * 60 * 24)),
-      status: b.status === "Checked-In" ? "checked-in" : b.status === "Confirmed" ? "expected" : "arrived",
+      // Checked out the same day: already handled, like a checked-in arrival.
+      status: b.status === "Confirmed" ? "expected" : "checked-in",
       source: b.bookingSource || "web",
       paymentStatus: b.paymentStatus,
       specialRequests: b.earlyCheckinRequested ? "Early check-in requested" : b.specialRequests || null,
