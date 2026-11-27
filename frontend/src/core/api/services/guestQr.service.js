@@ -22,9 +22,13 @@ export const validateTableToken = async (token) => {
   }
 };
 
-export const validateRoomToken = async (token) => {
+// Room QR calls carry the stay pass that proves this phone belongs to the
+// guest checked in to the room (see backend services/roomStayPass.js).
+const stayHeaders = (stayPass) => (stayPass ? { headers: { 'X-Stay-Pass': stayPass } } : {});
+
+export const validateRoomToken = async (token, stayPass) => {
   try {
-    const response = await axiosClient.get(`/api/v1/guest/room/${token}`);
+    const response = await axiosClient.get(`/api/v1/guest/room/${token}`, stayHeaders(stayPass));
     return response.data;
   } catch (error) {
     throw withStatus(error);
@@ -43,9 +47,9 @@ export const getGuestMenu = async (hotelId, category = null) => {
   }
 };
 
-export const createGuestOrder = async (orderData) => {
+export const createGuestOrder = async (orderData, stayPass) => {
   try {
-    const response = await axiosClient.post('/api/v1/guest/order', orderData);
+    const response = await axiosClient.post('/api/v1/guest/order', orderData, stayHeaders(stayPass));
     return response.data;
   } catch (error) {
     throw withStatus(error);
@@ -77,20 +81,30 @@ export const getActiveGuestSession = async (guestSessionId, options = {}) => {
   }
 };
 
-/** Raise a room service request (housekeeping, maintenance, concierge, ...) from a room QR. */
-export const createRoomRequest = async (data) => {
+/** Confirm this phone belongs to the guest checked in to the room. */
+export const verifyRoomStay = async (token, proof) => {
   try {
-    const response = await axiosClient.post('/api/v1/guest/room-request', data);
+    const response = await axiosClient.post(`/api/v1/guest/room/${token}/verify`, { proof });
     return response.data;
   } catch (error) {
     throw withStatus(error);
   }
 };
 
-/** This phone's recent requests for the room. */
-export const getRoomRequests = async (token, guestSessionId) => {
+/** Raise a room service request (housekeeping, maintenance, concierge, ...) from a room QR. */
+export const createRoomRequest = async (data, stayPass) => {
   try {
-    const response = await axiosClient.get(`/api/v1/guest/room/${token}/requests`, { params: { guestSessionId } });
+    const response = await axiosClient.post('/api/v1/guest/room-request', data, stayHeaders(stayPass));
+    return response.data;
+  } catch (error) {
+    throw withStatus(error);
+  }
+};
+
+/** This stay's recent requests for the room. */
+export const getRoomRequests = async (token, stayPass) => {
+  try {
+    const response = await axiosClient.get(`/api/v1/guest/room/${token}/requests`, stayHeaders(stayPass));
     return response.data;
   } catch (error) {
     throw withStatus(error);
