@@ -404,7 +404,6 @@ const HotelBilling = () => {
         itemName={action?.bill?.payment?.reference || action?.bill?.number || genMonth}
         confirmText={action?.kind === 'confirm' ? 'Confirm payment' : action?.kind === 'recalc' ? 'Recalculate' : 'Create bills'}
         confirmIcon="task_alt"
-        headerIcon="task_alt"
         tone="success"
         busyText="Working…"
         warningText={action?.kind === 'confirm' ? 'Only confirm after you have seen this exact amount and reference on StayHaven’s bank statement.' : 'Hotels are emailed straight away.'}

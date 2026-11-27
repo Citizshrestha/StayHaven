@@ -5,13 +5,11 @@ import { createPortal } from 'react-dom';
 const TONES = {
   danger: {
     header: 'bg-gradient-to-br from-rose-50 to-red-50 border-rose-100',
-    badge: 'from-rose-500 to-red-600', ping: 'bg-rose-500',
     item: 'from-rose-50 to-red-50 border-rose-200', itemIcon: 'text-rose-600',
     confirm: 'from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 focus:ring-rose-500',
   },
   success: {
     header: 'bg-gradient-to-br from-emerald-50 to-teal-50 border-emerald-100',
-    badge: 'from-emerald-500 to-teal-600', ping: 'bg-emerald-500',
     item: 'from-emerald-50 to-teal-50 border-emerald-200', itemIcon: 'text-emerald-600',
     confirm: 'from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 focus:ring-emerald-500',
   },
@@ -31,7 +29,6 @@ const DeleteConfirmModal = ({
   busyText = 'Deleting...',
   warningText = 'This action is permanent and cannot be undone. Please make sure you want to proceed.',
   tone = 'danger', // 'success' for a positive step such as approving something
-  headerIcon = 'warning',
   confirmDisabled = false, // e.g. until the user types a confirmation
   children = null, // extra content under the message (inputs, details)
 }) => {
@@ -80,14 +77,8 @@ const DeleteConfirmModal = ({
         className="relative w-full sm:max-w-md max-h-[calc(100dvh-32px)] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl animate-scaleIn"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header with Warning Icon */}
-        <div className={`flex flex-col items-center pt-8 pb-4 px-6 rounded-t-2xl border-b ${t.header}`}>
-          <div className={`relative flex items-center justify-center w-20 h-20 mb-4 bg-gradient-to-br ${t.badge} rounded-full shadow-lg animate-pulse`}>
-            <div className={`absolute inset-0 ${t.ping} rounded-full opacity-30 animate-ping`} />
-            <span className="relative text-white text-4xl material-symbols-outlined select-none">
-              {headerIcon}
-            </span>
-          </div>
+        {/* Header */}
+        <div className={`flex flex-col items-center pt-6 pb-4 px-6 rounded-t-2xl border-b ${t.header}`}>
           <h2
             id="delete-modal-title"
             className="text-2xl font-bold text-gray-900 text-center"
