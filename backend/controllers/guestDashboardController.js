@@ -7,6 +7,7 @@
  */
 
 import mongoose from "mongoose";
+import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from '../services/platformFinance.js';
 import { activeReservationFilter } from "../services/bookingAvailability.js";
 import { userTotalSpent } from "../services/guestRecords.js";
 import { openStayTab, recalculateSession, liveTotals, guestRoomTabFilter, findGuestRoomTab, ensureSessionsForOrphanOrders } from "../services/diningSessionService.js";
@@ -816,6 +817,9 @@ export const payOrder = asyncHandler(async (req, res) => {
   try {
     let paymentResult;
 
+    if (paymentMethod === 'card' && !hotelCardPaymentsAllowed()) {
+      return res.status(409).json({ success: false, message: HOTEL_CARD_REFUSAL });
+    }
     if (paymentMethod === 'card') {
       // Card number/expiry/CVV are never collected here — the frontend
       // renders Stripe's own Elements iframe and only ever sends us the

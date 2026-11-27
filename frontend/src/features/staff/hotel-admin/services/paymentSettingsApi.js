@@ -20,6 +20,10 @@ export const savePaymentQr = (hotelId, provider, { file, payeeName, payeeId }) =
 };
 export const deletePaymentQr = (hotelId, provider) => api.delete(`${base(hotelId)}/qr/${provider}`);
 
+// The hotel's own Khalti / eSewa merchant account: guests' online payments go straight into it.
+export const connectOnlinePayments = (hotelId, gateway, body) => api.put(`${base(hotelId)}/online/${gateway}`, body, { timeout: 30000 });
+export const disconnectOnlinePayments = (hotelId, gateway) => api.delete(`${base(hotelId)}/online/${gateway}`);
+
 // StayHaven's monthly bills to this hotel.
 export const getStayHavenBills = (hotelId, params = {}) => api.get(`/hotels/${encodeURIComponent(hotelId)}/stayhaven-bills`, { params });
 export const getStayHavenBill = (hotelId, billId) => api.get(`/hotels/${encodeURIComponent(hotelId)}/stayhaven-bills/${encodeURIComponent(billId)}`);

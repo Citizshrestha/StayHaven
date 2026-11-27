@@ -20,7 +20,7 @@ import { writeOperationLimiter } from '../middleware/rateLimiter.js';
 import { sanitizeAll } from '../middleware/sanitization.js';
 import multer from 'multer';
 import { csrfProtection } from '../middleware/csrf.js';
-import { getPaymentSettings, saveBankAccount, saveQr, deleteQr } from '../controllers/hotelPaymentSettingsController.js';
+import { getPaymentSettings, saveBankAccount, saveQr, deleteQr, connectOnlineAccount, disconnectOnlineAccount } from '../controllers/hotelPaymentSettingsController.js';
 import { QR_MAX_BYTES } from '../utils/hotelPayments.js';
 import { hotelListBills, hotelGetBill, hotelSubmitPayment } from '../controllers/hotelBillingController.js';
 import { getManagedHotels, updateHotelBranding, uploadHotelLogo, removeHotelLogo, LOGO_MAX_BYTES } from '../controllers/hotelBrandingController.js';
@@ -73,6 +73,8 @@ router.get('/:id/payment-settings', ...paymentStaff, getPaymentSettings);
 router.put('/:id/payment-settings/bank-account', ...paymentStaff, csrfProtection, writeOperationLimiter, saveBankAccount);
 router.put('/:id/payment-settings/qr/:provider', ...paymentStaff, csrfProtection, writeOperationLimiter, singleQrImage, saveQr);
 router.delete('/:id/payment-settings/qr/:provider', ...paymentStaff, csrfProtection, writeOperationLimiter, deleteQr);
+router.put('/:id/payment-settings/online/:gateway', ...paymentStaff, csrfProtection, writeOperationLimiter, connectOnlineAccount);
+router.delete('/:id/payment-settings/online/:gateway', ...paymentStaff, csrfProtection, writeOperationLimiter, disconnectOnlineAccount);
 
 // Hotel name and logo (Hotel Settings, and the superadmin's Hotel Management).
 const logoUpload = multer({

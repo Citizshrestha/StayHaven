@@ -970,3 +970,6 @@
   .date-range-picker select { font-size: 16px; min-height: 44px; }
   .btn-primary, .btn-secondary, .btn-seed { min-height: 44px; }
 }
+
+/* A refund the hotel returns itself (the guest paid the hotel). */
+.fin-muted { font-size: 13px; color: var(--sa-text-secondary-dark); }

@@ -151,3 +151,29 @@ test('successful payment remains successful when booking details are unavailable
   assert.match(JSON.stringify(h.render()), /Payment successful/);
   assert.equal(h.navigations.length, 0);
 });
+
+test('guests pay each hotel directly: checkout asks what that hotel takes online', () => {
+  const modal = source('features/public/hotels/components/BookingPaymentModal.jsx');
+  assert.match(modal, /getPaymentGatewayConfig\(\{ signal: controller\.signal, params: bookingData\?\.hotelId \? \{ hotel: bookingData\.hotelId \}/);
+  assert.match(modal, /gatewayConfig\?\.stripe\?\.enabled \? \[\{ id: 'card'/, 'card shows only when StayHaven switches it on');
+  assert.match(modal, /Not offered by this hotel/);
+  const bill = source('features/guest/dashboard/pages/BillingView.jsx');
+  assert.match(bill, /params: invoiceHotelId \? \{ hotel: invoiceHotelId \}/);
+  assert.match(bill, /method\.id !== 'card' \|\| gatewayConfig\?\.stripe\?\.enabled === true/);
+
+  // The hotel connects its own Khalti / eSewa; the key is never shown back.
+  const settings = source('features/staff/hotel-admin/pages/PaymentSettings.jsx');
+  assert.match(settings, /function OnlinePaymentsCard/);
+  assert.match(settings, /connectOnlinePayments\(hotelId, gateway, body\)/);
+  assert.match(settings, /type=\{show \? 'text' : 'password'\}/);
+  assert.doesNotMatch(settings, /secretKey\}\s*<\/span>/);
+  const api = source('features/staff/hotel-admin/services/paymentSettingsApi.js');
+  assert.match(api, /\/online\/\$\{gateway\}/);
+
+  // Hotels return refunds themselves.
+  const billing = source('features/staff/hotel-admin/pages/BillingManagement.jsx');
+  assert.match(billing, /value: 'refunds', label: 'Refunds'/);
+  assert.match(billing, /<RefundsPanel/);
+  assert.match(source('features/staff/reception/pages/BillingView.jsx'), /<RefundsToReturn \/>/);
+  assert.match(source('features/staff/superadmin/pages/Finance.jsx'), /refund\.payer === 'hotel'/);
+});

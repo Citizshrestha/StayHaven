@@ -1,3 +1,4 @@
+import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from "../services/platformFinance.js";
 import mongoose from "mongoose";
 import stripeLib from "stripe";
 import { Booking } from "../models/booking.schema.js";
@@ -72,6 +73,8 @@ const logActivity = async (data) => {
  * Create a payment intent (Stripe)
  */
 export const createPaymentIntent = async (req, res) => {
+  // A guest's room payment goes to the hotel, not through StayHaven's card account.
+  if (!hotelCardPaymentsAllowed()) return res.status(409).json({ success: false, message: HOTEL_CARD_REFUSAL });
   try {
     const { amount, currency = "npr", bookingId, metadata = {} } = req.body;
     const numericAmount = parsePositiveAmount(amount);

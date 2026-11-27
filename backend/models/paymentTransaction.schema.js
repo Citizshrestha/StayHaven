@@ -33,6 +33,9 @@ const paymentTransactionSchema = new mongoose.Schema(
       default: "cash",
     },
     reference: { type: String, trim: true }, // external ref / receipt number
+    // Whose account received it: the hotel's own, or StayHaven's (memberships
+    // and online payments made before hotels connected their own accounts).
+    collectedBy: { type: String, enum: ["hotel", "stayhaven"] },
     paymentAttempt: { type: mongoose.Schema.Types.ObjectId, ref: 'WalletPaymentAttempt' },
 
     status: {
