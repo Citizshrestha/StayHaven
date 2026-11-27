@@ -87,28 +87,9 @@ const showDesktopNotification = ({ title, body, tag }) => {
   }
 };
 
-/** Small fixed prompt shown while the browser is blocking alert sounds. */
-const SoundUnlockPrompt = ({ onEnable }) => (
-  <button
-    type="button"
-    onClick={onEnable}
-    data-sound-unlock=""
-    style={{
-      // Dashboards with a phone bottom nav set --bottom-nav-height so the
-      // prompt sits above it instead of covering the tabs.
-      // Centred so it never covers a dashboard's sidebar (left) or chat button (right).
-      position: "fixed", left: "50%", transform: "translateX(-50%)", zIndex: 9999, maxWidth: "calc(100vw - 32px)", minHeight: 44, width: "max-content",
-      bottom: "calc(var(--bottom-nav-height, 0px) + 16px + env(safe-area-inset-bottom, 0px))",
-      display: "inline-flex", alignItems: "center", gap: 8,
-      padding: "10px 16px", borderRadius: 999, border: "1px solid rgba(255,255,255,.12)",
-      background: "#1e293b", color: "#f8fafc", font: "600 13px/1.2 system-ui, sans-serif",
-      boxShadow: "0 8px 24px rgba(15,23,42,.35)", cursor: "pointer",
-    }}
-  >
-    <span aria-hidden="true" style={{ fontSize: 16 }}>🔔</span>
-    Sound alerts are paused — click to enable
-  </button>
-);
+// Browsers block sound until the person first taps, clicks or presses a key
+// on the page; alertSounds.js unlocks it silently on that first gesture, so
+// there is no "sound alerts are paused" prompt any more.
 
 // Note: NOTIFICATION_TYPES and useNotifications hook are in useNotifications.js
 // to satisfy React Fast Refresh requirements
@@ -151,7 +132,7 @@ export const NotificationProvider = ({ children }) => {
   
   const { subscribe } = useSocket();
   const { staffRole, isAuthenticated, staffUser } = useStaffAuth();
-  const { playWithVibration, audioState, enableSound } = useNotificationSound();
+  const { playWithVibration } = useNotificationSound();
   const alertedOrdersRef = useRef(new Map()); // orderId -> timestamp
   const alertedStatusRef = useRef(new Map()); // `${orderId}:${status}` -> timestamp
   const openCallIdsRef = useRef(new Set()); // open waiter-call ids (badge = size)
@@ -637,7 +618,6 @@ export const NotificationProvider = ({ children }) => {
   return (
     <NotificationContext.Provider value={value}>
       {children}
-      {isAuthenticated && audioState === "suspended" && <SoundUnlockPrompt onEnable={enableSound} />}
     </NotificationContext.Provider>
   );
 };
