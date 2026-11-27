@@ -12,6 +12,16 @@ export const formatMoney = (amount, decimals = 2) =>
     maximumFractionDigits: decimals,
   })}`;
 
+/**
+ * Short money for cards and totals: "Rs 1,469" when there are no paisa,
+ * "Rs 1,751.50" when there are. Never rounds, so a total always matches the
+ * bills it adds up.
+ */
+export const formatMoneyCompact = (amount) => {
+  const n = Math.round(toNumber(amount) * 100) / 100;
+  return formatMoney(n, Number.isInteger(n) ? 0 : 2);
+};
+
 const toDate = (value) => {
   if (value == null || value === '') return null;
   const d = value instanceof Date ? value : new Date(value);

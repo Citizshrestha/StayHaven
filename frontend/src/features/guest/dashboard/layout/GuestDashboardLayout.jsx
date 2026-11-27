@@ -33,7 +33,7 @@ import '../styles/guest-tokens.css';
 // Each section has its own accent so the nav reads at a glance (see guest-tokens.css).
 const navItems = [
   { path: '/guest-dashboard', end: true, icon: LayoutDashboard, label: 'Dashboard', tone: 'g-tone-indigo' },
-  { path: '/guest-dashboard/chat', stayOnly: true, icon: MessagesSquare, label: 'Chat', tone: 'g-tone-violet' },
+  { path: '/guest-dashboard/chat', icon: MessagesSquare, label: 'Chat', tone: 'g-tone-violet' },
   { path: '/guest-dashboard/room-service', stayOnly: true, icon: UtensilsCrossed, label: 'Room Service', tone: 'g-tone-orange' },
   { path: '/guest-dashboard/bookings', icon: CalendarDays, label: 'My Bookings', tone: 'g-tone-sky' },
   { path: '/guest-dashboard/reviews', icon: Star, label: 'Reviews', tone: 'g-tone-amber' },
@@ -89,8 +89,9 @@ const GuestDashboardLayout = () => {
   const currentStay = activeBookingStatus === 'Checked-In' ? overviewState.overview.activeBooking : null;
   const stayRoom = currentStay?.room?.roomNumber;
   const roomServicePreview = Boolean(activeBookingStatus && activeBookingStatus !== 'Checked-In');
-  // Chat, room service and requests belong to a stay. Until check-in they show a
-  // lock (room service keeps its menu preview for an upcoming booking).
+  // Room service and requests belong to a stay, so they show a lock until
+  // check-in (room service keeps its menu preview for an upcoming booking).
+  // Chat is never locked: the front desk is reachable before and after a stay.
   const servicesLocked = !overviewState.loading && !currentStay;
   const displayName = profile?.fullname || profile?.username || localStorage.getItem('username') || 'Guest';
   const displayEmail = profile?.email || localStorage.getItem('email') || '';
@@ -177,7 +178,7 @@ const GuestDashboardLayout = () => {
                       <span className="px-2 py-0.5 rounded-(--g-radius-pill) bg-(--g-surface-sunken) text-(--g-text-muted) text-[11px] font-medium">
                         Preview
                       </span>
-                    ) : stayOnly && servicesLocked && !(path === '/guest-dashboard/chat' && chatUnread > 0) ? (
+                    ) : stayOnly && servicesLocked ? (
                       <Lock className="w-4 h-4 text-(--g-text-muted)" aria-label="Opens when you check in" />
                     ) : null}
                     {path === '/guest-dashboard/chat' && chatUnread > 0 && (

@@ -7,7 +7,7 @@ import { cn } from '../../../../core/utils/cn';
 // Accents match the desktop sidebar (guest-tokens.css).
 const TABS = [
   { to: '/guest-dashboard', end: true, icon: LayoutDashboard, label: 'Home', fg: 'text-(--g-indigo-fg)', bar: 'bg-(--g-indigo-fill)' },
-  { to: '/guest-dashboard/chat', stayOnly: true, icon: MessagesSquare, label: 'Chat', fg: 'text-(--g-violet-fg)', bar: 'bg-(--g-violet-fill)' },
+  { to: '/guest-dashboard/chat', icon: MessagesSquare, label: 'Chat', fg: 'text-(--g-violet-fg)', bar: 'bg-(--g-violet-fill)' },
   { to: '/guest-dashboard/room-service', stayOnly: true, icon: UtensilsCrossed, label: 'Dining', fg: 'text-(--g-orange-fg)', bar: 'bg-(--g-orange-fill)' },
   { to: '/guest-dashboard/bookings', icon: CalendarDays, label: 'Bookings', fg: 'text-(--g-sky-fg)', bar: 'bg-(--g-sky-fill)' },
   { to: '/guest-dashboard/profile', icon: User, label: 'Profile', fg: 'text-(--g-rose-fg)', bar: 'bg-(--g-rose-fill)' },
@@ -36,7 +36,7 @@ const GuestBottomNav = ({ chatUnread = 0, locked = false }) => (
                 <span className="relative">
                   <Icon className="w-[22px] h-[22px]" aria-hidden="true" />
                   {/* Small lock until check-in; the page itself explains why. */}
-                  {stayOnly && locked && !(to === '/guest-dashboard/chat' && chatUnread > 0) && (
+                  {stayOnly && locked && (
                     <span className="absolute -top-1 -right-2 w-[15px] h-[15px] rounded-full bg-(--g-surface) ring-1 ring-(--g-border) flex items-center justify-center">
                       <Lock className="w-[9px] h-[9px] text-(--g-text-muted)" aria-hidden="true" />
                       <span className="sr-only"> (opens when you check in)</span>
