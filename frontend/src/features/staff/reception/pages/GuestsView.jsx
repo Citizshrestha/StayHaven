@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useTheme } from '../../../../core/hooks/useTheme';
+import useGuestPhotoUpdates, { isSameGuest } from '../lib/useGuestPhotoUpdates';
 import {
   Search,
   ChevronDown,
@@ -117,6 +118,13 @@ const GuestsView = ({ onMessageGuest }) => {
   const [loadError, setLoadError] = useState('');
 
 
+
+  // A guest changed their photo: show it straight away.
+  useGuestPhotoUpdates((update) => {
+    const apply = (g) => (isSameGuest(update, g) ? { ...g, avatarUrl: update.avatarUrl || null } : g);
+    setGuests((prev) => prev.map(apply));
+    setSelectedGuest((prev) => (prev ? apply(prev) : prev));
+  });
 
   const applyGuestsResponse = useCallback((res) => {
     const mapped = res.data.map(mapGuest);
