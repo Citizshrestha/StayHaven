@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import crypto from "crypto";
+import { claimProof } from "../services/paymentProof.js";
 import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from "../services/platformFinance.js";
 import { Booking } from "../models/booking.schema.js";
 import { Room } from "../models/room.schema.js";
@@ -322,6 +323,8 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
         }
 
         transactionId = `BANK-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+        // Optional screenshot of the payment, shown to reception.
+        const proof = await claimProof({ proofId: bankTransferDetails.proofId, userId: req.user._id, session });
 
         // Store bank transfer details in payment reference
         booking.paymentMethod = "bank-transfer";
@@ -346,6 +349,7 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
               method: "bank-transfer",
               type: "capture",
               reference: bankTransferDetails.transactionId,
+              ...(proof ? { proof } : {}),
               status: "pending", // Requires manual verification
               processedAt: new Date(),
             },
