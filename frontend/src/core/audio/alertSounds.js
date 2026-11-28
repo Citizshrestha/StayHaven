@@ -2,9 +2,8 @@
  * alertSounds.js — self-contained notification sounds for the whole app.
  *
  * Why synthesized (Web Audio) instead of mp3 files:
- *  - The previous sounds were hot-linked from a third-party CDN (mixkit), which
- *    breaks offline, behind ad-blockers/CSP, or whenever the CDN changes, and
- *    the only local file (/sounds/notification.mp3) is a 322-byte placeholder.
+ *  - Avoids hot-linked third-party CDNs that break offline or behind CSP/ad-blockers
+ *    and avoids shipping static audio assets.
  *  - Synthesized tones need no network, start instantly, and each event type
  *    gets a distinct, recognisable pattern.
  *

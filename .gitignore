@@ -1,35 +1,21 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
+# Dependencies & caches
 node_modules/
 /.pnp
 .pnp.js
+.npm-cache/
 
-# testing
+# Build & test outputs
+dist/
+build/
+frontend/dist/
+frontend/.vite/
 /coverage
-
-# next.js
 /.next/
 /out/
+*.tsbuildinfo
+next-env.d.ts
 
-# production
-/build
-
-# Vite build output (vite.config.js writes frontend/ -> dist/).
-# Build artifacts must never be committed: they create phantom diffs on every
-# build and can capture build-time env values in version control.
-dist/
-
-# misc
-.DS_Store
-*.pem
-
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# local env files - ALL .env files must be ignored
+# Local environment files — ALL .env files must stay untracked
 .env
 .env.*
 **/.env
@@ -37,8 +23,20 @@ yarn-error.log*
 !.env.example
 !.env.example.*
 
-# vercel
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+desktop.ini
+*.pem
+
+# Deployment & local tooling
 .vercel
+.githooks/
+.worktrees/
+.qa-harness/
+graphify-out/
+skills-lock.json
 
 # AI/agent tooling — local working files, never in the repo
 .agents/
@@ -48,7 +46,7 @@ yarn-error.log*
 .claude.json.backup
 .clinerules
 .copilot*
-.githooks/
+.cursor/
 .kilo/
 .kiro/
 .kombai/
@@ -57,43 +55,39 @@ yarn-error.log*
 .orchids/
 .qodo/
 .sixth/
-.cursor/
 CLAUDE.md
 AGENTS.md
 KIRO.md
 GEMINI.md
 opencode.jsonc
 
-# Credentials / sensitive local notes
+# Credentials, audits & temporary scratch files
 credentials.md
 PAYMENT_TEST_CREDENTIALS.md
 *credentials*.md
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
+dependency-audit-*.json
+*.tmp.*
+.sum_*.txt
 
 # Development logs
 *.log
 *.err.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 backend-dev.log
 backend-dev.err.log
 frontend-dev.log
 frontend-dev.err.log
 
-# Python scripts
+# Local utility scripts & one-off helpers
 *.py
-
-# Windows batch files
 *.bat
-
-# PowerShell scripts
 *.ps1
-
-# Custom scripts directory
 scripts/
+backend/migrations/_*.mjs
 
-# Documentation drafts (optional - remove if you want to commit these)
+# Local documentation drafts
 MONGODB_CONNECTION_FIX.md
 NOTIFICATION_FIX_SUMMARY.md
 NOTIFICATION_SOUND_IMPLEMENTATION.md
@@ -101,30 +95,3 @@ NOTIFICATION_SYSTEM_FIX_SUMMARY.md
 PRODUCTION_AUDIT_REPORT.md
 SESSION_SUMMARY.md
 todo.md
-
-# AI/editor tool folders (local only)
-.claude/
-.cursor/
-.kilo/
-.kombai/
-.openclaude/
-.orchids/
-.qodo/
-.sixth/
-
-# Build caches / OS files
-frontend/dist/
-frontend/.vite/
-desktop.ini
-# Local dependency audit/cache artifacts and credentials
-.npm-cache/
-dependency-audit-*.json
-credentials.md
-
-# Agent QA worktrees and browser harness (local only)
-.worktrees/
-.qa-harness/
-
-# Local one-off migration helper scripts (not part of the app)
-backend/migrations/_*.mjs
-graphify-out/
