@@ -38,6 +38,7 @@ import PullIndicator from '../components/ui/PullIndicator';
 import { Skeleton, SkeletonCard } from '../components/ui/Skeleton';
 import DirectPaymentPanel from '../../../../shared/components/payments/DirectPayment';
 import { useDirectPayment, directPaymentOptions, detailsForOption, validateDirectPayment } from '../../../../shared/components/payments/directPaymentData';
+import { paymentChoices, directMethodCopy, directAvailability } from '../../../../shared/components/payments/paymentChoices';
 
 // loadStripe(undefined) throws on import, which broke every page that loaded
 // this chunk when no publishable key is configured.
@@ -697,6 +698,20 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
 
   const showSelector = !status && !cardClientSecret;
 
+  // Only what this hotel actually takes is listed; if that is one way, it opens directly.
+  const directCopy = directMethodCopy(direct);
+  const walletState = (id) => (configState === 'loading' ? 'loading' : gatewayConfig?.[id]?.enabled === true ? 'yes' : 'no');
+  const choices = paymentChoices({
+    esewa: walletState('esewa'),
+    khalti: walletState('khalti'),
+    card: configState === 'loading' ? 'loading' : gatewayConfig?.stripe?.enabled === true ? 'yes' : 'no',
+    bank: hotelOffersDirect ? directAvailability(direct.status) : 'no',
+  });
+  const methods = PAYMENT_METHODS
+    .map((m) => (m.id === 'bank' ? { ...m, name: directCopy.name, description: directCopy.description } : m))
+    .filter((m) => choices.ids.includes(m.id));
+  const singleMethod = methods.find((m) => m.id === choices.single);
+
   const footer = showSelector && (
     <div className="flex items-center gap-3">
       <Button variant="secondary" onClick={onClose} disabled={processing}>Cancel</Button>
@@ -704,7 +719,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
         className="flex-1"
         onClick={handlePay}
         loading={processing}
-        disabled={walletUnavailable}
+        disabled={walletUnavailable || choices.none || (selectedMethod === 'bank' && !bankAvailable)}
         icon={walletSelected ? ExternalLink : Lock}
       >
         {processing ? 'Processing…' : selectedMethod === 'card' ? 'Continue to card payment' : `Pay ${formatMoney(amount)}`}
@@ -794,7 +809,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
             <fieldset>
               <legend className="g-small font-semibold text-(--g-text) mb-3 flex items-center gap-2">
                 <Shield className="w-4 h-4 text-(--g-primary-text)" aria-hidden="true" />
-                Select payment method
+                {singleMethod ? `Pay with ${singleMethod.name}` : 'Select payment method'}
               </legend>
               {configState === 'loading' && (
                 <p role="status" className="g-small text-(--g-text-muted) mb-3 inline-flex items-center gap-2">
@@ -810,8 +825,17 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
                   </button>
                 </div>
               )}
+              {choices.none && configState !== 'error' && (
+                <StatusBanner tone="warning" icon={AlertTriangle} title="This hotel isn’t taking payments online yet">
+                  Pay at the front desk, or ask the hotel how to pay this bill.
+                </StatusBanner>
+              )}
+              {singleMethod?.id === 'bank' && (
+                <p className="g-small text-(--g-text-muted)">{singleMethod.description}</p>
+              )}
+              {!singleMethod && !choices.none && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {PAYMENT_METHODS.filter((method) => method.id !== 'card' || gatewayConfig?.stripe?.enabled === true).map((method) => {
+                {methods.map((method) => {
                   const selected = selectedMethod === method.id;
                   const disabled = methodDisabled(method.id);
                   const caption = methodCaption(method.id);
@@ -865,9 +889,10 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
                   );
                 })}
               </div>
+              )}
             </fieldset>
 
-            {walletSelected && (
+            {walletSelected && !walletUnavailable && (
               <StatusBanner tone="warning" icon={ExternalLink} title={`You’ll continue on ${selectedMethod === 'khalti' ? 'Khalti' : 'eSewa'}`}>
                 You’ll be redirected to {selectedMethod === 'khalti' ? 'Khalti' : 'eSewa'}’s secure payment page and brought back here once you’re done.
               </StatusBanner>
