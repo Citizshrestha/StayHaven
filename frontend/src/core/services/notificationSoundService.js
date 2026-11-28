@@ -53,8 +53,7 @@ class NotificationSoundService {
     if (!this.enabled && !force) {
       return;
     }
-    // The bundled /sounds/notification.mp3 is a 322-byte placeholder, so route
-    // through the synthesized alert engine (no network, reliable, deduped).
+    // Route through the synthesized Web Audio alert engine (no network, reliable, deduped).
     const map = { order: 'orderReady', call: 'waiterCall', alert: 'waiterCall', message: 'notification', notification: 'notification' };
     playAlert(map[type] || 'notification', { volume: this.volume, force });
   }

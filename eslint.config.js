@@ -7,7 +7,6 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 export default defineConfig([
   globalIgnores([
     'dist',
-    'backend/_legacy/**',
     // backend/scripts/ is git-ignored (local one-off scripts); lint only the tracked tools.
     'backend/scripts/**',
     '!backend/scripts/generateSecrets.js',
