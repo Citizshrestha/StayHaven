@@ -875,7 +875,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
     idNumber: '',
     roomId: '',
     checkOutDate: '',
-    paymentMethod: 'card'
+    paymentMethod: 'cash'
   });
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -883,7 +883,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
   const [successData, setSuccessData] = useState(null); // { confirmationCode, guestName, roomLabel }
 
   const resetForm = () => {
-    setFormData({ guestName: '', guestEmail: '', guestPhone: '', idType: 'passport', idNumber: '', roomId: '', checkOutDate: '', paymentMethod: 'card' });
+    setFormData({ guestName: '', guestEmail: '', guestPhone: '', idType: 'passport', idNumber: '', roomId: '', checkOutDate: '', paymentMethod: 'cash' });
     setError('');
     setSuccessData(null);
   };
@@ -916,7 +916,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
   };
 
   const handleSubmit = async () => {
-    if (!formData.guestName || !formData.guestPhone || !formData.idNumber || !formData.roomId || !formData.checkOutDate) {
+    if (!formData.guestName || !formData.guestPhone || !formData.roomId || !formData.checkOutDate) {
       setError('Please fill in all required fields');
       return;
     }
@@ -962,11 +962,20 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
     { value: 'national_id', label: 'National ID' }
   ];
 
+  // How the guest will pay; the money is collected in Billing.
   const paymentMethods = [
-    { value: 'card', label: 'Credit/Debit Card' },
     { value: 'cash', label: 'Cash' },
+    { value: 'card', label: 'Credit/Debit Card' },
+    { value: 'esewa', label: 'eSewa' },
+    { value: 'khalti', label: 'Khalti' },
+    { value: 'bank-transfer', label: 'Bank transfer' },
     { value: 'company', label: 'Company Account' }
   ];
+
+  // Today in the desk's own calendar (not UTC), so a same-day stay can be picked.
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const sameDay = formData.checkOutDate === todayKey;
 
   const today = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -1077,7 +1086,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
           </FormGroup>
 
           <FormRow>
-            <FormGroup label="ID Type" isDark={isDark} required>
+            <FormGroup label="ID Type (Optional)" isDark={isDark}>
               <Select
                 icon={FileText}
                 isDark={isDark}
@@ -1087,7 +1096,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
                 disabled={loading}
               />
             </FormGroup>
-            <FormGroup label="ID Number" isDark={isDark} required>
+            <FormGroup label="ID Number (Optional)" isDark={isDark}>
               <Input
                 icon={Hash}
                 isDark={isDark}
@@ -1115,11 +1124,16 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
               icon={Calendar}
               isDark={isDark}
               type="date"
-              min={new Date(Date.now() + 86400000).toISOString().split('T')[0]}
+              min={todayKey}
               value={formData.checkOutDate}
               onChange={(e) => setFormData({ ...formData, checkOutDate: e.target.value })}
               disabled={loading}
             />
+            {sameDay && (
+              <p style={{ fontSize: 12, marginTop: 6, color: isDark ? '#93c5fd' : '#2563eb' }}>
+                Same-day stay: checks out tonight, charged as one night.
+              </p>
+            )}
           </FormGroup>
 
           <FormGroup label="Payment Method" isDark={isDark} required>

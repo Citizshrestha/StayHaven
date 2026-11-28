@@ -35,7 +35,6 @@
   white-space: nowrap;
 }
 @media (max-width: 480px) {
-  .reception-dashboard .cio-card { padding: 16px; }
   .reception-dashboard .cio-card-header { flex-wrap: wrap; }
 }
 
@@ -178,3 +177,111 @@
   .reception-dashboard .sh-topbar { display: none !important; }
   .reception-dashboard .reception-main-content { padding: 0; overflow: visible; }
 }
+
+/* ── Top bar on phones ──
+   Left: the page you're on and the time. Right: search, notifications,
+   theme and your profile as one tidy group of equal square buttons. */
+.reception-dashboard .sh-topbar-page,
+.reception-dashboard .sh-topbar-search-btn { display: none; }
+.reception-dashboard .sh-topbar-now { display: contents; }
+
+@media (max-width: 768px) {
+  .reception-dashboard .sh-topbar {
+    padding: 8px 12px;
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+    gap: 8px;
+  }
+  .reception-dashboard .sh-topbar .sh-topbar-right {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .reception-dashboard .sh-topbar .sh-topbar-now {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    margin-right: auto;
+  }
+  .reception-dashboard .sh-topbar .sh-topbar-page {
+    display: block;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .reception-dashboard .sh-topbar .sh-clock {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    text-align: left;
+    margin: 0;
+    white-space: nowrap;
+  }
+  .reception-dashboard .sh-topbar .sh-clock-time,
+  .reception-dashboard .sh-topbar .sh-clock-date {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+  }
+  .reception-dashboard .sh-topbar .sh-clock-date::before { content: '· '; }
+  .reception-dashboard .sh-topbar .sh-topbar-search-btn { display: flex; }
+  .reception-dashboard .sh-topbar .sh-topbar-btn,
+  .reception-dashboard .sh-topbar .sh-avatar-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    flex-shrink: 0;
+    padding: 0;
+    border-radius: 12px;
+  }
+  .reception-dashboard .sh-topbar .sh-avatar-btn { font-size: 14px; }
+  .reception-dashboard .sh-topbar .sh-notif-badge { top: -6px; right: -6px; }
+}
+
+@media (max-width: 360px) {
+  .reception-dashboard .sh-topbar .sh-topbar-right { gap: 6px; }
+  .reception-dashboard .sh-topbar .sh-topbar-btn,
+  .reception-dashboard .sh-topbar .sh-avatar-btn { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+  .reception-dashboard .sh-topbar .sh-topbar-page { font-size: 15px; }
+}
+
+/* ── Check-in / out on phones ── */
+@media (max-width: 768px) {
+  /* Tabs: "Arrivals" / "Departures" with their counts, on one line. */
+  .reception-dashboard .cio-tab-today { display: none; }
+  .reception-dashboard .cio-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .reception-dashboard .cio-tab { white-space: nowrap; min-height: 44px; }
+  .reception-dashboard .cio-tab .cio-tab-count { display: inline-block; }
+
+  /* Search fills the row; the status filter sits beside it. */
+  .reception-dashboard .cio-filter-bar { flex-direction: row; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
+  .reception-dashboard .cio-search-wrapper { min-width: 0; flex: 1 1 auto; }
+  .reception-dashboard .cio-search-input { min-height: 44px; }
+  .reception-dashboard .cio-filter-dropdown { flex: 0 0 auto; }
+  .reception-dashboard .cio-filter-btn { min-width: 0; min-height: 44px; height: 100%; padding: 0 12px; white-space: nowrap; }
+  .reception-dashboard .cio-dropdown-menu { left: auto; right: 0; }
+
+  /* Bulk bar: two equal buttons, then the count and the main action. */
+  .reception-dashboard .cio-bulk-toolbar { display: grid; grid-template-columns: 1fr; gap: 10px; padding: 12px; }
+  .reception-dashboard .cio-bulk-toolbar-left { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .reception-dashboard .cio-bulk-btn { min-height: 40px; }
+  .reception-dashboard .cio-bulk-toolbar-right { display: flex; align-items: center; gap: 10px; }
+  .reception-dashboard .cio-bulk-toolbar-right .cio-action-btn { flex: 1; justify-content: center; min-height: 44px; }
+
+  /* Cards: one frame (no box inside a box), name next to the status. */
+  .reception-dashboard .cio-card { padding: 0; }
+  .reception-dashboard .cio-card-header { padding: 14px 16px; margin-bottom: 0; gap: 10px; }
+  .reception-dashboard .cio-card-body { padding: 14px 16px; margin-bottom: 0; }
+  .reception-dashboard .cio-card-footer { padding: 12px 16px; }
+  .reception-dashboard .cio-guest-info { flex: 1 1 0; min-width: 0; }
+  .reception-dashboard .cio-guest-name { white-space: normal; overflow-wrap: anywhere; margin-right: 0; }
+  .reception-dashboard .cio-status-badge { flex-shrink: 0; font-size: 12px; padding: 4px 10px; }
+}
+
+/* Card header links ("View All", "Open") never break onto two lines. */
+.reception-dashboard .sh-view-all-btn { white-space: nowrap; flex-shrink: 0; }

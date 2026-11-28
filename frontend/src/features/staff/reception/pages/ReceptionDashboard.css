@@ -1899,6 +1899,43 @@
 }
 
 /* ── Housekeeping Mini Board ── */
+.sh-hk-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sh-hk-summary > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 6px;
+  border-radius: var(--sh-radius-sm);
+  background: var(--bg-surface-hover);
+}
+
+.sh-hk-summary strong {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-hk-summary span {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.sh-hk-empty {
+  margin: 0;
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
 .sh-hk-list {
   display: flex;
   flex-direction: column;

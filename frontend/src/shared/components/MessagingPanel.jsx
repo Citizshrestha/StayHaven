@@ -394,6 +394,43 @@ const CHANNEL_TEAMS = {
 };
 const canUseMessagingChannel = (role, channel) => channel === 'all' || MANAGEMENT.includes(role) || (CHANNEL_TEAMS[channel] || []).includes(role);
 
+// On phones the panel fills the screen. When the keyboard opens, most mobile
+// browsers shrink only the *visible* area and scroll the page, which pushes
+// the chat header off the top. Pin the panel to the visible area instead so
+// the header stays put and the input sits right above the keyboard.
+const PHONE_QUERY = '(max-width: 480px)';
+function useFitVisibleScreen(ref, active) {
+    useEffect(() => {
+        const el = ref.current;
+        const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+        if (!el || !vv || !active) return undefined;
+        const phone = window.matchMedia(PHONE_QUERY);
+        const fit = () => {
+            if (!phone.matches) {
+                el.style.removeProperty('top');
+                el.style.removeProperty('height');
+                el.style.removeProperty('bottom');
+                return;
+            }
+            el.style.top = `${vv.offsetTop}px`;
+            el.style.height = `${vv.height}px`;
+            el.style.bottom = 'auto';
+        };
+        fit();
+        vv.addEventListener('resize', fit);
+        vv.addEventListener('scroll', fit);
+        phone.addEventListener?.('change', fit);
+        return () => {
+            vv.removeEventListener('resize', fit);
+            vv.removeEventListener('scroll', fit);
+            phone.removeEventListener?.('change', fit);
+            el.style.removeProperty('top');
+            el.style.removeProperty('height');
+            el.style.removeProperty('bottom');
+        };
+    }, [ref, active]);
+}
+
 const MessagingPanel = ({
     isOpen,
     onToggle,
@@ -435,6 +472,8 @@ const MessagingPanel = ({
     const [onlineUserIds, setOnlineUserIds] = useState(() => new Set());
 
     const messagesEndRef = useRef(null);
+    const panelRef = useRef(null);
+    useFitVisibleScreen(panelRef, isOpen);
     const inputRef = useRef(null);
     const typingTimeoutRef = useRef(null);
     const webrtcStartedRef = useRef(null); // tracks callId for which WebRTC was started
@@ -2000,7 +2039,7 @@ const MessagingPanel = ({
             )}
 
             {/* Panel */}
-            <div className={`msg-panel ${isOpen ? 'open' : ''} ${isDark ? 'dark' : ''}`}>
+            <div ref={panelRef} className={`msg-panel ${isOpen ? 'open' : ''} ${isDark ? 'dark' : ''}`}>
                 {activeChat ? (
                     renderChatView()
                 ) : (
