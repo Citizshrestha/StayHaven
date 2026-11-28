@@ -247,8 +247,13 @@ const ReceptionTopbar = ({ activeView, views = [], onNavigate, onOpenMessageNoti
         </div>
 
         <div className="sh-topbar-right">
-          <LiveClock />
+          {/* Phones: the page name and time sit on the left, actions on the right. */}
+          <div className="sh-topbar-now">
+            <span className="sh-topbar-page">{pageLabel}</span>
+            <LiveClock />
+          </div>
           <OccupancyRing pct={occupancy} />
+          <button type="button" className="sh-topbar-btn sh-topbar-search-btn" aria-label="Search" onClick={() => setShowPalette(true)}><Search size={18} /></button>
           <div ref={panelRef} style={{ position: 'relative' }}>
             <button type="button" className="sh-topbar-btn" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
               <Bell size={18} />

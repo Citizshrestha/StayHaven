@@ -523,7 +523,7 @@ const CheckInOutView = () => {
           onClick={() => { setActiveTab('arrivals'); setStatusFilter('all'); }}
         >
           <LogIn size={18} />
-          Today's Arrivals
+          <span><span className="cio-tab-today">Today's </span>Arrivals</span>
           <span className="cio-tab-count px-2 py-0.5 rounded-full text-xs font-semibold">{data.arrivals.length}</span>
         </button>
         <button
@@ -531,7 +531,7 @@ const CheckInOutView = () => {
           onClick={() => { setActiveTab('departures'); setStatusFilter('all'); }}
         >
           <LogOut size={18} />
-          Today's Departures
+          <span><span className="cio-tab-today">Today's </span>Departures</span>
           <span className="cio-tab-count px-2 py-0.5 rounded-full text-xs font-semibold">{data.departures.length}</span>
         </button>
       </div>
@@ -543,7 +543,7 @@ const CheckInOutView = () => {
           <input
             type="text"
             className="cio-search-input w-full py-3 pl-11 pr-4 rounded-xl text-sm transition-all duration-200"
-            placeholder="Search by name, booking ID, room..."
+            placeholder="Search guest, booking, room"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />

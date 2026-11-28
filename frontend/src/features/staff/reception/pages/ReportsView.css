@@ -1083,3 +1083,43 @@
     font-size: 32px;
   }
 }
+
+/* ── Phones: title on top, then period + export side by side, then the
+   report tabs as an even 2×2 grid. ── */
+@media (max-width: 768px) {
+  .reports-view .rv-header { gap: 14px; margin-bottom: 18px; }
+  .reports-view .rv-header-left h1 { font-size: 20px; line-height: 1.25; }
+  .reports-view .rv-header-right {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    width: 100%;
+  }
+  .reports-view .rv-date-dropdown { min-width: 0; }
+  .reports-view .rv-date-btn,
+  .reports-view .rv-export-btn {
+    width: 100%;
+    height: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+  .reports-view .rv-dropdown-menu { left: 0; right: auto; min-width: 100%; }
+  .reports-view .rv-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    overflow: visible;
+    margin-bottom: 18px;
+    padding-bottom: 14px;
+  }
+  .reports-view .rv-tab {
+    justify-content: center;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 14px;
+  }
+  .reports-view .rv-tab span { overflow: hidden; text-overflow: ellipsis; }
+}
