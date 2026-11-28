@@ -252,6 +252,31 @@ export const createNewBooking = asyncHandler(async (req, res) => {
 // ============================================
 // 2. WALK-IN GUEST CHECK-IN
 // ============================================
+// How the guest says they'll pay; the money itself is collected in Billing.
+export const WALK_IN_PAYMENT_METHODS = ['cash', 'card', 'esewa', 'khalti', 'bank-transfer', 'company'];
+
+// Milliseconds the zone is ahead of UTC at `at`.
+const zoneOffsetMs = (at, timeZone) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(at).map(({ type, value }) => [type, value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - (at.getTime() - at.getMilliseconds());
+};
+
+// The check-out moment for a walk-in. A plain date ("2026-11-28") is read in
+// the hotel's time zone: today means a same-day stay that ends tonight (billed
+// as one night); a later date keeps the usual check-out on that day.
+export function walkInCheckOut(value, timeZone = 'Asia/Kathmandu', now = new Date()) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date(value);
+  let today;
+  try { today = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now); }
+  catch { timeZone = 'Asia/Kathmandu'; today = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now); }
+  if (value < today) throw Object.assign(new Error("Check-out can't be before today"), { status: 400 });
+  if (value > today) return new Date(value);
+  const [y, m, d] = value.split('-').map(Number);
+  const endLocal = Date.UTC(y, m - 1, d, 23, 59, 59);
+  return new Date(endLocal - zoneOffsetMs(new Date(endLocal), timeZone));
+}
+
 export const checkInWalkInGuest = asyncHandler(async (req, res) => {
   const {
     guestName,
@@ -265,15 +290,13 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
     checkOutDate
   } = req.body;
 
-  // Validation
-  if (!guestName || !guestPhone || !idNumber || !roomId || !hotelId || !checkOutDate) {
+  // Validation (the guest's ID is optional)
+  if (!guestName || !guestPhone || !roomId || !hotelId || !checkOutDate) {
     throw Object.assign(
       new Error('Please provide all required fields'),
       { status: 400 }
     );
   }
-
-  validateDates(new Date(), checkOutDate);
 
   // Validate phone
   if (typeof guestPhone !== 'string' || !/^\d{10,}$/.test(guestPhone.replace(/\D/g, ''))) {
@@ -281,14 +304,17 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
   }
 
   // Validate payment method
-  const validPaymentMethods = ['card', 'cash', 'company'];
-  if (!validPaymentMethods.includes(paymentMethod)) {
+  if (!WALK_IN_PAYMENT_METHODS.includes(paymentMethod)) {
     throw Object.assign(new Error('Invalid payment method'), { status: 400 });
   }
 
-  // Validate ID
-  if (!idNumber || idNumber.trim().length < 5) {
+  // ID is optional; when given it must look like one.
+  const idGiven = typeof idNumber === 'string' ? idNumber.trim() : '';
+  if (idNumber != null && typeof idNumber !== 'string') {
     throw Object.assign(new Error('Invalid ID number'), { status: 400 });
+  }
+  if (idGiven && idGiven.length < 3) {
+    throw Object.assign(new Error('ID number looks too short'), { status: 400 });
   }
 
   // Check if hotel exists
@@ -298,6 +324,12 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
   }
 
   await assertHotelAccess(req, hotelId);
+
+  // Check-out is read in the hotel's own time zone, so "today" works.
+  const company = hotel.company ? await mongoose.model('Company').findById(hotel.company).select('settings.timezone').lean() : null;
+  const checkOut = walkInCheckOut(checkOutDate, company?.settings?.timezone || 'Asia/Kathmandu');
+  const checkInDate = new Date();
+  validateDates(checkInDate, checkOut);
 
   // Check if room exists and is available
   const room = await Room.findById(roomId);
@@ -331,9 +363,7 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
     }
   }
 
-  // Calculate stay duration (assume 1 night for walk-in)
-  const checkInDate = new Date();
-  const checkOut = new Date(checkOutDate);
+  // Nights charged; a same-day stay counts as one.
   const nights = Math.ceil((checkOut - checkInDate) / (1000 * 60 * 60 * 24)) || 1;
   const priceBreakdown = bookingQuote(room.price, nights, await getBookingTaxRate());
   const totalAmount = priceBreakdown.totalPaisa / 100;
@@ -359,8 +389,8 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
       name:     guestName,
       phone:    guestPhone,
       email:    guestEmail || null,
-      idType:   idType || null,
-      idNumber: idNumber,
+      idType:   idGiven ? (idType || null) : null,
+      idNumber: idGiven || null,
     },
   };
   if (guestUser?._id) {
