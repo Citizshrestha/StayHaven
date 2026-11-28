@@ -9,7 +9,6 @@ import {
   Sun,
   Clock,
   ChefHat,
-  ArrowRight,
   ImagePlus,
   X,
 } from 'lucide-react';
@@ -40,7 +39,6 @@ import '../styles/hotel-admin-tokens.css';
 const TABS = [
   { value: 'tables', label: 'Tables', icon: <UtensilsCrossed size={15} aria-hidden="true" /> },
   { value: 'menu', label: 'Menu', icon: <ChefHat size={15} aria-hidden="true" /> },
-  { value: 'kitchen', label: 'Kitchen', icon: <Clock size={15} aria-hidden="true" /> },
 ];
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -63,7 +61,7 @@ function validateMenuForm(form) {
   return errs;
 }
 
-const RestaurantManagement = ({ onNavigate }) => {
+const RestaurantManagement = () => {
   const hotelId = useHotelId();
 
   const [tab, setTab] = useState('tables');
@@ -265,7 +263,7 @@ const RestaurantManagement = ({ onNavigate }) => {
     <div className="ha-page">
       <PageHeader
         title="Restaurant"
-        subtitle="Tables, menu items, and kitchen overview."
+        subtitle="Tables and menu items."
         toolbar={<Segmented options={TABS} value={tab} onChange={setTab} ariaLabel="Restaurant view" />}
       />
 
@@ -344,16 +342,6 @@ const RestaurantManagement = ({ onNavigate }) => {
             </div>
           )}
         </>
-      )}
-
-      {/* ══ KITCHEN TAB ══ */}
-      {tab === 'kitchen' && (
-        <EmptyState
-          icon={<ChefHat size={26} />}
-          title="Kitchen Display"
-          description="Live kitchen orders are managed in the Orders section. Switch to Orders for full kitchen controls."
-          action={<Button variant="primary" size="sm" onClick={() => onNavigate?.('orders')}>Go to Orders <ArrowRight size={15} aria-hidden="true" /></Button>}
-        />
       )}
 
       {/* Menu modal */}
