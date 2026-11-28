@@ -10,7 +10,7 @@ import mongoose from "mongoose";
 import { claimProof } from "../services/paymentProof.js";
 import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from '../services/platformFinance.js';
 import { activeReservationFilter } from "../services/bookingAvailability.js";
-import { userTotalSpent } from "../services/guestRecords.js";
+import { userTotalSpent, shareGuestPhoto } from "../services/guestRecords.js";
 import { openStayTab, recalculateSession, liveTotals, guestRoomTabFilter, findGuestRoomTab, ensureSessionsForOrphanOrders } from "../services/diningSessionService.js";
 import { Booking } from "../models/booking.schema.js";
 import {
@@ -1432,6 +1432,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
     { $set: updateFields },
     { new: true, runValidators: true }
   ).select("fullname username email profilePicture contact createdAt");
+  if (updateFields.profilePicture !== undefined) shareGuestPhoto(req.user._id).catch(() => {});
 
   res.status(200).json({
     success: true,
@@ -1484,6 +1485,7 @@ export const uploadProfilePicture = asyncHandler(async (req, res) => {
     { $set: { profilePicture: result.secure_url } },
     { new: true }
   ).select("profilePicture");
+  shareGuestPhoto(req.user._id).catch(() => {});
 
   res.status(200).json({
     success: true,

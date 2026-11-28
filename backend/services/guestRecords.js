@@ -127,6 +127,8 @@ export async function syncHotelGuests(filter) {
     try { await ensureBookingGuest(booking); } catch { /* next request retries */ }
   }
 
+  await fillGuestPhotos(hotelScope);
+
   const guests = await Guest.find(hotelScope).select("_id totalStays totalSpent").lean();
   const live = await liveGuestTotals(guests.map((g) => g._id));
   const ops = [];
@@ -138,6 +140,53 @@ export async function syncHotelGuests(filter) {
     }
   }
   if (ops.length) await Guest.bulkWrite(ops, { ordered: false });
+}
+
+// A guest's photo lives on their StayHaven account (profilePicture). Each
+// hotel's guest record keeps a copy (avatarUrl) so every reception screen,
+// arrival card and chat shows it. Matched by email, like the account link.
+const sameUrl = (a, b) => (a || null) === (b || null);
+
+/** Copies account photos onto the hotel's guest records that are out of date. */
+export async function fillGuestPhotos(hotelScope = {}) {
+  if (!hotelScope.hotel && !hotelScope.company) return; // never the whole database
+  const guests = await Guest.find({ ...hotelScope, email: { $nin: [null, ""] } }).select("_id email avatarUrl").lean();
+  if (!guests.length) return;
+  const emails = [...new Set(guests.map((g) => String(g.email).toLowerCase()))];
+  const users = await User.find({ email: { $in: emails }, isDeleted: { $ne: true } }).select("email profilePicture").lean();
+  const photoByEmail = new Map(users.map((u) => [String(u.email).toLowerCase(), u.profilePicture || null]));
+  const ops = [];
+  for (const g of guests) {
+    const email = String(g.email).toLowerCase();
+    if (!photoByEmail.has(email)) continue; // no account: leave whatever staff have
+    const photo = photoByEmail.get(email);
+    if (sameUrl(g.avatarUrl, photo)) continue;
+    ops.push({ updateOne: { filter: { _id: g._id }, update: photo ? { $set: { avatarUrl: photo } } : { $unset: { avatarUrl: 1 } } } });
+  }
+  if (ops.length) await Guest.bulkWrite(ops, { ordered: false });
+}
+
+/**
+ * After a guest changes their photo: updates their record at every hotel and
+ * tells those hotels' staff screens straight away ("guest-photo").
+ */
+export async function shareGuestPhoto(userId) {
+  const user = await User.findById(userId).select("email profilePicture").lean();
+  if (!user?.email) return;
+  const email = String(user.email).toLowerCase();
+  const avatarUrl = user.profilePicture || null;
+  const guests = await Guest.find({ email }).select("_id hotel avatarUrl").lean();
+  const stale = guests.filter((g) => !sameUrl(g.avatarUrl, avatarUrl));
+  if (stale.length) {
+    await Guest.updateMany(
+      { _id: { $in: stale.map((g) => g._id) } },
+      avatarUrl ? { $set: { avatarUrl } } : { $unset: { avatarUrl: 1 } },
+    );
+  }
+  const { emitToHotelStaff } = await import("../config/socket.js");
+  for (const hotel of new Set(guests.map((g) => String(g.hotel)))) {
+    emitToHotelStaff(hotel, "guest-photo", { userId: String(user._id), email, avatarUrl });
+  }
 }
 
 /** Everything a guest account has paid across hotels: stays, food bills and older food orders. */

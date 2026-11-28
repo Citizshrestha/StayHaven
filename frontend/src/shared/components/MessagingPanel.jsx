@@ -759,6 +759,15 @@ const MessagingPanel = ({
     useEffect(() => {
         if (!subscribe) return;
 
+        // A guest changed their photo: update their chat and conversation row.
+        const unsubPhoto = subscribe('guest-photo', ({ userId, avatarUrl } = {}) => {
+            if (!userId) return;
+            const pic = avatarUrl || null;
+            setConversations(prev => prev.map(c => (String(c.partner?._id) === String(userId)
+                ? { ...c, partner: { ...c.partner, profilePicture: pic } } : c)));
+            setActiveChat(prev => (prev?.contact && String(prev.contact._id) === String(userId)
+                ? { ...prev, contact: { ...prev.contact, profilePicture: pic } } : prev));
+        });
         const unsubOnline = subscribe('user-online', ({ userId } = {}) => {
             if (!userId) return;
             setOnlineUserIds(prev => { const n = new Set(prev); n.add(String(userId)); return n; });
@@ -968,6 +977,7 @@ const MessagingPanel = ({
 
         return () => {
             unsubOnline();
+            unsubPhoto?.();
             unsubOffline();
             unsubOnlineList();
             unsubNewMsg();

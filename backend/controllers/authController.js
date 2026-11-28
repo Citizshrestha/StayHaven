@@ -32,6 +32,7 @@ import { accountBlock, staffAccountBlock, sendAccountBlock } from "../utils/acco
 import { effectiveRole } from "../utils/roles.js";
 import { assertEmailAllowed } from "../services/blockedEmails.js";
 import { hasLiveStay, releaseAccountIdentity } from "../services/accountIdentity.js";
+import { shareGuestPhoto } from "../services/guestRecords.js";
 
 import { getFrontendUrl } from "../utils/frontendUrl.js";
 // Signing up means agreeing to the Terms of Service and Privacy Policy. The
@@ -208,12 +209,16 @@ export const googleLogin = asyncHandler(async (req, res) => {
       });
     }
 
-    // Update profile picture and Google ID if it's missing or different from Google
-    if (payload.picture && (!user.profilePicture || user.profilePicture !== payload.picture)) {
-      user.profilePicture = payload.picture;
+    // Link the Google account, and use the Google photo only when the person
+    // has none: a photo they uploaded themselves is never replaced at sign-in.
+    const linkGoogle = !user.googleId || !user.isGoogleUser;
+    const useGooglePhoto = Boolean(payload.picture && !user.profilePicture);
+    if (linkGoogle || useGooglePhoto) {
+      if (useGooglePhoto) user.profilePicture = payload.picture;
       user.googleId = payload.sub;
       user.isGoogleUser = true;
       await user.save();
+      if (useGooglePhoto) shareGuestPhoto(user._id).catch(() => {});
     }
 
     const accessToken = generateAccessToken(user._id);
