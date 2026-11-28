@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { withProof } from './helpers/paymentProof.js';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
@@ -25,7 +26,7 @@ test('guest QR + portal: dedupe, stay rules and input hardening', { timeout: 600
     const profile = await import('../controllers/profileController.js');
     await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
 
-    const call = (handler, req) => new Promise((resolve, reject) => {
+    const call = async (handler, rawReq) => { const req = await withProof(rawReq); return new Promise((resolve, reject) => {
       const res = {
         statusCode: 200,
         status(code) { this.statusCode = code; return this; },
@@ -35,7 +36,7 @@ test('guest QR + portal: dedupe, stay rules and input hardening', { timeout: 600
         if (err) resolve({ status: err.statusCode || err.status || 500, body: { message: err.message } });
         else reject(new Error('next() without error'));
       })).catch(reject);
-    });
+    }); };
 
     const company = new mongoose.Types.ObjectId();
     const owner = await User.create({ fullname: 'Owner', username: 'owner-q', email: 'owner@guestqr.test', password: 'isolated-tests-only', companyRole: 'owner', company });
@@ -121,6 +122,9 @@ test('guest QR + portal: dedupe, stay rules and input hardening', { timeout: 600
     const pay = (details) => call(portal.payOrder, { user: guestA, params: { id: String(owed._id) }, body: { paymentMethod: 'bank', bankTransferDetails: details } });
     await Hotel.updateOne({ _id: hotel._id }, { $set: { bankTransferAccount: { enabled: true, accountName: 'QR Hotel', bankName: 'NIC', accountNumber: '999999' } } });
     assert.equal((await pay({ ...bank, accountName: { $gt: '' } })).status, 400);
+    const noShot = await pay({ ...bank, proofId: '' });
+    assert.equal(noShot.status, 400, 'a payment screenshot is required');
+    assert.match(noShot.body.message, /screenshot/);
     assert.equal((await pay(bank)).status, 200);
     assert.equal((await pay(bank)).status, 409);
 

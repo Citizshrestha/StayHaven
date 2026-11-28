@@ -91,7 +91,13 @@ export async function listPendingBankTransfers({ hotel, company, page = 1, limit
   ]);
 
   // The guest's payment screenshot, as a signed link only staff receive.
-  const shown = items.map(({ proof, ...item }) => ({ ...item, proofUrl: proofUrl(proof), proofUploadedAt: proof?.uploadedAt || null }));
+  // Screenshots kept in the database are fetched from the reception API (proofPath).
+  const shown = items.map(({ proof, ...item }) => ({
+    ...item,
+    proofUrl: proofUrl(proof),
+    proofPath: !proof?.publicId && proof?.ref ? `/reception/payments/bank-transfers/${item._id}/proof` : null,
+    proofUploadedAt: proof?.uploadedAt || null,
+  }));
   return { items: shown, total, page: pageNum, limit: limitNum, pages: Math.ceil(total / limitNum) };
 }
 

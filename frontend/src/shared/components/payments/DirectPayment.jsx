@@ -97,7 +97,7 @@ function ProofPicker({ t, id, details, onDetails, error, onClearError }) {
     } catch (e) {
       setPreview(null);
       if (inputRef.current) inputRef.current.value = '';
-      setProblem(e?.response?.data?.message || 'The screenshot could not be uploaded. Try again, or send your details without it.');
+      setProblem((e?.response?.status < 500 && e.response.data?.message) || 'The screenshot couldn\'t be uploaded. Check your connection and try again.');
       const { proofId: _id, proofStatus: _s, ...rest } = latest.current;
       onDetails(rest);
     }
@@ -107,7 +107,8 @@ function ProofPicker({ t, id, details, onDetails, error, onClearError }) {
 
   return (
     <div>
-      <span className={t.label}>Payment screenshot <span className={`font-normal ${t.muted}`}>(optional, helps the hotel confirm it faster)</span></span>
+      <span className={t.label}>Payment screenshot <span className="text-red-500" aria-hidden="true">*</span></span>
+      <p className={`text-xs mb-1 ${t.muted}`}>The receipt your app shows after paying. Only the hotel&apos;s staff can see it.</p>
       {preview ? (
         <div className={`mt-1 flex items-center gap-3 ${t.card}`}>
           <img src={preview} alt="Your payment screenshot" className="w-16 h-16 object-cover rounded-md border border-gray-200 shrink-0" />
@@ -115,7 +116,7 @@ function ProofPicker({ t, id, details, onDetails, error, onClearError }) {
             <p className={`text-sm font-semibold ${t.strong}`}>
               {uploading ? <span className="inline-flex items-center gap-1.5"><Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />Uploading…</span> : <span className="inline-flex items-center gap-1.5"><Check className="w-4 h-4 text-emerald-600" aria-hidden="true" />Attached</span>}
             </p>
-            <p className={`text-xs ${t.muted}`}>Only the hotel&apos;s staff can see it.</p>
+            <p className={`text-xs ${t.muted}`}>{uploading ? 'Keep this open until it finishes.' : 'Ready to send.'}</p>
           </div>
           <button type="button" onClick={clear} disabled={uploading} className={t.linkBtn} aria-label="Remove screenshot">
             <X className="w-3.5 h-3.5" aria-hidden="true" />Remove
