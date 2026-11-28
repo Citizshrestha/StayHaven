@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { ensureBookingGuest, refreshGuestTotals, syncHotelGuests } from "../services/guestRecords.js";
+import { ensureBookingGuest, refreshGuestTotals, syncHotelGuests, fillGuestPhotos } from "../services/guestRecords.js";
 import { assertCheckoutAllowed, stayBalance, BALANCE_OVERRIDE_ROLES } from "../services/stayCheckout.js";
 import { effectiveRole } from "../utils/roles.js";
 import { Booking } from "../models/booking.schema.js";
@@ -406,6 +406,8 @@ export const getTodayArrivals = async (req, res) => {
   try {
     const { filter, timezone } = getCtx(req);
     const { start, end } = todayRange(req);
+    // Guest photos come from their accounts; copy any new ones first.
+    await fillGuestPhotos({ ...(filter.hotel ? { hotel: filter.hotel } : {}), ...(filter.company ? { company: filter.company } : {}) }).catch(() => {});
 
     // Only real stays: not cancelled ones, and not unpaid online checkouts that
     // are still waiting for (or never got) their Khalti / eSewa / bank payment.
@@ -460,6 +462,8 @@ export const getTodayDepartures = async (req, res) => {
   try {
     const { filter, timezone } = getCtx(req);
     const { start, end } = todayRange(req);
+    // Guest photos come from their accounts; copy any new ones first.
+    await fillGuestPhotos({ ...(filter.hotel ? { hotel: filter.hotel } : {}), ...(filter.company ? { company: filter.company } : {}) }).catch(() => {});
 
     const departures = await Booking.find({
       ...filter,
