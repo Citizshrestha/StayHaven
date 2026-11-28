@@ -76,6 +76,9 @@ export const getBillingSummary = () =>
   axiosClient.get(`${BASE}/billing/summary`, { params: withHotelParam() }).then(r => r.data);
 export const getPendingBankTransfers = () =>
   axiosClient.get(`${BASE}/payments/bank-transfers/pending`, { params: withHotelParam() }).then(r => r.data);
+// The guest's payment screenshot when the server keeps it itself (item.proofPath).
+export const getBankTransferProof = (id) =>
+  axiosClient.get(`${BASE}/payments/bank-transfers/${id}/proof`, { params: withHotelParam(), responseType: 'blob' }).then(r => r.data);
 export const approveBankTransfer = (id, notes) =>
   axiosClient.post(`${BASE}/payments/bank-transfers/${id}/approve`, { notes }, { params: withHotelParam() }).then(r => r.data);
 export const rejectBankTransfer = (id, reason) =>

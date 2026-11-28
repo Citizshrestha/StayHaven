@@ -323,7 +323,7 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
         }
 
         transactionId = `BANK-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
-        // Optional screenshot of the payment, shown to reception.
+        // Screenshot of the payment (required), shown to reception.
         const proof = await claimProof({ proofId: bankTransferDetails.proofId, userId: req.user._id, session });
 
         // Store bank transfer details in payment reference
@@ -400,7 +400,8 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
         throw Object.assign(new Error("This bank transfer reference has already been used. Enter the reference from your own transfer receipt."), { status: 409 });
       }
       // Validation errors raised on purpose carry their own status and a user-safe message.
-      if (Number.isInteger(paymentError?.status) && paymentError.status >= 400 && paymentError.status < 500) throw paymentError;
+      const own = Number.isInteger(paymentError?.status) ? paymentError.status : paymentError?.statusCode;
+      if (Number.isInteger(own) && own >= 400 && own < 500) throw Object.assign(paymentError, { status: own });
       if (/not configured/i.test(paymentError?.message || "")) {
         throw Object.assign(new Error("Card payments are currently unavailable. Please choose another payment method."), { status: 503 });
       }

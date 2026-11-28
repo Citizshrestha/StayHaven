@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { withProof } from './helpers/paymentProof.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
@@ -31,7 +32,7 @@ test('room-service bills against an owned ephemeral replica set', { timeout: 600
       const bank = await import('../services/bankTransferService.js');
       await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 
-      const call = (handler, req) => new Promise((resolve, reject) => {
+      const call = async (handler, rawReq) => { const req = await withProof(rawReq); return new Promise((resolve, reject) => {
         const res = {
           statusCode: 200,
           status(code) { this.statusCode = code; return this; },
@@ -41,7 +42,7 @@ test('room-service bills against an owned ephemeral replica set', { timeout: 600
           if (err) resolve({ status: err.statusCode || err.status || 500, body: { success: false, message: err.message, code: err.code, data: err.data } });
           else reject(new Error('next() called without error'));
         });
-      });
+      }); };
 
       let seq = 0;
       async function fixtures() {

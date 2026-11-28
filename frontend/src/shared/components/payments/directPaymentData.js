@@ -69,6 +69,7 @@ export const detailsForOption = (optionId, details) => {
 export const validateDirectPayment = (d) => {
   const e = {};
   if (d.proofStatus === 'uploading') e.proof = 'Wait for the screenshot to finish uploading';
+  else if (!d.proofId) e.proof = 'Attach a screenshot of your payment';
   if ((d.accountName || '').trim().length < 3) e.accountName = 'Enter the account holder name';
   if ((d.accountNumber || '').length < 5) e.accountNumber = 'Enter a valid account or wallet number';
   if ((d.bankName || '').trim().length < 3) e.bankName = 'Enter the bank or app you paid from';

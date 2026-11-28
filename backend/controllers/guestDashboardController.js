@@ -851,8 +851,12 @@ export const payOrder = asyncHandler(async (req, res) => {
           message: "A bank transfer for this bill is already awaiting verification.",
         });
       }
+      // Screenshot of the payment (required), shown to reception. Checked before
+      // anything is recorded so a missing one never leaves a half-made payment.
+      if (!bankDetails?.proofId) {
+        return res.status(400).json({ success: false, message: "Attach a screenshot of your payment so the hotel can check it." });
+      }
       paymentResult = await processBankTransferPayment(paymentAmount, bankDetails);
-      // Optional screenshot of the payment, shown to reception.
       if (paymentResult?.success) bankProof = await claimProof({ proofId: bankDetails.proofId, userId: req.user._id });
     }
 
