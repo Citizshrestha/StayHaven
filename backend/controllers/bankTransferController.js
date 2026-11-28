@@ -8,6 +8,7 @@ import { emitToHotel } from "../config/socket.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { getReceptionScope, scopeFilter } from "./receptionScope.js";
+import { proofImage } from "../services/paymentProof.js";
 
 // Same property scope as receptionController.js: the selected hotel, else the
 // hotels this user may work on (company hotels for owner/admin, assignments otherwise).
@@ -41,6 +42,26 @@ export const getPendingBankTransfers = async (req, res) => {
   } catch (err) {
     const status = err instanceof AppError ? err.statusCode : 500;
     res.status(status).json({ success: false, message: err.message });
+  }
+};
+
+/**
+ * GET /reception/payments/bank-transfers/:id/proof
+ * The guest's payment screenshot when it is kept in the database (Cloudinary
+ * copies are shown through a signed link instead). Hotel staff only.
+ */
+export const getBankTransferProof = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) throw new AppError("Invalid transaction id", 400);
+    const txn = await PaymentTransaction.findOne({ _id: id, method: "bank-transfer", ...scopeFilter(req) }).select("proof").lean();
+    const image = txn && await proofImage(txn.proof);
+    if (!image) throw new AppError("No screenshot for this payment", 404);
+    res.set({ "Content-Type": image.contentType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+    res.send(image.data);
+  } catch (err) {
+    const status = err instanceof AppError ? err.statusCode : 500;
+    res.status(status).json({ success: false, message: status >= 500 ? "Could not load the screenshot" : err.message });
   }
 };
 
