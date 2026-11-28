@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { BarChart3, TrendingUp, Users, BedDouble, DollarSign, ClipboardList, Activity, RefreshCw } from 'lucide-react';
+import { BarChart3, TrendingUp, Users, BedDouble, DollarSign, ClipboardList, Activity, RefreshCw, Building2 } from 'lucide-react';
 import { getReportsOverview, getBillingSummary, getRevenueSplit } from '../../../../core/api/services/reception.service';
 import {
   PageHeader,
@@ -8,8 +8,10 @@ import {
   StatCardSkeleton,
   Skeleton,
   ErrorState,
+  EmptyState,
   Badge,
 } from '../components/ui';
+import useHotelId from '../hooks/useHotelId';
 import '../styles/hotel-admin-tokens.css';
 
 // Backend sends cosmetic <strong> markup for a different view; strip to plain text here.
@@ -37,28 +39,41 @@ const Card = ({ title, icon, children }) => (
   </div>
 );
 
-export default function ReportsAnalytics() {
+// The hotel admin's Dashboard (it used to be "Reports & Analytics").
+export default function ReportsAnalytics({ onStats }) {
+  const hotelId = useHotelId();
   const [data, setData] = useState(null);
   const [billing, setBilling] = useState(null);
   const [revenue, setRevenue] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
+  const [noHotelYet, setNoHotelYet] = useState(false);
 
   const load = useCallback(() => {
     setError(null);
+    setNoHotelYet(false);
     return Promise.all([getReportsOverview(), getBillingSummary(), getRevenueSplit()])
       .then(([r, b, v]) => {
         setData(r.data);
         setBilling(b.data);
-        setRevenue(v.data);
+        setRevenue(v?.data || v || null);
+        // The sidebar's Rooms badge.
+        const totalRooms = (r.data?.roomStatus || []).reduce((sum, x) => sum + (x.total || 0), 0);
+        onStats?.({ totalRooms });
       })
-      .catch((e) => setError(e.response?.data?.message || e.message || 'Failed to load reports'));
-  }, []);
+      .catch((e) => {
+        // A new Hotel Owner whose hotel hasn't been added yet: not an error.
+        if (e.response?.data?.code === 'NO_HOTELS_YET') { setNoHotelYet(true); return; }
+        setError(e.response?.data?.message || e.message || 'Failed to load the dashboard');
+      });
+  }, [onStats]);
 
+  // Reload when the active property changes (the reception endpoints read it).
   useEffect(() => {
+    setLoading(true);
     load().finally(() => setLoading(false));
-  }, [load]);
+  }, [load, hotelId]);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -76,10 +91,23 @@ export default function ReportsAnalytics() {
   const bill = billing || {};
   const maxRev = Math.max(rev.rooms || 0, rev.food || 0, rev.services || 0, 1);
 
+  if (noHotelYet) {
+    return (
+      <div className="ha-page">
+        <EmptyState
+          icon={<Building2 size={26} />}
+          title="Welcome to StayHaven"
+          description="Your hotel hasn't been added yet. Once StayHaven sets up your hotel, your bookings, rooms and earnings will show here. You don't need to do anything else."
+          action={<Button variant="secondary" size="sm" onClick={handleRefresh} disabled={refreshing}>Check again</Button>}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="ha-page">
       <PageHeader
-        title="Reports & Analytics"
+        title="Dashboard"
         subtitle="Occupancy, revenue, and operational performance."
         actions={
           <Button variant="secondary" onClick={handleRefresh} disabled={refreshing}>

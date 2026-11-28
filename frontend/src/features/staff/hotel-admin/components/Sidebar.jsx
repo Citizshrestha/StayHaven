@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  BarChart3,
   BedDouble,
   Bell,
   ChevronsLeft,
@@ -166,8 +165,6 @@ const Sidebar = ({
         )}
         <NavItem {...nav} id="guests" label="Guests" Icon={Star} iconClass="iconLoyalty" />
 
-        <span className={styles.sectionLabel}>Insights</span>
-        <NavItem {...nav} id="reports" label="Reports & Analytics" Icon={BarChart3} iconClass="iconReports" />
 
         <hr className={styles.divider} />
 
