@@ -41,7 +41,7 @@ test('the two policies only differ in where the API lives', () => {
   }
   // Vercel calls the API on Render; Docker proxies it on the same origin.
   assert.ok(v['connect-src'].some((s) => s.startsWith('https://')) && v['connect-src'].some((s) => s.startsWith('wss://')));
-  const apiBase = 'https://stayhaven-backend.onrender.com';
+  const apiBase = 'https://stayhaven-pey7.onrender.com';
   assert.ok(v['connect-src'].includes(apiBase), `update vercel.json connect-src if the API moves from ${apiBase}`);
 });
 
