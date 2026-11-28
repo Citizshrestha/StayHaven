@@ -7,6 +7,7 @@
  */
 
 import mongoose from "mongoose";
+import { claimProof } from "../services/paymentProof.js";
 import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from '../services/platformFinance.js';
 import { activeReservationFilter } from "../services/bookingAvailability.js";
 import { userTotalSpent } from "../services/guestRecords.js";
@@ -817,6 +818,7 @@ export const payOrder = asyncHandler(async (req, res) => {
   // Process payment based on method
   try {
     let paymentResult;
+    let bankProof = null;
 
     if (paymentMethod === 'card' && !hotelCardPaymentsAllowed()) {
       return res.status(409).json({ success: false, message: HOTEL_CARD_REFUSAL });
@@ -850,6 +852,8 @@ export const payOrder = asyncHandler(async (req, res) => {
         });
       }
       paymentResult = await processBankTransferPayment(paymentAmount, bankDetails);
+      // Optional screenshot of the payment, shown to reception.
+      if (paymentResult?.success) bankProof = await claimProof({ proofId: bankDetails.proofId, userId: req.user._id });
     }
 
     // Guard: if paymentResult wasn't set, reject
@@ -925,6 +929,7 @@ export const payOrder = asyncHandler(async (req, res) => {
           // model with its own enum where "bank" IS correct -- don't unify these.
           method: "bank-transfer",
           reference: paymentResult.bankDetails.transactionId,
+          ...(bankProof ? { proof: bankProof } : {}),
           status: "pending", // Pending verification
           processedBy: req.user._id,
           processedByName: req.user.fullname,
@@ -981,6 +986,7 @@ export const payOrder = asyncHandler(async (req, res) => {
           currency: "NPR",
           method: "bank-transfer",
           reference: paymentResult.bankDetails.transactionId,
+          ...(bankProof ? { proof: bankProof } : {}),
           status: "pending",
           processedBy: req.user._id,
           processedByName: req.user.fullname,
@@ -1024,6 +1030,7 @@ export const payOrder = asyncHandler(async (req, res) => {
           // See the identical comment on the order branch above.
           method: "bank-transfer",
           reference: paymentResult.bankDetails.transactionId,
+          ...(bankProof ? { proof: bankProof } : {}),
           status: "pending", // Pending verification
           processedBy: req.user._id,
           processedByName: req.user.fullname,

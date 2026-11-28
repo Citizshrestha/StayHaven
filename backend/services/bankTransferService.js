@@ -1,3 +1,5 @@
+import { proofUrl } from "./paymentProof.js";
+import { pickFreeRoom } from "./roomAssignment.js";
 import mongoose from "mongoose";
 import { ensureBookingGuest } from "./guestRecords.js";
 import { Booking } from "../models/booking.schema.js";
@@ -88,7 +90,9 @@ export async function listPendingBankTransfers({ hotel, company, page = 1, limit
     PaymentTransaction.countDocuments(filter),
   ]);
 
-  return { items, total, page: pageNum, limit: limitNum, pages: Math.ceil(total / limitNum) };
+  // The guest's payment screenshot, as a signed link only staff receive.
+  const shown = items.map(({ proof, ...item }) => ({ ...item, proofUrl: proofUrl(proof), proofUploadedAt: proof?.uploadedAt || null }));
+  return { items: shown, total, page: pageNum, limit: limitNum, pages: Math.ceil(total / limitNum) };
 }
 
 async function claimTransaction(transactionId, nextStatus, extraSet = {}) {
@@ -241,26 +245,34 @@ async function fulfillBooking(txn, session) {
   );
   if (!claimed) throw new AppError("Booking is no longer awaiting payment", 409);
 
-  // An actual write, even on an already reserved room, serializes approvals
-  // for different bookings and shares the wallet reservation lock.
-  const room = await Room.findOneAndUpdate(
-    { _id: booking.room, hotel: txn.hotel, company: txn.company, status: { $in: ["available", "reserved"] } },
-    { $inc: { reservationVersion: 1 }, $set: { status: "reserved" } },
-    { new: true, session },
-  );
-  if (!room || !(booking.checkIn < booking.checkOut)) throw new AppError("Room is unavailable", 409);
-  const conflict = await Booking.exists({
-    _id: { $ne: booking._id }, room: room._id,
-    checkIn: { $lt: booking.checkOut }, checkOut: { $gt: booking.checkIn },
-    $or: [
-      { status: { $in: ["Confirmed", "Checked-In"] } },
-      { status: "Pending", $or: [
-        { paymentHoldExpiresAt: { $exists: false } }, { paymentHoldExpiresAt: null },
-        { paymentHoldExpiresAt: { $gt: new Date() } },
-      ] },
-    ],
-  }).session(session);
-  if (conflict) throw new AppError("Room is already booked for selected dates", 409);
+  if (!(booking.checkIn < booking.checkOut)) throw new AppError("Booking dates are invalid", 409);
+  // A room is free when nobody else has it for these dates, the same rule
+  // used when the guest booked. Its status today (occupied, being cleaned)
+  // doesn't matter: the hotel assigns the actual room at check-in. Each room
+  // is locked (reservationVersion) so two approvals never take the same one.
+  // If the booking's room was taken or put out of service meanwhile, the
+  // booking moves to another free room, preferably at the same price.
+  const original = await Room.findOne({ _id: booking.room, hotel: txn.hotel }).select("price").session(session).lean();
+  const pick = (maxPrice) => pickFreeRoom({
+    hotelId: txn.hotel, preferredRoomId: booking.room, start: booking.checkIn, end: booking.checkOut,
+    guestCount: (booking.guests?.adults || 1) + (booking.guests?.children || 0),
+    maxPrice, company: txn.company, exclude: booking._id, session,
+  });
+  let room;
+  try {
+    room = await pick(Number(original?.price));
+  } catch (error) {
+    // The guest has paid: if only a dearer room is free, they get it.
+    if (error?.code === "ROOM_PRICE_CHANGED") room = await pick(error.price);
+    else if (error?.code === "NO_ROOMS_FREE") {
+      throw new AppError("No room is free for this booking's dates any more. Free a room for these dates, or reject the transfer so the guest is refunded.", 409);
+    } else throw error;
+  }
+  if (String(room._id) !== String(booking.room)) {
+    await Booking.updateOne({ _id: booking._id }, { $set: { room: room._id } }, { session });
+    booking.room = room._id;
+  }
+  if (room.status === "available") await Room.updateOne({ _id: room._id, status: "available" }, { $set: { status: "reserved" } }, { session });
 
   const existing = await Invoice.findOne({ booking: booking._id }).session(session);
   if (existing) {
