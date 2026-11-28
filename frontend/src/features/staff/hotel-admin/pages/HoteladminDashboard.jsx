@@ -221,7 +221,7 @@ const HoteladminDashboard = () => {
       case 'rooms':
         return <RoomsManagement embedded onCount={onRoomCount} />;
       case 'restaurant':
-        return <RestaurantManagement embedded onNavigate={handleNavigation} />;
+        return <RestaurantManagement embedded />;
       case 'tables':
         // Its own page here (with title and padding); "embedded" is for the Restaurant tab.
         return <TableManagement />;
