@@ -155,11 +155,11 @@ test('successful payment remains successful when booking details are unavailable
 test('guests pay each hotel directly: checkout asks what that hotel takes online', () => {
   const modal = source('features/public/hotels/components/BookingPaymentModal.jsx');
   assert.match(modal, /getPaymentGatewayConfig\(\{ signal: controller\.signal, params: bookingData\?\.hotelId \? \{ hotel: bookingData\.hotelId \}/);
-  assert.match(modal, /gatewayConfig\?\.stripe\?\.enabled \? \[\{ id: 'card'/, 'card shows only when StayHaven switches it on');
-  assert.match(modal, /Not offered by this hotel/);
+  assert.match(modal, /card: configLoading \? 'loading' : \(gatewayConfig\?\.stripe\?\.enabled && stripePromise\) \? 'yes' : 'no'/, 'card shows only when StayHaven switches it on');
+  assert.match(modal, /allMethods\.filter\(\(m\) => choices\.ids\.includes\(m\.id\)\)/, 'methods the hotel does not take are hidden');
   const bill = source('features/guest/dashboard/pages/BillingView.jsx');
   assert.match(bill, /params: invoiceHotelId \? \{ hotel: invoiceHotelId \}/);
-  assert.match(bill, /method\.id !== 'card' \|\| gatewayConfig\?\.stripe\?\.enabled === true/);
+  assert.match(bill, /card: configState === 'loading' \? 'loading' : gatewayConfig\?\.stripe\?\.enabled === true \? 'yes' : 'no'/);
 
   // The hotel connects its own Khalti / eSewa; the key is never shown back.
   const settings = source('features/staff/hotel-admin/pages/PaymentSettings.jsx');

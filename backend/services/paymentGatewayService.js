@@ -132,9 +132,19 @@ export async function checkHotelGatewayKeys(gateway, credentials) {
 
 /** Return address and environment are set, so hotels' own keys can be used. */
 export function hotelGatewayReady(gateway) {
+  return hotelGatewayProblem(gateway) === null;
+}
+
+// Why hotels can't connect a gateway yet, in words the hotel admin can pass
+// on (null when nothing is missing). Names settings, never their values.
+export function hotelGatewayProblem(gateway) {
   const env = gatewayEnvironment(gateway);
-  if (!env) return false;
-  try { urls({ env }); return true; } catch { return false; }
+  if (!env) return `${gateway.toUpperCase()}_ENV is not set to sandbox or production on the server`;
+  try { urls({ env }); return null; } catch {
+    return env === "production"
+      ? "the server's SERVER_URL / CLIENT_URL are missing or not https"
+      : "the server's SERVER_URL / CLIENT_URL are missing or invalid";
+  }
 }
 
 // Decimal parsing avoids rounding sub-paisa amounts or accepting JS coercions.
