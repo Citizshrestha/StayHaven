@@ -136,6 +136,69 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       assert.ok(log);
     });
 
+    await scenario('a room occupied today still takes a future booking; a taken room moves the booking', async f => {
+      const { Room } = await import('../models/room.schema.js');
+      // Someone is staying in the room right now (or overstaying): that's not these dates.
+      await Room.updateOne({ _id: f.room._id }, { status: 'occupied' });
+      const first = await f.booking();
+      const txn1 = await pendingBookingTxn(f, first);
+      await bankTransfer.approveBankTransfer({ transactionId: txn1._id, staffUser: staff });
+      const kept = await Booking.findById(first._id);
+      assert.equal(kept.status, 'Confirmed');
+      assert.equal(String(kept.room), String(f.room._id));
+      assert.equal((await Room.findById(f.room._id)).status, 'occupied', 'today\'s status is left alone');
+
+      // A second booking was given the same room (e.g. before the first was paid).
+      // The hotel added a room since: approval moves the booking there.
+      const added = await Room.create({ hotel: f.hotel._id, company: f.company, roomName: 'Added', roomNumber: '102', type: 'double', price: 1000, status: 'available', capacity: { adults: 2, children: 1 }, maxGuests: 3 });
+      const second = await f.booking({ bookingId: 'BK-SECOND' });
+      const txn2 = await pendingBookingTxn(f, second);
+      await bankTransfer.approveBankTransfer({ transactionId: txn2._id, staffUser: staff });
+      const moved = await Booking.findById(second._id);
+      assert.equal(moved.status, 'Confirmed');
+      assert.equal(String(moved.room), String(added._id));
+      assert.equal((await Invoice.findOne({ booking: second._id })).room.number, '102');
+
+      // Nothing free: refused with what to do, and the booking stays payable.
+      const third = await f.booking({ bookingId: 'BK-THIRD' });
+      const txn3 = await pendingBookingTxn(f, third);
+      await assert.rejects(bankTransfer.approveBankTransfer({ transactionId: txn3._id, staffUser: staff }), /No room is free.*reject the transfer/);
+      const still = await Booking.findById(third._id);
+      assert.equal(still.status, 'Pending');
+      assert.equal((await Txn.findById(txn3._id)).status, 'pending');
+    });
+
+    await scenario('a payment screenshot is private to the guest until it reaches reception', async f => {
+      const proofs = await import('../services/paymentProof.js');
+      const uploaded = [];
+      proofs.setProofStorage({
+        upload: async (buffer, id) => { uploaded.push(id); return `StayHaven/payment-proofs/${id}`; },
+        sign: (publicId) => `https://signed.example/${publicId}?s=sig`,
+      });
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+      await assert.rejects(proofs.storeProof({ userId: f.user._id, buffer: Buffer.from('not an image at all') }), /JPEG, PNG or WEBP/);
+      const { id } = await proofs.storeProof({ userId: f.user._id, buffer: png });
+      assert.equal(uploaded.length, 1);
+
+      // Someone else's screenshot can't be attached; a bad id is refused.
+      await assert.rejects(proofs.claimProof({ proofId: id, userId: f.stranger._id }), /couldn't be found/);
+      await assert.rejects(proofs.claimProof({ proofId: 'nope', userId: f.user._id }), /couldn't be found/);
+      assert.equal(await proofs.claimProof({ userId: f.user._id }), null, 'no screenshot is fine');
+
+      const proof = await proofs.claimProof({ proofId: id, userId: f.user._id });
+      await assert.rejects(proofs.claimProof({ proofId: id, userId: f.user._id }), /couldn't be found/, 'used once');
+
+      const booking = await f.booking();
+      await pendingBookingTxn(f, booking, { proof });
+      const other = await f.booking({ bookingId: 'BK-NOPROOF' });
+      await pendingBookingTxn(f, other, { reference: 'NOPROOF-REF' });
+      const { items } = await bankTransfer.listPendingBankTransfers({ hotel: f.hotel._id, company: f.company });
+      const withProof = items.find((i) => String(i.booking._id) === String(booking._id));
+      assert.equal(withProof.proofUrl, `https://signed.example/${proof.publicId}?s=sig`);
+      assert.equal(withProof.proof, undefined, 'the raw storage id is not sent');
+      assert.equal(items.find((i) => String(i.booking._id) === String(other._id)).proofUrl, null);
+    });
+
     await scenario('approving an order bank transfer marks the order paid without touching booking/invoice', async f => {
       const booking = await f.booking();
       const order = await f.order();

@@ -42,3 +42,17 @@ test('the direct option is named after what the hotel set up', () => {
   assert.equal(directAvailability('off'), 'no');
   assert.equal(directAvailability('idle'), 'loading');
 });
+
+test('reception compares the statement reference ignoring case and spaces', async () => {
+  const { sameReference } = await import('../src/features/staff/reception/lib/bankReference.js');
+  assert.equal(sameReference('wkp9 mccuy36', 'WKP9MCCUY36'), true);
+  assert.equal(sameReference('WKP9MCCUY37', 'WKP9MCCUY36'), false);
+  assert.equal(sameReference('', ''), false, 'an empty reference never matches');
+});
+
+test('bad screenshot files are refused before upload', async () => {
+  const { proofProblem } = await import('../src/shared/components/payments/paymentChoices.js');
+  assert.equal(proofProblem({ type: 'image/png', size: 1000 }), null);
+  assert.match(proofProblem({ type: 'application/pdf', size: 1000 }), /JPEG, PNG or WEBP/);
+  assert.match(proofProblem({ type: 'image/jpeg', size: 6 * 1024 * 1024 }), /5 MB/);
+});

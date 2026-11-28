@@ -68,6 +68,7 @@ export const detailsForOption = (optionId, details) => {
 
 export const validateDirectPayment = (d) => {
   const e = {};
+  if (d.proofStatus === 'uploading') e.proof = 'Wait for the screenshot to finish uploading';
   if ((d.accountName || '').trim().length < 3) e.accountName = 'Enter the account holder name';
   if ((d.accountNumber || '').length < 5) e.accountNumber = 'Enter a valid account or wallet number';
   if ((d.bankName || '').trim().length < 3) e.bankName = 'Enter the bank or app you paid from';
@@ -75,3 +76,13 @@ export const validateDirectPayment = (d) => {
   return e;
 };
 
+
+// A screenshot of the payment, attached when the guest sends their details.
+// Kept private: only the hotel's staff can open it. Returns the proof id.
+export { proofProblem } from './paymentChoices';
+export async function uploadPaymentProof(file) {
+  const form = new FormData();
+  form.append('proof', file);
+  const { data } = await axiosClient.post('/api/v1/payments/proof', form, { timeout: 60000, headers: { 'Content-Type': 'multipart/form-data' } });
+  return data?.data?.id;
+}
