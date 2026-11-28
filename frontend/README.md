@@ -7,7 +7,7 @@ Single-page Progressive Web App for the **StayHaven** Hotel Booking & Order Mana
 ## Tech Stack
 - **React 19**, **Vite 7**, **Tailwind CSS 4**, **React Router 7**
 - **Socket.IO Client** (real-time orders, notifications, messaging, WebRTC signaling)
-- **Stripe Elements**, **Google OAuth**, **Framer Motion**, **GSAP**, **Lucide Icons**
+- **Google OAuth**, **Framer Motion**, **GSAP**, **Lucide Icons**, optional **Stripe Elements** (currently disabled)
 - **PWA** (`public/manifest.webmanifest`, `public/sw.js`)
 
 ## Development & Scripts

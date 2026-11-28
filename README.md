@@ -7,7 +7,7 @@
 [![MongoDB](https://img.shields.io/badge/MongoDB-7%2B-47A248.svg)](https://www.mongodb.com/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg)](https://www.docker.com/)
 
-> Full-stack multi-property hospitality platform covering hotel discovery and room booking, QR-code dining and takeaway ordering, role-based staff operations, real-time Socket.IO & WebRTC communication, memberships, and platform-wide administration. Built with Nepal payment gateways (**Khalti**, **eSewa**, **Bank Transfer**, direct payment QRs) alongside **Stripe**.
+> Full-stack multi-property hospitality platform covering hotel discovery and room booking, QR-code dining and takeaway ordering, role-based staff operations, real-time Socket.IO & WebRTC communication, memberships, and platform-wide administration. Built with Nepal payment gateways (**Khalti**, **eSewa**, **Bank Transfer**, and direct payment QRs), with optional **Stripe** support (currently disabled).
 
 ---
 
@@ -31,7 +31,7 @@
 - **Super Admin (`/superadmindashboard`)** — Cross-hotel dashboard covering User Management (create Guest/Hotel Owner accounts, restore deleted users, view user hotels, permanent delete), Hotel Management (approve/reject, hide/show toggle, listing & logo editor), CMS Content Management, Finance (commissions, payouts, refunds), Member Management, Monthly Hotel Billing, Messages Inbox (Contact Us & Feedback with replies), Review Moderation, and System Configuration (maintenance mode, tax settings, audit logs).
 
 ### Payments, Real-Time & Security
-- **Payments** — Stripe (Stripe Elements + raw-body signature-verified webhooks), Khalti, eSewa (with background wallet reconciliation), Bank Transfer verification, Cash/Card counter settlement, and hotel-specific direct payment QRs.
+- **Payments** — Khalti, eSewa (with background wallet reconciliation), Bank Transfer verification, Cash/Card counter settlement, hotel-specific direct payment QRs, and optional Stripe integration (Elements + raw-body signature-verified webhooks; currently disabled).
 - **Real-Time & Voice** — Socket.IO rooms scoped per user, hotel, role, and anonymous QR guest session; live staff & guest online presence; private DMs and hotel broadcast messaging; WebRTC peer-to-peer voice calls (with optional TURN server configuration).
 - **Security** — Separate guest and staff auth flows (JWT access/refresh rotation in `httpOnly` cookies, Google OAuth, OTP signup/reset, staff invite onboarding), double-submit CSRF protection, Helmet headers, strict CORS allow-list, global NoSQL operator sanitization, Redis-backed or in-memory rate limiting (`express-rate-limit` v8), audit logging, and fail-fast environment & production build validators.
 
@@ -43,7 +43,7 @@
 |---|---|
 | **Frontend** | React 19, Vite 7, Tailwind CSS 4, React Router 7, Axios, Socket.IO Client, Framer Motion, GSAP, Lucide Icons, React Toastify |
 | **Backend** | Node.js (22 / 24), Express 5, Mongoose 8, MongoDB 7+, Socket.IO 4, JWT, bcryptjs, Multer, Express Validator, Helmet, Express Rate Limit |
-| **Integrations** | Cloudinary (images), Google OAuth, Brevo API / SMTP (Nodemailer), Stripe, Khalti, eSewa, Redis 7 (optional rate-limit store), Sentry (optional error tracking) |
+| **Integrations** | Cloudinary (images), Google OAuth, Brevo API / SMTP (Nodemailer), Khalti, eSewa, Stripe (optional, currently disabled), Redis 7 (optional rate-limit store), Sentry (optional error tracking) |
 | **Containerization & Hosting** | Docker & Docker Compose (Nginx 1.27 + Node 22 + MongoDB 7 + Redis 7), Vercel (frontend), Render (backend) |
 
 ---
@@ -235,7 +235,7 @@ Application routes are mounted under `/api/v1` (authoritative list in [backend/s
 | `/api/v1/memberships` | Guest StayHaven membership purchase and status |
 | `/api/v1/staff`, `/api/v1/staff/dining` | Staff dashboards, invites, tasks, restaurant tabs, billing, and receipts |
 | `/api/v1/reception` | Reception check-in/out, invoices, payments, reminders, shift handovers, reports |
-| `/api/v1/payments`, `/api/v1/webhooks` | Wallet/card payment flows (Stripe, Khalti, eSewa) and gateway webhooks |
+| `/api/v1/payments`, `/api/v1/webhooks` | Wallet/card payment flows (Khalti, eSewa, optional Stripe) and gateway webhooks |
 | `/api/v1/feedback`, `/api/v1/testimonials` | Feedback submission and public testimonials |
 | `/api/v1/content` | CMS content (hero banners, destinations, offers, memberships, about, footer, legal, FAQ, site settings) |
 | `/api/v1/stay-emails`, `/api/v1/newsletter` | Signed stay-email unsubscribe preferences and newsletter subscriptions |
