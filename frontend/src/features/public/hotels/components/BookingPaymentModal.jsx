@@ -12,6 +12,7 @@ import {
 import Sheet from '../lib/Sheet';
 import DirectPaymentPanel from '../../../../shared/components/payments/DirectPayment';
 import { useDirectPayment, directPaymentOptions, detailsForOption, validateDirectPayment } from '../../../../shared/components/payments/directPaymentData';
+import { paymentChoices, directMethodCopy, directAvailability } from '../../../../shared/components/payments/paymentChoices';
 import { formatRs } from '../lib/money';
 
 // Stripe.js is loaded lazily, and only when a publishable key exists. Calling loadStripe(undefined)
@@ -189,13 +190,23 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   const amount = Number(cardBookingInfo?.totalAmount ?? bookingData.totalAmount) || 0;
   const stripePromise = getStripePromise(stripeKey);
 
-  const paymentMethods = [
+  const directCopy = directMethodCopy(direct);
+  const allMethods = [
     { id: 'esewa', name: 'eSewa', icon: '🟢', description: 'Paid straight to the hotel', badge: 'Popular' },
     { id: 'khalti', name: 'Khalti', icon: '🟣', description: 'Paid straight to the hotel', badge: 'Secure' },
     // Cards run through StayHaven's account, so they only appear if StayHaven switches them on.
-    ...(gatewayConfig?.stripe?.enabled ? [{ id: 'card', name: 'Credit/Debit card', icon: '💳', description: 'Visa, Mastercard, etc.', badge: null }] : []),
-    { id: 'bank', name: 'Bank transfer or QR', icon: '🏦', description: 'Pay the hotel directly; confirmed by the hotel within 24-48 hours', badge: null },
+    { id: 'card', name: 'Credit/Debit card', icon: '💳', description: 'Visa, Mastercard, etc.', badge: null },
+    { id: 'bank', name: directCopy.name, icon: '🏦', description: directCopy.description, badge: null },
   ];
+  // Only what this hotel actually takes is listed; if that is one way, it opens directly.
+  const walletState = (id) => (configLoading ? 'loading' : gatewayConfig?.[id]?.enabled === true ? 'yes' : 'no');
+  const choices = paymentChoices({
+    esewa: walletState('esewa'),
+    khalti: walletState('khalti'),
+    card: configLoading ? 'loading' : (gatewayConfig?.stripe?.enabled && stripePromise) ? 'yes' : 'no',
+    bank: directAvailability(direct.status),
+  });
+  const paymentMethods = allMethods.filter((m) => choices.ids.includes(m.id));
 
   const availabilityNote = (id) => {
     if (id === 'esewa' || id === 'khalti') {
@@ -353,7 +364,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
       <button type="button" onClick={onClose} disabled={processing} className="min-h-[48px] px-5 border border-gray-300 text-gray-700 font-semibold rounded-lg hover:bg-gray-100 disabled:opacity-50">
         Cancel
       </button>
-      <button type="button" onClick={handlePayment} disabled={processing || methodUnavailable} className={`${primaryBtn} flex-1`}>
+      <button type="button" onClick={handlePayment} disabled={processing || methodUnavailable || choices.none} className={`${primaryBtn} flex-1`}>
         {processing ? (
           <><Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> Processing...</>
         ) : walletSelected ? (
@@ -361,7 +372,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
         ) : selectedMethod === 'card' ? (
           <><Lock className="w-5 h-5" aria-hidden="true" /> Continue to card payment</>
         ) : (
-          <><Lock className="w-5 h-5 shrink-0" aria-hidden="true" /> <span>Submit payment</span></>
+          <><Lock className="w-5 h-5 shrink-0" aria-hidden="true" /> <span>Send payment details</span></>
         )}
       </button>
     </div>
@@ -526,13 +537,23 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
         {showMethodStep && (
           <>
             <div>
-              <h3 className="text-sm font-semibold text-[#263238] mb-3 flex items-center gap-2"><Shield className="w-4 h-4 text-[#00BFA6]" aria-hidden="true" /> Select payment method</h3>
+              <h3 className="text-sm font-semibold text-[#263238] mb-3 flex items-center gap-2"><Shield className="w-4 h-4 text-[#00BFA6]" aria-hidden="true" />{choices.single ? `Pay with ${allMethods.find((m) => m.id === choices.single)?.name}` : 'Select payment method'}</h3>
               {configError && (
                 <p className="text-sm text-amber-700 mb-3" role="status">
                   Payment options could not be loaded.{' '}
                   <button type="button" disabled={processing} onClick={() => setConfigReload((v) => v + 1)} className="underline font-semibold min-h-[44px]">Retry</button>
                 </p>
               )}
+              {choices.none && !configError && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4" role="status">
+                  <h4 className="text-sm font-semibold text-amber-900 mb-1">This hotel isn’t taking payments online yet</h4>
+                  <p className="text-xs text-amber-800">Nothing has been booked or charged. Contact the hotel to book, or choose another hotel.</p>
+                </div>
+              )}
+              {choices.single === 'bank' && (
+                <p className="text-xs text-[#546E7A] -mt-1 mb-1">{directCopy.description}</p>
+              )}
+              {!choices.single && !choices.none && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Payment method">
                 {paymentMethods.map((method) => {
                   const note = availabilityNote(method.id);
@@ -565,9 +586,10 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
                   );
                 })}
               </div>
+              )}
             </div>
 
-            {walletSelected && (
+            {walletSelected && !walletUnavailable && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
                 <ExternalLink className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
                 <div>

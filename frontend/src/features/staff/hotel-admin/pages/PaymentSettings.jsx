@@ -310,7 +310,7 @@ function OnlineRow({ gateway, info, account, storageReady, onConnect, onRemove }
           </span>
         ) : (
           <span className="ps-online-row__meta">{blocked
-            ? (!storageReady ? 'StayHaven has not finished setting up secure key storage yet.' : `StayHaven has not switched on ${copy.label} yet.`)
+            ? (!storageReady ? 'StayHaven has not finished setting up secure key storage yet.' : (info?.problem ? `StayHaven has not switched on ${copy.label} yet: ${info.problem}.` : `StayHaven has not switched on ${copy.label} yet.`))
             : `Guests can’t pay you with ${copy.label} online until you connect your merchant account.`}</span>
         )}
       </div>

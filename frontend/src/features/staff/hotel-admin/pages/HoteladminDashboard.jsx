@@ -12,7 +12,6 @@ import '../styles/hotel-admin-tokens.css';
 import '../styles/shell.css';
 import Sidebar from '../components/Sidebar';
 
-import DashboardHome from './DashboardHome';
 import BillingManagement from './BillingManagement';
 import RestaurantManagement from './RestaurantManagement';
 import TableManagement from './TableManagement';
@@ -47,7 +46,6 @@ const SECTION_TITLES = {
   payments: 'Payment Settings',
   'stayhaven-bills': 'StayHaven Bills',
   guests: 'Guests',
-  reports: 'Reports & Analytics',
   notifications: 'Notifications',
   settings: 'Hotel Settings',
 };
@@ -56,7 +54,8 @@ const SECTION_TITLES = {
 const OWNER_ADMIN_SECTIONS = new Set(['payments', 'stayhaven-bills']);
 
 // Old addresses that moved: "Loyalty Points" became "Guests".
-const RENAMED = { loyalty: 'guests' };
+// "Reports & Analytics" became the Dashboard.
+const RENAMED = { loyalty: 'guests', reports: 'dashboard' };
 const sectionFromHash = (hash) => {
   const id = String(hash || '').replace('#', '');
   return RENAMED[id] || id;
@@ -164,7 +163,7 @@ const HoteladminDashboard = () => {
     }
   }, [logout, navigate]);
 
-  // Stable callback so DashboardHome doesn't re-fetch on every render.
+  // Stable callback so the Dashboard doesn't re-fetch on every render.
   const onDashboardStats = useRef((stats) => {
     if (typeof stats?.totalRooms === 'number') setRoomCount(stats.totalRooms);
     if (typeof stats?.activeOrders === 'number') setActiveOrders(stats.activeOrders);
@@ -218,7 +217,7 @@ const HoteladminDashboard = () => {
   const renderContent = () => {
     switch (activeSection) {
       case 'dashboard':
-        return <DashboardHome onNavigate={handleNavigation} onStats={onDashboardStats} />;
+        return <ReportsAnalytics onStats={onDashboardStats} />;
       case 'rooms':
         return <RoomsManagement embedded onCount={onRoomCount} />;
       case 'restaurant':
@@ -244,8 +243,6 @@ const HoteladminDashboard = () => {
         return <div className="ha-page"><StayHavenBills /></div>;
       case 'guests':
         return <GuestInsights />;
-      case 'reports':
-        return <ReportsAnalytics embedded />;
       case 'notifications':
         return (
           <NotificationsManagement
@@ -265,7 +262,7 @@ const HoteladminDashboard = () => {
       case 'settings':
         return <div className="ha-page"><HotelSettings hotel={activeHotel} loaded={workspace.loaded} onChanged={onHotelChanged} /></div>;
       default:
-        return <DashboardHome onNavigate={handleNavigation} onStats={onDashboardStats} />;
+        return <ReportsAnalytics onStats={onDashboardStats} />;
     }
   };
 

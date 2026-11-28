@@ -6,7 +6,7 @@ import { HotelGatewayAccount } from '../models/hotelGatewayAccount.schema.js';
 import { Hotel } from '../models/hotel.schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { sealSecret, openSecret, vaultReady } from './credentialVault.js';
-import { checkHotelGatewayKeys, gatewayEnvironment, hotelGatewayReady } from './paymentGatewayService.js';
+import { checkHotelGatewayKeys, gatewayEnvironment, hotelGatewayReady, hotelGatewayProblem } from './paymentGatewayService.js';
 
 export const HOTEL_GATEWAYS = ['khalti', 'esewa'];
 const LABEL = { khalti: 'Khalti', esewa: 'eSewa' };
@@ -47,7 +47,7 @@ export async function listHotelAccounts(hotelId) {
   return {
     accounts: HOTEL_GATEWAYS.map((g) => publicAccount(rows.find((r) => r.gateway === g))).filter(Boolean),
     gateways: HOTEL_GATEWAYS.map((g) => ({
-      id: g, label: LABEL[g], environment: gatewayEnvironment(g), available: hotelGatewayReady(g),
+      id: g, label: LABEL[g], environment: gatewayEnvironment(g), available: hotelGatewayReady(g), problem: hotelGatewayProblem(g),
     })),
     storageReady: vaultReady(),
   };
