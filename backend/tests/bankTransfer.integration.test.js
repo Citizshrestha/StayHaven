@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
+import { withProof } from './helpers/paymentProof.js';
 
 // Import application models/service only after installing the isolated
 // ephemeral database. Never load dotenv, the application server, DB
@@ -62,7 +63,7 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       } };
       let response;
       const res = { status() { return this; }, json(value) { response = value; return this; } };
-      await payOrder(req, res, error => { throw error; });
+      await payOrder(await withProof(req), res, error => { throw error; });
       assert.equal(response.success, true);
       assert.equal(response.requiresVerification, true);
       assert.equal((await Order.findById(order._id)).paymentStatus, 'pending');
@@ -87,7 +88,7 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       } };
       let response;
       const res = { status() { return this; }, json(value) { response = value; return this; } };
-      await payOrder(req, res, error => { throw error; });
+      await payOrder(await withProof(req), res, error => { throw error; });
       assert.equal(response.requiresVerification, true);
       assert.equal((await Invoice.findById(invoice._id)).status, 'partial');
       const txn = await Txn.findOne({ invoice: invoice._id, method: 'bank-transfer' });
@@ -108,7 +109,7 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       } };
       let response;
       const res = { status() { return this; }, json(value) { response = value; return this; } };
-      await payOrder(req, res, error => { throw error; });
+      await payOrder(await withProof(req), res, error => { throw error; });
       assert.equal(response.success, false);
       assert.match(response.message, /not configured/);
       assert.equal(await Txn.countDocuments({ order: order._id }), 0);
@@ -183,7 +184,7 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       // Someone else's screenshot can't be attached; a bad id is refused.
       await assert.rejects(proofs.claimProof({ proofId: id, userId: f.stranger._id }), /couldn't be found/);
       await assert.rejects(proofs.claimProof({ proofId: 'nope', userId: f.user._id }), /couldn't be found/);
-      assert.equal(await proofs.claimProof({ userId: f.user._id }), null, 'no screenshot is fine');
+      await assert.rejects(proofs.claimProof({ userId: f.user._id }), /Attach a screenshot/, 'a screenshot is required');
 
       const proof = await proofs.claimProof({ proofId: id, userId: f.user._id });
       await assert.rejects(proofs.claimProof({ proofId: id, userId: f.user._id }), /couldn't be found/, 'used once');
@@ -197,6 +198,33 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       assert.equal(withProof.proofUrl, `https://signed.example/${proof.publicId}?s=sig`);
       assert.equal(withProof.proof, undefined, 'the raw storage id is not sent');
       assert.equal(items.find((i) => String(i.booking._id) === String(other._id)).proofUrl, null);
+    });
+
+    await scenario('when Cloudinary refuses a screenshot it is kept in the database and only hotel staff can open it', async f => {
+      const proofs = await import('../services/paymentProof.js');
+      const { getBankTransferProof } = await import('../controllers/bankTransferController.js');
+      proofs.setProofStorage({ upload: async () => null });
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('receipt-bytes')]);
+      const { id } = await proofs.storeProof({ userId: f.user._id, buffer: png });
+      const proof = await proofs.claimProof({ proofId: id, userId: f.user._id });
+      assert.equal(proof.publicId, undefined);
+      const booking = await f.booking({ bookingId: 'BK-DBPROOF' });
+      const txn = await pendingBookingTxn(f, booking, { proof, reference: 'DBPROOF-REF' });
+      const { items } = await bankTransfer.listPendingBankTransfers({ hotel: f.hotel._id, company: f.company });
+      const row = items.find((i) => String(i._id) === String(txn._id));
+      assert.equal(row.proofUrl, null);
+      assert.equal(row.proofPath, `/reception/payments/bank-transfers/${txn._id}/proof`);
+
+      const respond = () => { const r = { headers: {}, statusCode: 200 }; r.set = (h) => { Object.assign(r.headers, h); return r; }; r.status = (c) => { r.statusCode = c; return r; }; r.send = (b) => { r.body = b; return r; }; r.json = (b) => { r.body = b; return r; }; return r; };
+      const mine = respond();
+      await getBankTransferProof({ params: { id: String(txn._id) }, receptionScope: { hotel: f.hotel._id, company: f.company, filter: { hotel: f.hotel._id } }, user: staff }, mine);
+      assert.equal(mine.statusCode, 200);
+      assert.equal(mine.headers['Content-Type'], 'image/png');
+      assert.ok(Buffer.from(mine.body).equals(png));
+
+      const elsewhere = respond();
+      await getBankTransferProof({ params: { id: String(txn._id) }, receptionScope: { hotel: new mongoose.Types.ObjectId(), company: f.company, filter: { hotel: new mongoose.Types.ObjectId() } }, user: staff }, elsewhere);
+      assert.equal(elsewhere.statusCode, 404, 'another hotel gets nothing');
     });
 
     await scenario('approving an order bank transfer marks the order paid without touching booking/invoice', async f => {

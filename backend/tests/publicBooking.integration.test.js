@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { withProof } from './helpers/paymentProof.js';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
@@ -6,7 +7,7 @@ import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.j
 // Session 08 (public site) regression tests: what the public can read, what a booking
 // is priced at, who can see a booking, and that a card payment confirms exactly once.
 
-const call = (handler, req) => new Promise((resolve) => {
+const call = async (handler, rawReq) => { const req = await withProof(rawReq); return new Promise((resolve) => {
   const res = {
     statusCode: 200, headers: {},
     status(code) { this.statusCode = code; return this; },
@@ -17,7 +18,7 @@ const call = (handler, req) => new Promise((resolve) => {
   };
   handler({ params: {}, query: {}, body: {}, get: () => undefined, ...req }, res,
     (error) => resolve({ status: error.statusCode || error.status || 500, body: { message: error.message }, headers: res.headers }));
-});
+}); };
 
 test('public hotel API never leaks private data and lists only bookable hotels', { timeout: 600000 }, async (t) => {
   await withEphemeralWalletDatabase(async (db) => {
@@ -191,6 +192,10 @@ test('booking creation prices on the server, holds inventory, and card payment c
         const f = await setup();
         const make = async (method, extra) => call(pub.createBookingWithPayment, { user: f.user, body: {
           hotelId: String(f.hotel._id), roomId: String(f.room._id), checkIn: day(10), checkOut: day(11), guests: { adults: 1 }, paymentMethod: method, ...extra } });
+        const noShot = await make('bank-transfer', { bankTransferDetails: bank({ proofId: '' }) });
+        assert.equal(noShot.status, 400, 'a payment screenshot is required');
+        assert.match(noShot.body.message, /screenshot/);
+        assert.equal(await Booking.countDocuments({}), 0, 'nothing is booked without it');
         const b = await make('bank-transfer', { bankTransferDetails: bank() });
         assert.equal(b.status, 200, b.body.message);
         const stored = await Booking.findById(b.body.data.booking._id);

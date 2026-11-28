@@ -34,7 +34,7 @@ const paymentTransactionSchema = new mongoose.Schema(
     },
     reference: { type: String, trim: true }, // external ref / receipt number
     // Screenshot the guest attached to a bank-transfer / QR payment (private on Cloudinary).
-    proof: { publicId: { type: String }, uploadedAt: { type: Date } },
+    proof: { publicId: { type: String }, ref: { type: mongoose.Schema.Types.ObjectId, ref: "PaymentProof" }, uploadedAt: { type: Date } },
     // Whose account received it: the hotel's own, or StayHaven's (memberships
     // and online payments made before hotels connected their own accounts).
     collectedBy: { type: String, enum: ["hotel", "stayhaven"] },

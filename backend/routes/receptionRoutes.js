@@ -131,6 +131,7 @@ import {
 } from "../controllers/paymentController.js";
 import {
   getPendingBankTransfers,
+  getBankTransferProof,
   approveBankTransferPayment,
   rejectBankTransferPayment,
 } from "../controllers/bankTransferController.js";
@@ -705,6 +706,13 @@ router.get(
   "/payments/bank-transfers/pending",
   authorize("receptionist", "manager", "hoteladmin", "owner"),
   getPendingBankTransfers
+);
+
+// The guest's payment screenshot, when it is kept in the database
+router.get(
+  "/payments/bank-transfers/:id/proof",
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  getBankTransferProof
 );
 
 // Approve a verified bank transfer and fulfill its booking/order/invoice
