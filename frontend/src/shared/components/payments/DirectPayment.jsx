@@ -54,11 +54,11 @@ CopyButton.propTypes = { value: PropTypes.string.isRequired, label: PropTypes.st
 
 function Row({ t, label, value, mono, copy }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <dt className={t.muted}>{label}</dt>
-      <dd className={`flex items-center gap-2 min-w-0 text-right ${mono ? `font-mono font-bold ${t.accent}` : `font-semibold ${t.strong}`}`}>
-        <span className="break-all select-all">{value}</span>
-        {copy && <CopyButton value={value} label={label} className={t.linkBtn} />}
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <dt className={`shrink-0 whitespace-nowrap ${t.muted}`}>{label}</dt>
+      <dd className={`flex items-center justify-end gap-2 min-w-0 flex-1 basis-40 text-right ${mono ? `font-mono font-bold ${t.accent}` : `font-semibold ${t.strong}`}`}>
+        <span className={`min-w-0 select-all ${mono ? 'break-all' : 'break-words'}`}>{value}</span>
+        {copy && <CopyButton value={value} label={label} className={`${t.linkBtn} shrink-0 whitespace-nowrap`} />}
       </dd>
     </div>
   );
@@ -172,16 +172,16 @@ export default function DirectPaymentPanel({ account, qrs, amountText, option, o
       <div className={t.card}>
         <h4 className={`${t.title} mb-3`}>{current.qr ? `Scan with ${current.label} and pay exactly ${amountText}` : `Transfer exactly ${amountText} to:`}</h4>
         {current.qr ? (
-          <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
+          <div className="flex flex-col gap-4 items-center">
             <img src={current.qr.image} alt={`${current.label} QR code for ${current.qr.payeeName}`}
-              className="w-52 h-52 sm:w-44 sm:h-44 object-contain bg-white rounded-lg border border-gray-200 shrink-0" />
+              className="w-48 h-48 sm:w-52 sm:h-52 max-w-full object-contain bg-white rounded-lg border border-gray-200 shrink-0" />
             <div className="w-full min-w-0 space-y-3">
               <dl className="space-y-2 text-sm">
                 <Row t={t} label="Pays to" value={current.qr.payeeName} />
                 {current.qr.payeeId && <Row t={t} label={WALLETS[current.id] ? `${current.label} ID` : 'Account'} value={current.qr.payeeId} mono copy />}
               </dl>
               <p className={`text-xs ${t.muted}`}>Check the name your app shows before you pay. Paying on this phone? Save the QR, then choose it from your gallery in the app&apos;s scanner.</p>
-              <button type="button" onClick={saveQr} className={t.linkBtn}>
+              <button type="button" onClick={saveQr} className={`${t.linkBtn} whitespace-nowrap`}>
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />Save QR image
               </button>
             </div>
