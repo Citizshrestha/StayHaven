@@ -412,6 +412,7 @@ const DashboardContent = ({ onNavigate, focusRequest = null, command = null }) =
   const [arrivals, setArrivals] = useState([]);
   const [departures, setDepartures] = useState([]);
   const [housekeepingData, setHousekeepingData] = useState([]);
+  const [housekeepingStats, setHousekeepingStats] = useState(null);
   const [revenueSegments, setRevenueSegments] = useState([]);
   const [weeklyOccupancy, setWeeklyOccupancy] = useState([]);
   const [totalRooms, setTotalRooms] = useState(0);
@@ -669,7 +670,11 @@ const DashboardContent = ({ onNavigate, focusRequest = null, command = null }) =
       // Housekeeping mini-list (top 4 items from the housekeeping endpoint)
       try {
         const hkRes = await receptionApi.getHousekeepingTasks({ status: 'in-progress,needs-cleaning', limit: 4 });
+        // Counts for every room, so the card says something even when all are clean.
+        const hkAll = await receptionApi.getHousekeepingTasks({ limit: 1 }).catch(() => null);
+        if (hkAll?.success) hkRes.allStats = hkAll.stats;
         if (hkRes?.success) {
+          setHousekeepingStats(hkRes.allStats || hkRes.stats || null);
           setHousekeepingData((hkRes.data || []).slice(0, 4).map(t => ({
             room: `Room ${t.roomNumber}`, staff: t.assignedToName || 'Pending',
             status: t.status === 'in-progress' ? 'assigned' : t.status === 'clean' || t.status === 'inspected' ? 'done' : 'pending',
@@ -916,25 +921,37 @@ const DashboardContent = ({ onNavigate, focusRequest = null, command = null }) =
                 <EnhancedDonutChart segments={revenueSegments} />
               </div>
 
-              {/* Housekeeping */}
+              {/* Housekeeping: room counts, then the rooms that need work */}
               <div className="sh-card" style={{ animationDelay: '0.5s' }}>
                 <div className="sh-card-header">
                   <h3 className="sh-card-title">🧹 Housekeeping</h3>
+                  <button className="sh-view-all-btn" onClick={() => onNavigate?.('housekeeping')}>Open <ChevronRight size={14} style={{ verticalAlign: 'middle' }} /></button>
                 </div>
                 <div className="sh-card-body">
-                  <div className="sh-hk-list">
-                    {housekeepingData.map((h, i) => (
-                      <div className="sh-hk-item" key={i}>
-                        <div>
-                          <div className="sh-hk-room">{h.room}</div>
-                          <div className="sh-hk-staff">{h.staff}</div>
+                  {housekeepingStats && (
+                    <div className="sh-hk-summary">
+                      <div><strong>{housekeepingStats.clean ?? 0}</strong><span>Clean</span></div>
+                      <div><strong>{housekeepingStats.needsCleaning ?? 0}</strong><span>To clean</span></div>
+                      <div><strong>{housekeepingStats.inProgress ?? 0}</strong><span>Cleaning</span></div>
+                    </div>
+                  )}
+                  {housekeepingData.length === 0 ? (
+                    <p className="sh-hk-empty">{housekeepingStats ? 'No rooms waiting to be cleaned.' : 'Room cleaning status shows here.'}</p>
+                  ) : (
+                    <div className="sh-hk-list">
+                      {housekeepingData.map((h, i) => (
+                        <div className="sh-hk-item" key={i}>
+                          <div>
+                            <div className="sh-hk-room">{h.room}</div>
+                            <div className="sh-hk-staff">{h.staff}</div>
+                          </div>
+                          <span className={`sh-hk-status ${h.status}`}>
+                            {h.status === 'assigned' ? 'Assigned' : h.status === 'done' ? 'Done' : 'Pending'}
+                          </span>
                         </div>
-                        <span className={`sh-hk-status ${h.status}`}>
-                          {h.status === 'assigned' ? 'Assigned' : h.status === 'done' ? 'Done' : 'Pending'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
