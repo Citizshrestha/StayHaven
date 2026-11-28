@@ -1,5 +1,6 @@
 import { User } from '../models/user.schema.js';
 import bcrypt from 'bcryptjs';
+import { shareGuestPhoto } from '../services/guestRecords.js';
 import { uploadToCloudinary, buildSuperadminProfileFolder } from '../middleware/upload.js';
 
 // Only fields the profile screens use. A blacklist leaked inviteToken,
@@ -146,6 +147,7 @@ export const updateProfilePicture = async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
+    shareGuestPhoto(user._id).catch(() => {});
 
     res.status(200).json({
       success: true,
@@ -197,6 +199,7 @@ export const uploadProfilePictureFile = async (req, res) => {
     )
       .select(PUBLIC_PROFILE_FIELDS)
       .populate('role', 'name');
+    shareGuestPhoto(user._id).catch(() => {});
 
     res.status(200).json({
       success: true,

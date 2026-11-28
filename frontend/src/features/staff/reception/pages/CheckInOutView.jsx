@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTheme } from '../../../../core/hooks/useTheme';
+import useGuestPhotoUpdates, { isSameGuest } from '../lib/useGuestPhotoUpdates';
 import {
   Search,
   ChevronDown,
@@ -35,6 +36,11 @@ const CheckInOutView = () => {
   const [showStatusDropdown, setShowStatusDropdown] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [data, setData] = useState({ arrivals: [], departures: [] });
+  // A guest changed their photo: update their arrival / departure card.
+  useGuestPhotoUpdates((update) => {
+    const apply = (item) => (isSameGuest(update, item.guest) ? { ...item, guest: { ...item.guest, avatar: update.avatarUrl || null } } : item);
+    setData((prev) => ({ arrivals: prev.arrivals.map(apply), departures: prev.departures.map(apply) }));
+  });
   const [selectedGuest, setSelectedGuest] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [actionType, setActionType] = useState(null);
