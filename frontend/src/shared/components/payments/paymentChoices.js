@@ -40,3 +40,14 @@ export function directMethodCopy({ account, qrs } = {}) {
 export const directAvailability = (status) => (
   status === 'ready' ? 'yes' : status === 'off' ? 'no' : status === 'error' ? 'error' : 'loading'
 );
+
+// A payment screenshot the guest picked: refused here before uploading if the
+// server would refuse it anyway.
+const PROOF_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const PROOF_MAX_BYTES = 5 * 1024 * 1024;
+export const proofProblem = (file) => {
+  if (!file) return 'Choose a screenshot';
+  if (!PROOF_TYPES.includes(file.type)) return 'Use a JPEG, PNG or WEBP image';
+  if (file.size > PROOF_MAX_BYTES) return 'The screenshot must be 5 MB or smaller';
+  return null;
+};

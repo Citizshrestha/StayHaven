@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { Check, Copy, Download, Landmark, QrCode } from 'lucide-react';
-import { WALLETS, directPaymentOptions, fieldsFor } from './directPaymentData';
+import { Check, Copy, Download, ImagePlus, Landmark, Loader2, QrCode, X } from 'lucide-react';
+import { WALLETS, directPaymentOptions, fieldsFor, proofProblem, uploadPaymentProof } from './directPaymentData';
 
 // The panel for paying a hotel directly; logic lives in ./directPaymentData.js
 
@@ -64,6 +64,80 @@ function Row({ t, label, value, mono, copy }) {
   );
 }
 Row.propTypes = { t: PropTypes.object.isRequired, label: PropTypes.string.isRequired, value: PropTypes.string.isRequired, mono: PropTypes.bool, copy: PropTypes.bool };
+
+// Optional screenshot of the payment. It uploads as soon as it is chosen, so
+// sending the details stays quick; the hotel's staff see it next to the
+// reference when they check the payment.
+function ProofPicker({ t, id, details, onDetails, error, onClearError }) {
+  const [preview, setPreview] = useState(null);
+  const [problem, setProblem] = useState(null);
+  const inputRef = useRef(null);
+  const latest = useRef(details);
+  latest.current = details;
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  const clear = () => {
+    setPreview(null);
+    setProblem(null);
+    if (inputRef.current) inputRef.current.value = '';
+    const { proofId: _id, proofStatus: _s, ...rest } = latest.current;
+    onDetails(rest);
+    onClearError?.('proof');
+  };
+  const choose = async (file) => {
+    const bad = proofProblem(file);
+    if (bad) { setProblem(bad); return; }
+    setProblem(null);
+    onClearError?.('proof');
+    setPreview(URL.createObjectURL(file));
+    onDetails({ ...latest.current, proofId: undefined, proofStatus: 'uploading' });
+    try {
+      const proofId = await uploadPaymentProof(file);
+      onDetails({ ...latest.current, proofId, proofStatus: 'done' });
+    } catch (e) {
+      setPreview(null);
+      if (inputRef.current) inputRef.current.value = '';
+      setProblem(e?.response?.data?.message || 'The screenshot could not be uploaded. Try again, or send your details without it.');
+      const { proofId: _id, proofStatus: _s, ...rest } = latest.current;
+      onDetails(rest);
+    }
+  };
+  const uploading = details.proofStatus === 'uploading';
+  const shownError = problem || error;
+
+  return (
+    <div>
+      <span className={t.label}>Payment screenshot <span className={`font-normal ${t.muted}`}>(optional, helps the hotel confirm it faster)</span></span>
+      {preview ? (
+        <div className={`mt-1 flex items-center gap-3 ${t.card}`}>
+          <img src={preview} alt="Your payment screenshot" className="w-16 h-16 object-cover rounded-md border border-gray-200 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className={`text-sm font-semibold ${t.strong}`}>
+              {uploading ? <span className="inline-flex items-center gap-1.5"><Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />Uploading…</span> : <span className="inline-flex items-center gap-1.5"><Check className="w-4 h-4 text-emerald-600" aria-hidden="true" />Attached</span>}
+            </p>
+            <p className={`text-xs ${t.muted}`}>Only the hotel&apos;s staff can see it.</p>
+          </div>
+          <button type="button" onClick={clear} disabled={uploading} className={t.linkBtn} aria-label="Remove screenshot">
+            <X className="w-3.5 h-3.5" aria-hidden="true" />Remove
+          </button>
+        </div>
+      ) : (
+        <label htmlFor={id} className={`mt-1 cursor-pointer ${t.linkBtn} min-h-[44px]`}>
+          <ImagePlus className="w-4 h-4" aria-hidden="true" />Attach screenshot
+        </label>
+      )}
+      <input ref={inputRef} id={id} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) choose(f); }}
+        aria-describedby={shownError ? `${id}-error` : undefined} />
+      {shownError && <p id={`${id}-error`} className={t.error} role="alert">{shownError}</p>}
+    </div>
+  );
+}
+
+ProofPicker.propTypes = {
+  t: PropTypes.object.isRequired, id: PropTypes.string.isRequired, details: PropTypes.object.isRequired,
+  onDetails: PropTypes.func.isRequired, error: PropTypes.string, onClearError: PropTypes.func,
+};
 
 export default function DirectPaymentPanel({ account, qrs, amountText, option, onOption, details, onDetails, errors = {}, onClearError, theme = 'public', idPrefix = 'dp', holdNote }) {
   const t = THEMES[theme];
@@ -154,6 +228,7 @@ export default function DirectPaymentPanel({ account, qrs, amountText, option, o
             </div>
           );
         })}
+        <ProofPicker t={t} id={`${idPrefix}-proof`} details={details} onDetails={onDetails} error={errors.proof} onClearError={onClearError} />
       </div>
       {holdNote}
     </div>
