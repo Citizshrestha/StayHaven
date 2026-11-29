@@ -17,7 +17,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import {
   Crown, Wallet, CreditCard, Building2, Check, Clock, CheckCircle2, AlertTriangle, XCircle, Loader2, Lock,
-  RefreshCw, Copy, Percent, CalendarDays, Info,
+  RefreshCw, Copy, Percent, CalendarDays, Info, ImagePlus, X,
 } from 'lucide-react';
 import { cn } from '../../../../core/utils/cn';
 import { getMemberships } from '../../../../core/api/services/content.service';
@@ -25,6 +25,7 @@ import { getCheckoutIdempotencyKey, rememberPaymentAttempt, redirectToWalletPaym
 import {
   getMyMembership, getMembershipPaymentOptions, purchaseMembership, confirmMembershipCard,
 } from '../../../../core/api/services/membership.service';
+import { uploadPaymentProof, proofProblem } from '../../../../shared/components/payments/directPaymentData';
 import { formatDate, formatMoney, formatMoneyCompact } from '../utils/format';
 import Button from '../components/ui/Button';
 import PageHeader from '../components/ui/PageHeader';
@@ -178,6 +179,68 @@ const CopyRow = ({ label, value }) => {
 };
 CopyRow.propTypes = { label: PropTypes.string.isRequired, value: PropTypes.string.isRequired };
 
+// Screenshot of the bank transfer. It uploads as soon as it is chosen; only
+// StayHaven's team can open it, to match the transfer to the bank statement.
+const TransferScreenshot = ({ value, onChange }) => {
+  const [preview, setPreview] = useState(null);
+  const [problem, setProblem] = useState('');
+  const inputRef = useRef(null);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  const clear = () => {
+    setPreview(null);
+    setProblem('');
+    if (inputRef.current) inputRef.current.value = '';
+    onChange({ id: null, uploading: false });
+  };
+  const choose = async (file) => {
+    const bad = proofProblem(file);
+    if (bad) { setProblem(bad); return; }
+    setProblem('');
+    setPreview(URL.createObjectURL(file));
+    onChange({ id: null, uploading: true });
+    try {
+      onChange({ id: await uploadPaymentProof(file), uploading: false });
+    } catch (e) {
+      setPreview(null);
+      if (inputRef.current) inputRef.current.value = '';
+      setProblem((e?.response?.status < 500 && e.response?.data?.message) || 'The screenshot couldn’t be uploaded. Check your connection and try again.');
+      onChange({ id: null, uploading: false });
+    }
+  };
+
+  return (
+    <div>
+      <span className="g-body-strong block mb-1">Screenshot of the transfer</span>
+      <p className="g-small text-(--g-text-muted) mb-2">The confirmation your bank app shows after sending. Only StayHaven’s team can see it.</p>
+      {preview ? (
+        <div className="flex items-center gap-3 rounded-(--g-radius-md) border border-(--g-border) bg-(--g-surface) p-3">
+          <img src={preview} alt="Your transfer screenshot" className="w-16 h-16 object-cover rounded-(--g-radius-sm) border border-(--g-border) shrink-0" />
+          <p className="g-body-strong min-w-0 flex-1 flex items-center gap-1.5">
+            {value.uploading
+              ? <><Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />Uploading…</>
+              : <><Check className="w-4 h-4 text-(--g-success-text)" aria-hidden="true" />Attached</>}
+          </p>
+          <button type="button" onClick={clear} disabled={value.uploading} className="inline-flex items-center gap-1 min-h-[44px] px-2 g-small font-semibold text-(--g-primary-text)" aria-label="Remove screenshot">
+            <X className="w-4 h-4" aria-hidden="true" />Remove
+          </button>
+        </div>
+      ) : (
+        <label htmlFor="membership-proof" className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-(--g-radius-sm) border border-dashed border-(--g-border-strong) cursor-pointer g-body-strong text-(--g-primary-text) hover:bg-(--g-surface-sunken)">
+          <ImagePlus className="w-4 h-4" aria-hidden="true" />Attach screenshot
+        </label>
+      )}
+      <input ref={inputRef} id="membership-proof" type="file" accept="image/jpeg,image/png,image/webp" className="sr-only"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) choose(f); }} aria-describedby={problem ? 'membership-proof-error' : undefined} />
+      {problem && <p id="membership-proof-error" className="g-small text-(--g-danger-text) mt-1" role="alert">{problem}</p>}
+    </div>
+  );
+};
+TransferScreenshot.propTypes = {
+  value: PropTypes.shape({ id: PropTypes.string, uploading: PropTypes.bool }).isRequired,
+  onChange: PropTypes.func.isRequired,
+};
+
 const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
   const lock = useRef(false);
   const [method, setMethod] = useState(null);
@@ -185,6 +248,7 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
   const [error, setError] = useState('');
   const [card, setCard] = useState(null); // { clientSecret, purchaseId }
   const [reference, setReference] = useState('');
+  const [proof, setProof] = useState({ id: null, uploading: false });
 
   const available = METHODS.filter((m) => options?.[m.option]);
   const bank = options?.bankAccount;
@@ -202,7 +266,7 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
     setError('');
     try {
       if (method === 'bank-transfer') {
-        const out = await purchaseMembership({ tierId: plan.id, paymentMethod: 'bank-transfer', reference });
+        const out = await purchaseMembership({ tierId: plan.id, paymentMethod: 'bank-transfer', reference, proofId: proof.id });
         toast.success('Transfer submitted. We will confirm it soon.');
         onDone(out);
         return;
@@ -236,7 +300,7 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
   };
 
   const elementsOptions = useMemo(() => (card ? { clientSecret: card.clientSecret } : undefined), [card]);
-  const bankReady = method !== 'bank-transfer' || reference.trim().length >= 4;
+  const bankReady = method !== 'bank-transfer' || (reference.trim().length >= 4 && Boolean(proof.id) && !proof.uploading);
 
   return (
     <Sheet open onClose={onClose} dismissible={!busy || Boolean(card)} title={`${renewing ? 'Renew' : 'Join'} ${plan.name}`}
@@ -302,6 +366,7 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
                     className="w-full min-h-[44px] px-3 rounded-(--g-radius-sm) border border-(--g-border-strong) bg-(--g-surface) g-body font-mono" />
                   <p className="g-small text-(--g-text-muted) mt-1">Send the exact amount first, then enter the number your bank gave you. Your membership starts once we confirm it.</p>
                 </div>
+                <TransferScreenshot value={proof} onChange={setProof} />
               </div>
             )}
 
@@ -310,7 +375,7 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
             <Button className="w-full" onClick={start} loading={busy} disabled={!method || !bankReady || available.length === 0}
               icon={method === 'card' ? CreditCard : method === 'bank-transfer' ? Building2 : Wallet}>
               {busy ? 'Please wait…'
-                : method === 'bank-transfer' ? 'I have sent the money'
+                : method === 'bank-transfer' ? (reference.trim().length < 4 ? 'Enter the reference number' : !proof.id ? 'Attach the screenshot to continue' : 'I have sent the money')
                   : method === 'card' ? 'Continue to card'
                     : method ? `Pay ${formatMoney(plan.price)} with ${METHODS.find((m) => m.id === method).name}` : 'Choose a payment method'}
             </Button>

@@ -1745,7 +1745,11 @@ const TABS = [
    MAIN PAGE
 ───────────────────────────────────────────── */
 const ContentManagement = ({ embedded = false }) => {
-  const [activeTab, setActiveTab] = useState(TABS[0].id);
+  // ?tab=memberships opens a section directly (linked from the Memberships page).
+  const [activeTab, setActiveTab] = useState(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab');
+    return TABS.some((t) => t.id === wanted) ? wanted : TABS[0].id;
+  });
   const currentTab = TABS.find((t) => t.id === activeTab) || TABS[0];
 
   // On narrow screens the tab row scrolls sideways: keep the selected tab in the

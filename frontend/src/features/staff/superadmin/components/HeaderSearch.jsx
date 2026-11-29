@@ -26,7 +26,7 @@ const initials = (text = '') => text.trim().split(/\s+/).slice(0, 2).map((w) => 
 
 /**
  * Header search for the super admin: as you type, matching hotels and users
- * appear in a dropdown. Picking one opens the hotel or user list filtered to
+ * appear in a list under the box. Picking one opens the hotel or user list filtered to
  * it; "See all" opens the full matching list.
  */
 const HeaderSearch = () => {
@@ -76,7 +76,7 @@ const HeaderSearch = () => {
     return () => clearTimeout(timer);
   }, [q]);
 
-  // One flat list for keyboard navigation, in the order shown.
+  // One flat list for arrow-key moves, in the order shown.
   const options = useMemo(() => {
     const list = [];
     results.hotels.forEach((h) => list.push({ kind: 'hotel', key: `h-${h._id}`, item: h }));

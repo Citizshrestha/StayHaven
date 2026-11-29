@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import SuperAdminLayout from './SuperAdminLayout';
 import ReasonModal from '../components/ReasonModal';
@@ -7,7 +8,7 @@ import { apiError } from '../utils/apiError';
 import { formatRs } from '../utils/format';
 import {
   listMemberships, approveMembershipTransfer, rejectMembershipTransfer, cancelMemberMembership,
-  extendMemberMembership, resolveMembershipReview, getMembershipBankAccount, saveMembershipBankAccount,
+  extendMemberMembership, resolveMembershipReview, getMembershipBankAccount, saveMembershipBankAccount, getMembershipProof,
 } from '../../../../core/api/services/membership.service';
 import './Finance.css';
 import './Memberships.css';
@@ -27,6 +28,35 @@ const STATUS_LABEL = {
 const METHOD_LABEL = { khalti: 'Khalti', esewa: 'eSewa', card: 'Card', 'bank-transfer': 'Bank transfer' };
 
 const date = (value) => (value ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+
+// The member's transfer screenshot: a private signed link, or an image the
+// server keeps itself, loaded with the admin's session.
+const TransferProof = ({ row, large = false }) => {
+  const [blobSrc, setBlobSrc] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const fromServer = !row.proofUrl && row.proofPath ? row.id : null;
+  useEffect(() => {
+    if (!fromServer) return undefined;
+    let url = null;
+    let live = true;
+    setFailed(false);
+    getMembershipProof(fromServer)
+      .then((blob) => { if (live) { url = URL.createObjectURL(blob); setBlobSrc(url); } })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; if (url) URL.revokeObjectURL(url); setBlobSrc(null); };
+  }, [fromServer]);
+  if (!row.proofUrl && !row.proofPath) {
+    return large ? <p className="mem-sub">No screenshot was attached (submitted before screenshots were required). Check the bank statement for the reference.</p> : null;
+  }
+  const src = row.proofUrl || blobSrc;
+  if (!src) return <span className="mem-sub">{failed ? 'Screenshot couldn’t load' : 'Loading screenshot…'}</span>;
+  return (
+    <a href={src} target="_blank" rel="noopener noreferrer" className={large ? 'mem-proof mem-proof--large' : 'mem-proof'} aria-label="Open the member's transfer screenshot in a new tab">
+      <img src={src} alt="Member's bank transfer screenshot" loading="lazy" referrerPolicy="no-referrer" />
+      {large ? <span>Open full size</span> : <span>Screenshot</span>}
+    </a>
+  );
+};
 
 const EMPTY_ACCOUNT = { enabled: false, accountName: '', bankName: '', accountNumber: '', branch: '' };
 
@@ -165,6 +195,10 @@ const Memberships = () => {
     <SuperAdminLayout pageTitle="Memberships">
       <div className="finance-page">
         <div className="finance-header">
+          <Link to="/contentmanagement?tab=memberships" className="btn-secondary mem-plans-link">
+            <span className="material-symbols-outlined" aria-hidden="true">edit</span>
+            Edit plans and prices
+          </Link>
           <div className="tab-navigation" role="tablist" aria-label="Membership sections">
             {TABS.map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`tab-btn ${tab === t.id ? 'active' : ''}`} onClick={() => switchTab(t.id)}>
@@ -181,7 +215,7 @@ const Memberships = () => {
               <div className="fin-kpi-grid">
                 <div className="fin-kpi-card accent-teal"><div><p className="fin-kpi-label">Active members</p><h3 className="fin-kpi-value">{data.stats.activeMembers}</h3></div></div>
                 <div className="fin-kpi-card accent-amber"><div><p className="fin-kpi-label">Awaiting approval</p><h3 className="fin-kpi-value">{data.stats.awaitingVerification}</h3></div></div>
-                <div className="fin-kpi-card accent-teal"><div><p className="fin-kpi-label">Membership revenue</p><h3 className="fin-kpi-value">{formatRs(data.stats.revenue)}</h3><span className="fin-kpi-meta">All time, paid plans</span></div></div>
+                <div className="fin-kpi-card accent-teal"><div><p className="fin-kpi-label">Membership sales</p><h3 className="fin-kpi-value">{formatRs(data.stats.revenue)}</h3><span className="fin-kpi-meta">All time, StayHaven&rsquo;s income</span></div></div>
               </div>
             )}
 
@@ -213,7 +247,11 @@ const Memberships = () => {
                           <td data-label="Member"><strong>{row.member?.name || 'Deleted user'}</strong><br /><span className="mem-sub">{row.member?.email}</span></td>
                           <td data-label="Plan">{row.tierName}<br /><span className="mem-sub">{row.discountPercent}% off · {row.billingCycle}</span></td>
                           <td className="fin-num" data-label="Paid">{formatRs(row.price)}</td>
-                          <td data-label="Method">{METHOD_LABEL[row.method] || row.method}{row.bankReference && <><br /><span className="mem-sub mem-mono">{row.bankReference}</span></>}</td>
+                          <td data-label="Method">
+                            {METHOD_LABEL[row.method] || row.method}
+                            {row.bankReference && <><br /><span className="mem-sub mem-mono">{row.bankReference}</span></>}
+                            {row.method === 'bank-transfer' && <><br /><TransferProof row={row} /></>}
+                          </td>
                           <td data-label="Status"><span className={`status-badge mem-status-${row.status}`}>{STATUS_LABEL[row.status] || row.status}</span>{row.rejectReason && <><br /><span className="mem-sub">{row.rejectReason}</span></>}</td>
                           <td data-label="Valid until">{row.status === 'active' ? <>{date(row.endsAt)}<br /><span className="mem-sub">{row.daysLeft} day{row.daysLeft === 1 ? '' : 's'} left</span></> : date(row.endsAt)}</td>
                           <td className="fin-actions" data-label="Actions">
@@ -274,7 +312,9 @@ const Memberships = () => {
         tone="success"
         busyText="Approving…"
         warningText="Only approve after you have seen this exact amount and reference in StayHaven’s bank statement. The membership starts immediately."
-      />
+      >
+        {action?.kind === 'approve' && action.row && <TransferProof row={action.row} large />}
+      </DeleteConfirmModal>
     </SuperAdminLayout>
   );
 };
