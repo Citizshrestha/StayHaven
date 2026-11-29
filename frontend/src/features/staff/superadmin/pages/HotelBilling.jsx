@@ -18,7 +18,7 @@ import './HotelBilling.css';
 // StayHaven's monthly bills to hotels: commission on stays StayHaven brought
 // in that the guest paid to the hotel directly, plus an optional listing fee.
 const TABS = [
-  { id: 'open', label: 'To collect', empty: 'No unpaid bills. Bills are created on the 1st of each month.' },
+  { id: 'open', label: 'To collect', empty: 'No unpaid bills. Paid website stays are invoiced on the 1st of the month following checkout.' },
   { id: 'payment_submitted', label: 'Payments to check', empty: 'No hotel has reported a payment that needs checking.' },
   { id: 'overdue', label: 'Overdue', empty: 'Nothing is overdue.' },
   { id: 'paid', label: 'Paid', empty: 'No paid bills yet.' },
@@ -169,7 +169,7 @@ function SettingsTab() {
       <form className="fin-panel mem-form" onSubmit={submit}>
         <div className="fin-panel-header">
           <h3>How hotels are billed</h3>
-          <p>On the 1st of each month every listed hotel gets a bill for the month before, by email and in its dashboard: {s.commissionRate}% commission on the room price of stays booked on StayHaven that the guest paid to the hotel directly, plus the listing fee below, plus 13% VAT. Stays paid online are not on the bill; their commission comes out of the payout.</p>
+          <p>Paid bookings from the StayHaven website accrue commission on the room price before guest VAT. The hotel receives its bill on the 1st after checkout, including any listing fee and 13% VAT on StayHaven’s charges. Payments collected by StayHaven settle through payouts.</p>
         </div>
         <div className="mem-grid">
           <label>Monthly listing fee (Rs)<input type="number" min="0" step="0.01" inputMode="decimal" value={form.listingFee} onChange={(e) => setForm((f) => ({ ...f, listingFee: e.target.value }))} required />
@@ -308,6 +308,11 @@ const HotelBilling = () => {
           <>
             {sum && (
               <div className="fin-kpi-grid">
+                {sum.unbilled && <div className="fin-kpi-card accent-teal"><div>
+                  <p className="fin-kpi-label">Unbilled website commission</p>
+                  <h3 className="fin-kpi-value">{formatRs(sum.unbilled.amount)}</h3>
+                  <span className="fin-kpi-meta">{sum.unbilled.count} booking{sum.unbilled.count === 1 ? '' : 's'} · {formatRs(sum.unbilled.roomAmount)} in room charges before VAT</span>
+                </div></div>}
                 <div className="fin-kpi-card accent-amber"><div><p className="fin-kpi-label">Unpaid</p><h3 className="fin-kpi-value">{formatRs(sum.due.amount)}</h3><span className="fin-kpi-meta">{sum.due.count} bill{sum.due.count === 1 ? '' : 's'}</span></div></div>
                 <div className="fin-kpi-card accent-red"><div><p className="fin-kpi-label">Overdue</p><h3 className="fin-kpi-value">{formatRs(sum.overdue.amount)}</h3><span className="fin-kpi-meta">{sum.overdue.count} bill{sum.overdue.count === 1 ? '' : 's'}</span></div></div>
                 <div className="fin-kpi-card accent-teal"><div><p className="fin-kpi-label">Payments to check</p><h3 className="fin-kpi-value">{sum.submitted.count}</h3><span className="fin-kpi-meta">{formatRs(sum.submitted.amount)}</span></div></div>

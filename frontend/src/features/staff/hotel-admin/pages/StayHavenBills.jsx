@@ -184,15 +184,19 @@ export default function StayHavenBills() {
       {header}
       <div className={`ha-card ha-card--pad shb-summary ${summary.overdue ? 'shb-summary--overdue' : ''}`}>
         <div>
-          <p className="shb-muted">You owe StayHaven</p>
+          <p className="shb-muted">Due on issued bills</p>
           <p className="shb-owing">{rs(summary.owing)}</p>
           <p className="shb-muted">
             {summary.owing > 0 ? (summary.overdue ? 'Overdue. Please pay as soon as you can.' : `Next due ${date(summary.nextDueAt)}`) : 'Nothing to pay right now.'}
             {summary.awaitingConfirmation > 0 && ` ${summary.awaitingConfirmation} payment${summary.awaitingConfirmation === 1 ? '' : 's'} waiting for StayHaven to confirm.`}
           </p>
+          {summary.unbilled && <p>
+            <strong>{rs(summary.unbilled.amount)}</strong> unbilled website commission<br />
+            <span className="shb-muted">{summary.unbilled.count} booking{summary.unbilled.count === 1 ? '' : 's'} · {rs(summary.unbilled.roomAmount)} in room charges before VAT</span>
+          </p>}
         </div>
         <ul className="shb-terms">
-          <li><strong>{terms.commissionRate}%</strong> of the room price for every stay booked on StayHaven. Guests pay you directly.</li>
+          <li>Paid bookings from the StayHaven website accrue commission at <strong>{terms.commissionRate}%</strong> of the room price before guest VAT. Stays appear on the monthly bill after checkout.</li>
           <li>{terms.listingFee > 0 ? <><strong>{rs(terms.listingFee)}</strong> monthly listing fee</> : 'No monthly listing fee'}</li>
           <li>Plus 13% VAT · pay within <strong>{terms.dueDays} days</strong> · bills arrive on the 1st</li>
         </ul>

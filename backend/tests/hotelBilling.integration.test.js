@@ -67,7 +67,8 @@ test('monthly StayHaven bills to hotels', { timeout: 600000 }, async () => {
     // October 2026 (Nepal time)
     const room1000 = await stay(thamel, npt(2026, 10, 10), 1130, { priceBreakdown: { subtotalPaisa: 100000, taxRate: 13 }, confirmationCode: 'SH-1000' });
     await stay(thamel, npt(2026, 10, 12), 2260); // old booking, no breakdown: Rs 2,000 room
-    await stay(thamel, npt(2026, 10, 1, 0), 5650, { paymentMethod: 'cash', bookingSource: 'mobile', priceBreakdown: { subtotalPaisa: 500000, taxRate: 13 } }); // first minutes of Oct NPT
+    await stay(thamel, npt(2026, 10, 1, 0), 5650, { paymentMethod: 'cash', priceBreakdown: { subtotalPaisa: 500000, taxRate: 13 } }); // first minutes of Oct NPT
+    await stay(thamel, npt(2026, 10, 15), 9999, { bookingSource: 'mobile', paymentMethod: 'cash' });
     await stay(thamel, npt(2026, 10, 14), 9999, { paymentMethod: 'khalti' }); // StayHaven collected: on the payout
     await stay(thamel, npt(2026, 10, 15), 9999, { bookingSource: 'Walk-in', paymentMethod: 'cash' }); // the hotel's own guest
     await stay(thamel, npt(2026, 10, 16), 9999, { status: 'Cancelled' });
@@ -222,6 +223,33 @@ test('monthly StayHaven bills to hotels', { timeout: 600000 }, async () => {
     assert.equal((await call(ctrl.adminSetHotelFee, { user: sa, params: { hotelId: String(pokhara._id) }, body: { listingFee: null } })).status, 200);
     assert.equal((await Hotel.findById(pokhara._id).lean()).listingFeePaisa, null);
     assert.equal((await call(ctrl.adminSetHotelFee, { user: sa, params: { hotelId: String(pokhara._id) }, body: { listingFee: 'abc' } })).status, 400);
+
+    // A paid website reservation accrues immediately, then moves once onto its bill.
+    const testHotel = await mkHotel('Website Commission', { listingFeePaisa: 0 });
+    const october = npt(2026, 10, 12);
+    const hotelSummary = async () => (await call(ctrl.hotelListBills, { user: owner, params: { id: String(testHotel._id) } })).body.summary;
+    const adminSummary = async () => (await call(ctrl.adminListBills, { user: sa })).body.summary.unbilled;
+    const beforeBooking = await adminSummary();
+    const paid = await stay(testHotel, october, 1130, { status: 'Confirmed', paymentMethod: 'khalti', paymentCollector: 'hotel' });
+    for (const bookingSource of ['admin', 'Walk-in', 'Website', 'Booking.com', 'mobile', 'api']) {
+      await stay(testHotel, october, 1130, { bookingSource });
+    }
+    await stay(testHotel, october, 1130, { status: 'No-Show' });
+    await stay(testHotel, october, 1130, { status: 'Pending' });
+    await stay(testHotel, october, 1130, { status: 'Confirmed', paymentStatus: 'unpaid' });
+    await stay(testHotel, october, 1130, { paymentCollector: 'stayhaven' });
+    const expectedCommission = { amount: 100, roomAmount: 1000, count: 1 };
+    assert.deepEqual((await hotelSummary()).unbilled, expectedCommission);
+    assert.deepEqual(await adminSummary(), { amount: beforeBooking.amount + 100, roomAmount: beforeBooking.roomAmount + 1000, count: beforeBooking.count + 1 });
+    await Booking.updateOne({ _id: paid._id }, { status: 'Checked-In' });
+    assert.deepEqual((await hotelSummary()).unbilled, expectedCommission);
+    await Booking.updateOne({ _id: paid._id }, { status: 'Checked-Out' });
+    assert.deepEqual((await hotelSummary()).unbilled, expectedCommission);
+    await billing.generateBills('2026-10', { hotelId: testHotel._id, now: issued });
+    const afterInvoice = await hotelSummary();
+    assert.deepEqual(afterInvoice.unbilled, { amount: 0, roomAmount: 0, count: 0 });
+    assert.equal(afterInvoice.owing, 113);
+    assert.deepEqual(await adminSummary(), beforeBooking);
 
     // The background run: the first run on a database starts billing from the
     // current month; the 1st of the next month bills it automatically.

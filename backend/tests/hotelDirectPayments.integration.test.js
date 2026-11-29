@@ -467,10 +467,14 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
         const early = await Booking.create({ ...base, status: 'Cancelled', paymentStatus: 'paid', paymentMethod: 'esewa', paymentCollector: 'hotel', cancelledAt: month, confirmationCode: 'SH-EARLY' });
         await Refund.create({ booking: late._id, hotel: f.hotel._id, guest: f.user._id, amount: 1130, reason: 'guest_request', payer: 'hotel' }); // 50% back
         await Refund.create({ booking: early._id, hotel: f.hotel._id, guest: f.user._id, amount: 2260, reason: 'guest_request', payer: 'hotel' }); // all back
+        const deposit = await Booking.create({ ...base, status: 'Cancelled', paymentStatus: 'partial', paidAmount: 565,
+          paymentMethod: 'bank-transfer', cancelledAt: month, confirmationCode: 'SH-DEPOSIT' });
+        const estimate = await billing.estimateWebsiteCommission(f.hotel._id, month);
+        assert.deepEqual(estimate.unbilled, { count: 3, roomAmount: 3500, amount: 525 }, 'full stay, half retained, and a retained quarter deposit');
         await billing.generateBills('2026-10', { now: new Date(Date.UTC(2026, 10, 1, 3)), hotelId: f.hotel._id });
         const bill = await HotelBill.findOne({ hotel: f.hotel._id, periodKey: '2026-10' }).lean();
         const refs = bill.lines.map((l) => l.reference).sort();
-        assert.deepEqual(refs, ['SH-LATE', 'SH-OWN']);
+        assert.deepEqual(refs, ['SH-DEPOSIT', 'SH-LATE', 'SH-OWN']);
         const stay = bill.lines.find((l) => l.reference === 'SH-OWN');
         assert.equal(stay.kind, 'stay');
         assert.equal(stay.commissionPaisa, 30000, '15% of Rs 2,000 room price');
@@ -479,7 +483,9 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
         assert.equal(lateLine.keptPaisa, 113000);
         assert.equal(lateLine.roomChargePaisa, 100000);
         assert.equal(lateLine.commissionPaisa, 15000, 'commission only on the half the hotel kept');
-        assert.equal(bill.vatPaisa, Math.round((45000 * 13) / 100));
+        assert.equal(bill.lines.find((l) => String(l.booking) === String(deposit._id)).commissionPaisa, 7500);
+        assert.equal(bill.vatPaisa, Math.round((52500 * 13) / 100));
+        assert.deepEqual((await billing.estimateWebsiteCommission(f.hotel._id, month)).unbilled, { count: 0, roomAmount: 0, amount: 0 });
         assert.ok(own);
       });
 
