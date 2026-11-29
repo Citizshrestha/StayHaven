@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
-import { X, ChevronRight, Clock, User, Check, CheckCircle2, Eye, AlertTriangle } from "lucide-react";
+import { X, ChevronRight, Clock, User, Check, CheckCircle2, Eye, AlertTriangle, UtensilsCrossed } from "lucide-react";
 import { toast } from "react-toastify";
 import ItemCarousel from "../../../../shared/components/ItemCarousel";
+import SmartImage from "../../../../shared/components/SmartImage";
 import useRelativeTime from "../../../../core/hooks/useRelativeTime";
 import OrderDetailsModal from "../../waiter/pages/order/OrderDetailsModal";
 
@@ -478,24 +479,6 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
           <div style={{ fontSize: "13px", color: colors.textSecondary, fontStyle: "italic" }}>This order was cancelled. No action needed.</div>
         ) : order.status === "delivered" ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            {/* Image Section - Compact for completed orders */}
-            <div style={{ width: "100%" }}>
-              {Array.isArray(order.items) && order.items.length > 0 ? (
-                <ItemCarousel items={order.items} width="100%" height={isMobile ? 130 : 136} />
-              ) : order.image ? (
-                <img
-                  src={order.image}
-                  alt="Food"
-                  style={{
-                    width: "100%",
-                    height: isMobile ? "140px" : "150px",
-                    objectFit: "cover",
-                    borderRadius: "12px",
-                  }}
-                />
-              ) : null}
-            </div>
-
             {/* Completion Status */}
             <div
               style={{
@@ -608,25 +591,19 @@ const OrderCard = ({ order, onUpdateOrderStatus, isDarkMode = false }) => {
         </div>
       </div>
 
-      {/* Right side - Image Carousel (only for non-completed orders); sized to align cleanly with card details */}
-      {order.status !== "delivered" && (
-        <div style={{ width: isMobile ? "100%" : "164px", maxWidth: "100%", flexShrink: 0, alignSelf: isMobile ? "stretch" : "center" }}>
-          {Array.isArray(order.items) && order.items.length > 0 ? (
-            <ItemCarousel items={order.items} width={isMobile ? "100%" : 164} height={isMobile ? 136 : 140} />
-          ) : order.image ? (
-            <img
-              src={order.image}
-              alt="Food"
-              style={{
-                width: "100%",
-                height: isMobile ? "140px" : "140px",
-                objectFit: "cover",
-                borderRadius: "14px",
-              }}
-            />
-          ) : null}
-        </div>
-      )}
+      {/* Right side - photo carousel, same placement for every status (like the waiter card) */}
+      <div style={{ width: isMobile ? "100%" : "200px", maxWidth: "100%", flexShrink: 0, alignSelf: isMobile ? "stretch" : "flex-start" }}>
+        {Array.isArray(order.items) && order.items.length > 0 ? (
+          <ItemCarousel items={order.items} width={isMobile ? "100%" : 200} height={150} />
+        ) : order.image ? (
+          <SmartImage
+            src={order.image}
+            alt="Food"
+            icon={UtensilsCrossed}
+            style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", borderRadius: "16px", display: "block" }}
+          />
+        ) : null}
+      </div>
 
       {showStatusModal && (
         <div
