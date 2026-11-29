@@ -45,6 +45,14 @@ function validateBody(rawBody, { partial = false } = {}) {
   return errors;
 }
 
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const sameNameExists = (hotel, name, exceptId) => StockItem.exists({
+  hotel,
+  name: { $regex: `^${escapeRegex(name.trim())}$`, $options: "i" },
+  ...(exceptId ? { _id: { $ne: exceptId } } : {}),
+});
+const DUPLICATE = "An item with this name is already in stock. Adjust that item instead.";
+
 function pickPayload(rawBody) {
   const body = rawBody && typeof rawBody === "object" ? rawBody : {};
   const allowed = ["name", "category", "quantity", "unit", "lowStockLevel", "criticalLevel", "unitCost", "supplier", "notes"];
@@ -70,6 +78,7 @@ export const createStockItem = async (req, res) => {
     const errors = validateBody(req.body, { partial: false });
     if (errors.length) return res.status(400).json({ success: false, message: errors[0] });
     const payload = pickPayload(req.body);
+    if (await sameNameExists(ctx.hotel, payload.name)) return res.status(409).json({ success: false, message: DUPLICATE });
     const item = await StockItem.create({
       ...payload,
       hotel: ctx.hotel,
@@ -89,6 +98,11 @@ export const updateStockItem = async (req, res) => {
     if (errors.length) return res.status(400).json({ success: false, message: errors[0] });
     const filter = scopeFilter(req);
     const payload = pickPayload(req.body);
+    if (payload.name) {
+      const current = await StockItem.findOne({ _id: req.params.id, ...filter }).select("hotel").lean();
+      if (!current) return res.status(404).json({ success: false, message: "Item not found" });
+      if (await sameNameExists(current.hotel, payload.name, current._id)) return res.status(409).json({ success: false, message: DUPLICATE });
+    }
     const item = await StockItem.findOneAndUpdate({ _id: req.params.id, ...filter }, { $set: payload }, { new: true, runValidators: true });
     if (!item) return res.status(404).json({ success: false, message: "Item not found" });
     res.json({ success: true, data: { item } });

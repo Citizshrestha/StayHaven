@@ -51,7 +51,7 @@ const SECTION_TITLES = {
 };
 
 // Owner / hoteladmin only sections (backend enforces authorize('owner', 'hoteladmin')).
-const OWNER_ADMIN_SECTIONS = new Set(['payments', 'stayhaven-bills']);
+const OWNER_ADMIN_SECTIONS = new Set(['payments', 'stayhaven-bills', 'stock']);
 
 // Old addresses that moved: "Loyalty Points" became "Guests".
 // "Reports & Analytics" became the Dashboard.
