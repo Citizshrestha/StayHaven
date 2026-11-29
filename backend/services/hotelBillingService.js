@@ -22,7 +22,7 @@ import { AppError } from '../middleware/errorHandler.js';
 import { createLogger } from '../utils/logger.js';
 import { escapeHtml } from '../utils/html.js';
 import {
-  commissionPricer, isCollectedByStayHaven, STAYHAVEN_SOURCES, COMMISSION_VAT_RATE, COMMISSION_BOOKING_FIELDS,
+  commissionPricer, isCollectedByStayHaven, COMMISSION_VAT_RATE, COMMISSION_BOOKING_FIELDS,
 } from './platformFinance.js';
 import { emailConfigured } from '../config/nodemailer.js';
 
@@ -72,16 +72,19 @@ const billNumber = (hotelId, key, n = 1) => `SHB-${key.replace('-', '')}-${Strin
 //  - completed stays that checked out in the period
 //  - bookings cancelled in the period too late for a full refund (the hotel
 //    kept part of the money). Commission is only on what the hotel kept.
-const directStays = async (hotelIds, start, end) => {
-  const fields = `${COMMISSION_BOOKING_FIELDS} confirmationCode bookingId checkIn checkOut cancelledAt status paymentStatus paidAmount guestInfo user`;
-  const rows = await Booking.find({
-    ...(hotelIds && { hotel: { $in: hotelIds } }),
-    bookingSource: { $in: STAYHAVEN_SOURCES },
-    $or: [
-      { status: 'Checked-Out', paymentStatus: 'paid', checkOut: { $gte: start, $lt: end } },
-      { status: 'Cancelled', paymentStatus: { $in: ['paid', 'partial'] }, cancelledAt: { $gte: start, $lt: end } },
-    ],
-  }).select(fields).populate('user', 'fullname').sort({ checkOut: 1 }).lean();
+// The public booking flow (including mobile browsers) records 'web'. The
+// front desk records 'admin'; a hotel's own channels are separate sources.
+const websiteStays = (hotelIds, period) => ({
+  ...(hotelIds && { hotel: { $in: hotelIds } }),
+  bookingSource: 'web',
+  $or: [
+    { status: period ? 'Checked-Out' : { $in: ['Confirmed', 'Checked-In', 'Checked-Out'] },
+      paymentStatus: 'paid', ...(period && { checkOut: period }) },
+    { status: 'Cancelled', paymentStatus: { $in: ['paid', 'partial'] }, cancelledAt: period || { $type: 'date' } },
+  ],
+});
+
+const retainedStays = async (rows) => {
   const direct = rows.filter((b) => !isCollectedByStayHaven(b));
   if (!direct.length) return [];
   // Refunds given back (or still to give back) reduce what the hotel kept.
@@ -93,18 +96,45 @@ const directStays = async (hotelIds, start, end) => {
   return direct.map((b) => {
     const paidPaisa = Math.round(paidForBooking(b) * 100);
     const keptPaisa = Math.max(0, paidPaisa - (refunded.get(String(b._id)) || 0));
-    return { ...b, paidPaisa, keptPaisa };
+    return { ...b, keptPaisa };
   }).filter((b) => b.keptPaisa > 0);
 };
+
+const stayCommission = (b, pricer) => {
+  const full = pricer.line(b);
+  const share = b.keptPaisa === undefined || !full.grossPaisa ? 1 : Math.min(1, b.keptPaisa / full.grossPaisa);
+  const basePaisa = Math.round(full.basePaisa * share);
+  return { basePaisa, rate: full.rate, commissionPaisa: Math.round((basePaisa * full.rate) / 100) };
+};
+
+export async function estimateWebsiteCommission(hotelId, now = new Date()) {
+  const [rows, pricer] = await Promise.all([
+    Booking.aggregate([
+      { $match: websiteStays(hotelId ? [hotelId] : null) },
+      { $lookup: {
+        from: HotelBill.collection.name, localField: '_id', foreignField: 'lines.booking',
+        pipeline: [{ $match: { status: { $in: LIVE } } }, { $project: { _id: 1 } }, { $limit: 1 }],
+        as: 'issuedBills',
+      } },
+      { $match: { 'issuedBills.0': { $exists: false } } },
+      { $project: Object.fromEntries(`${COMMISSION_BOOKING_FIELDS} paymentStatus paidAmount`.split(' ').map((field) => [field, 1])) },
+    ]),
+    commissionPricer(now),
+  ]);
+  const stays = await retainedStays(rows);
+  let roomPaisa = 0, commissionPaisa = 0;
+  for (const booking of stays) {
+    const line = stayCommission(booking, pricer);
+    roomPaisa += line.basePaisa;
+    commissionPaisa += line.commissionPaisa;
+  }
+  return { unbilled: { count: stays.length, roomAmount: roomPaisa / 100, amount: commissionPaisa / 100 }, rate: pricer.rateFor(hotelId) };
+}
 
 export function computeBill({ hotel, key, stays, pricer, settings, now = new Date() }) {
   const { start, end, daysInMonth } = periodBounds(key);
   const lines = stays.map((b) => {
-    const full = pricer.line(b);
-    // Only the share the hotel kept is commissionable (all of it when nothing was refunded).
-    const share = b.paidPaisa > 0 && b.keptPaisa !== undefined && b.keptPaisa < b.paidPaisa ? b.keptPaisa / b.paidPaisa : 1;
-    const basePaisa = Math.round(full.basePaisa * share);
-    const l = { ...full, basePaisa, commissionPaisa: Math.round((basePaisa * full.rate) / 100) };
+    const l = stayCommission(b, pricer);
     return {
       kind: b.status === 'Cancelled' ? 'late_cancellation' : 'stay',
       keptPaisa: b.keptPaisa,
@@ -162,7 +192,10 @@ export async function generateBills(key, { now = new Date(), hotelId } = {}) {
   if (end.getTime() > now.getTime()) throw new AppError('A month can be billed only after it has ended', 400);
   const [settings, pricer] = await Promise.all([getBillingSettings(), commissionPricer(new Date(end.getTime() - 1))]);
   const scope = hotelId ? [new mongoose.Types.ObjectId(String(hotelId))] : null;
-  const stays = await directStays(scope, start, end);
+  const rows = await Booking.find(websiteStays(scope, { $gte: start, $lt: end }))
+    .select(`${COMMISSION_BOOKING_FIELDS} confirmationCode bookingId checkIn checkOut status paymentStatus paidAmount guestInfo user`)
+    .populate('user', 'fullname').sort({ checkOut: 1 }).lean();
+  const stays = await retainedStays(rows);
   const staysByHotel = new Map();
   for (const b of stays) {
     const k = String(b.hotel);

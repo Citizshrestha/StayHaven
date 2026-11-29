@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 
 // StayHaven's monthly bill to a hotel. Amounts are integer paisa.
 //  - commission: StayHaven's share of the room price of stays it brought in
-//    (website / app bookings) that the guest paid to the hotel directly (its
+//    (website bookings) that the guest paid to the hotel directly (its
 //    own Khalti/eSewa, bank, QR or desk), on the money the hotel kept
 //  - listing fee: optional flat monthly fee, pro-rated for part-months
 //  - VAT on both
@@ -86,5 +86,6 @@ hotelBillSchema.index({ status: 1, dueAt: 1 });
 hotelBillSchema.index({ periodKey: 1, status: 1 });
 hotelBillSchema.index({ 'email.sentAt': 1, 'email.nextAttemptAt': 1 });
 hotelBillSchema.index({ number: 1 });
+hotelBillSchema.index({ 'lines.booking': 1 });
 
 export const HotelBill = mongoose.models.HotelBill || mongoose.model('HotelBill', hotelBillSchema);

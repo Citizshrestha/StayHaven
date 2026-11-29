@@ -9,7 +9,7 @@ import { parsePaging, searchRegex } from '../utils/searchQuery.js';
 import { getCommissionRate } from '../services/platformFinance.js';
 import { hotelWriteFilter } from './hotelController.js';
 import {
-  billView, getBillingSettings, generateBills, deliverBill, resendBill, recalculateBill,
+  billView, getBillingSettings, generateBills, deliverBill, resendBill, recalculateBill, estimateWebsiteCommission,
   confirmPayment, rejectPayment, voidBill, submitHotelPayment, isPeriodKey, previousPeriodKey, periodLabel,
 } from '../services/hotelBillingService.js';
 
@@ -52,7 +52,7 @@ export const adminListBills = asyncHandler(async (req, res) => {
   if (rx) query.$or = [{ hotelName: rx }, { number: rx }, { 'payment.reference': rx }];
 
   const monthStart = new Date(Date.UTC(new Date(now.getTime() + NPT_OFFSET).getUTCFullYear(), new Date(now.getTime() + NPT_OFFSET).getUTCMonth(), 1) - NPT_OFFSET);
-  const [rows, total, stats] = await Promise.all([
+  const [rows, total, stats, estimate] = await Promise.all([
     HotelBill.find(query).sort(['open', 'overdue', 'due', 'payment_submitted'].includes(status) ? { dueAt: 1, _id: 1 } : { periodKey: -1, hotelName: 1, _id: 1 })
       .skip(skip).limit(limit).lean(),
     HotelBill.countDocuments(query),
@@ -63,13 +63,14 @@ export const adminListBills = asyncHandler(async (req, res) => {
       collected: [{ $match: { status: 'paid', 'payment.confirmedAt': { $gte: monthStart } } }, { $group: { _id: null, n: { $sum: 1 }, paisa: { $sum: '$totalPaisa' } } }],
       unsent: [{ $match: { status: { $ne: 'void' }, 'email.sentAt': null } }, { $count: 'n' }],
     } }]),
+    estimateWebsiteCommission(null, now),
   ]);
   const pick = (k) => ({ count: stats[0][k][0]?.n || 0, amount: (stats[0][k][0]?.paisa || 0) / 100 });
   res.json({
     success: true,
     data: rows.map((b) => billView(b, { now })),
     total, page, limit,
-    summary: { due: pick('due'), overdue: pick('overdue'), submitted: pick('submitted'), collectedThisMonth: pick('collected'), emailsNotSent: stats[0].unsent[0]?.n || 0 },
+    summary: { unbilled: estimate.unbilled, due: pick('due'), overdue: pick('overdue'), submitted: pick('submitted'), collectedThisMonth: pick('collected'), emailsNotSent: stats[0].unsent[0]?.n || 0 },
   });
 });
 
@@ -194,23 +195,25 @@ export const hotelListBills = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 12, maxLimit: 50 });
   const query = { hotel: hotel._id, status: req.query.include === 'void' ? { $exists: true } : { $ne: 'void' } };
   const now = new Date();
-  const [rows, total, s, openRows] = await Promise.all([
+  const [rows, total, s, openRows, estimate] = await Promise.all([
     HotelBill.find(query).sort({ periodKey: -1, createdAt: -1 }).skip(skip).limit(limit).lean(),
     HotelBill.countDocuments(query),
     getBillingSettings(),
     HotelBill.find({ hotel: hotel._id, status: { $in: ['due', 'payment_submitted'] } }).select('status totalPaisa dueAt').lean(),
+    estimateWebsiteCommission(hotel._id, now),
   ]);
   const owing = openRows.filter((b) => b.status === 'due');
   res.json({ success: true, total, page, limit,
     data: rows.map((b) => billView(b, { now })),
     summary: {
+      unbilled: estimate.unbilled,
       owing: owing.reduce((sum, b) => sum + b.totalPaisa, 0) / 100,
       overdue: owing.some((b) => new Date(b.dueAt) < now),
       nextDueAt: owing.map((b) => b.dueAt).sort((a, b) => new Date(a) - new Date(b))[0] || null,
       awaitingConfirmation: openRows.filter((b) => b.status === 'payment_submitted').length,
     },
     payTo: s.payTo,
-    terms: { listingFee: s.listingFeePaisa / 100, dueDays: s.dueDays, commissionRate: await getCommissionRate() },
+    terms: { listingFee: s.listingFeePaisa / 100, dueDays: s.dueDays, commissionRate: estimate.rate },
   });
 });
 
