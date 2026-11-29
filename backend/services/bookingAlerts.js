@@ -173,12 +173,14 @@ export const deskMoney = money;
 const GUEST_NOTICES = {
   confirmed: { type: "booking_confirmed", priority: "high" },
   transfer_rejected: { type: "payment_failed", priority: "high" },
+  checked_in: { type: "booking_confirmed", priority: "medium" },
+  checked_out: { type: "booking_reminder", priority: "medium" },
 };
 
 /**
  * Tells the guest who made a booking what happened to it: confirmed (paid
- * online, or the front desk verified their bank transfer) or their bank
- * transfer was rejected. Goes to their bell and live to any open guest
+ * online, or the front desk verified their bank transfer), their bank
+ * transfer was rejected, or they were checked in / out. Goes to their bell and live to any open guest
  * portal. One notice per booking and outcome. Best-effort; never throws.
  */
 export async function notifyGuestBooking(bookingOrId, { outcome = "confirmed", reason } = {}) {
@@ -210,12 +212,30 @@ export async function notifyGuestBooking(bookingOrId, { outcome = "confirmed", r
     const nights = Math.max(1, Number(booking.durationNights) || Math.round((new Date(booking.checkOut) - new Date(booking.checkIn)) / 86400000));
     const stay = `${dayLabel(booking.checkIn, tz)} – ${dayLabel(booking.checkOut, tz)} · ${nights} night${nights === 1 ? "" : "s"}`;
 
-    const title = outcome === "confirmed"
-      ? `Booking confirmed at ${hotelName}`
-      : `Bank transfer not accepted at ${hotelName}`;
-    const message = outcome === "confirmed"
-      ? `${stay}. Payment of ${money(booking.paidAmount || booking.totalAmount)} received.${ref ? ` Booking ${ref}.` : ""}`
-      : `The hotel couldn't verify your transfer for ${stay}${ref ? ` (booking ${ref})` : ""}.${reason ? ` Reason: ${String(reason).trim()}.` : ""} Pay again or contact the hotel.`;
+    const room = booking.room?.roomNumber ? `Room ${booking.room.roomNumber}` : "your room";
+    const TEXT = {
+      confirmed: [
+        `Booking confirmed at ${hotelName}`,
+        `${stay}. Payment of ${money(booking.paidAmount || booking.totalAmount)} received.${ref ? ` Booking ${ref}.` : ""}`,
+        "/guest-dashboard/bookings",
+      ],
+      transfer_rejected: [
+        `Bank transfer not accepted at ${hotelName}`,
+        `The hotel couldn't verify your transfer for ${stay}${ref ? ` (booking ${ref})` : ""}.${reason ? ` Reason: ${String(reason).trim()}.` : ""} Pay again or contact the hotel.`,
+        "/guest-dashboard/bookings",
+      ],
+      checked_in: [
+        `Welcome to ${hotelName}`,
+        `You're checked in to ${room} until ${dayLabel(booking.checkOut, tz)}. Order food, chat with the front desk or send a request from here.`,
+        "/guest-dashboard",
+      ],
+      checked_out: [
+        `Thanks for staying at ${hotelName}`,
+        `You've checked out of ${room}. Your bill and receipts are in Billing.`,
+        "/guest-dashboard/billing",
+      ],
+    };
+    const [title, message, actionUrl] = TEXT[outcome];
 
     await createNotificationInternal({
       userId,
@@ -223,7 +243,7 @@ export async function notifyGuestBooking(bookingOrId, { outcome = "confirmed", r
       priority: kind.priority,
       title: title.slice(0, 100),
       message: message.slice(0, 500),
-      actionUrl: "/guest-dashboard/bookings",
+      actionUrl,
       payload: { bookingId: bookingKey, bookingRef: ref, stage },
     });
     return { sent: 1 };
