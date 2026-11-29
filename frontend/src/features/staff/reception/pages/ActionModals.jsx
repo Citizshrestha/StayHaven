@@ -1,4 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import SendBillButton from '../components/SendBillButton';
+import TakePaymentButton from '../components/TakePayment';
+import { recordBookingPayment, performCheckOut, sendGuestCommunication } from '../../../../core/api/services/reception.service';
+import { printBookingInvoice } from '../lib/printBookingInvoice';
 import axiosClient from '../../../../core/api/client';
 import { ModalErrorBoundary, withModalErrorBoundary } from '../components/ModalErrorBoundary';
 import GuestCommunicationModal from '../components/GuestCommunicationModal';
@@ -20,7 +24,8 @@ import {
   DollarSign,
   FileText,
   Hash,
-  Search
+  Search,
+  Printer,
 } from 'lucide-react';
 
 // ============================================
@@ -82,6 +87,8 @@ const ModalOverlay = ({ isOpen, onClose, children, isDark }) => {
 // ============================================
 const ModalContainer = ({ children, isDark, width = '560px' }) => (
   <div
+    role="dialog"
+    aria-modal="true"
     style={{
       background: isDark
         ? 'linear-gradient(135deg, #1e293b 0%, #1a2332 100%)'
@@ -875,7 +882,8 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
     idNumber: '',
     roomId: '',
     checkOutDate: '',
-    paymentMethod: 'cash'
+    paymentMethod: 'cash',
+    paidNow: true
   });
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -883,7 +891,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
   const [successData, setSuccessData] = useState(null); // { confirmationCode, guestName, roomLabel }
 
   const resetForm = () => {
-    setFormData({ guestName: '', guestEmail: '', guestPhone: '', idType: 'passport', idNumber: '', roomId: '', checkOutDate: '', paymentMethod: 'cash' });
+    setFormData({ guestName: '', guestEmail: '', guestPhone: '', idType: 'passport', idNumber: '', roomId: '', checkOutDate: '', paymentMethod: 'cash', paidNow: true });
     setError('');
     setSuccessData(null);
   };
@@ -893,21 +901,32 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
     onClose();
   };
 
-  // Load available rooms when modal opens
+  // Rooms that are ready now and free until the chosen check-out date (none
+  // booked by someone else in between), so the desk never picks one that fails.
   React.useEffect(() => {
     if (isOpen && hotelId) {
-      loadAvailableRooms();
+      loadAvailableRooms(formData.checkOutDate);
     }
     if (!isOpen) resetForm();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, hotelId]);
+  }, [isOpen, hotelId, formData.checkOutDate]);
 
-  const loadAvailableRooms = async () => {
+  const loadAvailableRooms = async (checkOutDate) => {
     try {
       setLoading(true);
       setError('');
-      const response = await axiosClient.get('/api/v1/bookings/available/rooms/' + hotelId);
-      setRooms(response.data.rooms || []);
+      const params = { ready: '1' };
+      if (checkOutDate) {
+        const start = new Date();
+        // A same-day stay ends tonight; otherwise the morning of the chosen day.
+        const end = checkOutDate === todayKey ? new Date(`${checkOutDate}T23:59:00`) : new Date(`${checkOutDate}T12:00:00`);
+        if (end > start) { params.checkIn = start.toISOString(); params.checkOut = end.toISOString(); }
+      }
+      const response = await axiosClient.get('/api/v1/bookings/available/rooms/' + hotelId, { params });
+      const list = response.data.rooms || [];
+      setRooms(list);
+      // A room picked earlier that's no longer free for these dates is cleared.
+      setFormData((f) => (f.roomId && !list.some((r) => r._id === f.roomId) ? { ...f, roomId: '' } : f));
     } catch {
       setError('Failed to load available rooms');
     } finally {
@@ -939,10 +958,23 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
 
       const booking = res.data?.booking;
       const roomLabel = availableRoomOptions.find(r => r.value === formData.roomId)?.label || 'Selected Room';
+      // Money taken now is recorded straight away, so the stay isn't left "due".
+      let payment = null;
+      if (formData.paidNow && formData.paymentMethod !== 'company' && booking?._id && Number(booking.totalAmount) > 0) {
+        try {
+          await recordBookingPayment(booking._id, { amount: Number(booking.totalAmount), method: formData.paymentMethod });
+          payment = { ok: true };
+        } catch (payErr) {
+          payment = { ok: false, message: payErr.response?.data?.message || 'The payment could not be recorded.' };
+        }
+      }
       setSuccessData({
         confirmationCode: booking?.confirmationCode || 'N/A',
         guestName: formData.guestName,
         roomLabel,
+        total: Number(booking?.totalAmount) || 0,
+        method: paymentMethods.find((m) => m.value === formData.paymentMethod)?.label || formData.paymentMethod,
+        payment,
       });
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to check in guest');
@@ -962,7 +994,8 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
     { value: 'national_id', label: 'National ID' }
   ];
 
-  // How the guest will pay; the money is collected in Billing.
+  // How the guest pays. Ticked "paid now" records it at check-in; otherwise
+  // it shows in Billing → Money due.
   const paymentMethods = [
     { value: 'cash', label: 'Cash' },
     { value: 'card', label: 'Credit/Debit Card' },
@@ -1013,6 +1046,13 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
                 <div style={{ fontSize: 20, fontWeight: 800, color: '#10b981', letterSpacing: 2 }}>{successData.confirmationCode}</div>
                 <div style={{ fontSize: 12, color: '#6b7280', marginTop: 6 }}>{successData.roomLabel}</div>
               </div>
+              <p role={successData.payment?.ok === false ? 'alert' : undefined} style={{ fontSize: 14, marginTop: -8, marginBottom: 20, color: successData.payment?.ok ? '#047857' : '#b45309' }}>
+                {successData.payment?.ok
+                  ? `Paid NPR ${successData.total.toLocaleString('en-IN')} by ${successData.method}.`
+                  : successData.payment?.ok === false
+                    ? `${successData.payment.message} NPR ${successData.total.toLocaleString('en-IN')} is still due: take it in Billing → Money due.`
+                    : `NPR ${successData.total.toLocaleString('en-IN')} is due. Take it in Billing → Money due, or send the guest the bill.`}
+              </p>
               <PrimaryButton onClick={handleClose} isDark={isDark} style={{ width: '100%' }}>
                 Done
               </PrimaryButton>
@@ -1146,6 +1186,18 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
               disabled={loading}
             />
           </FormGroup>
+          {formData.paymentMethod !== 'company' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer', fontSize: 14, color: isDark ? '#e2e8f0' : '#1e293b', marginTop: -4 }}>
+              <input
+                type="checkbox"
+                checked={formData.paidNow}
+                onChange={(e) => setFormData({ ...formData, paidNow: e.target.checked })}
+                disabled={loading}
+                style={{ width: 18, height: 18, cursor: 'pointer' }}
+              />
+              Guest paid the full amount now
+            </label>
+          )}
             </> /* end else */
           )} {/* end successData ternary */}
         </ModalBody>
@@ -1168,7 +1220,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
 // ============================================
 // 3. EXPRESS CHECK-OUT MODAL
 // ============================================
-export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId, hotelId }) => {
+export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId, hotelId, onCheckedOut }) => {
   const [checkedInBookings, setCheckedInBookings] = useState([]);
   const [selectedBookingId, setSelectedBookingId] = useState(activeBookingId || '');
   const [bookingData, setBookingData] = useState(null);
@@ -1180,6 +1232,8 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  // Optional thank-you email after check-out (same templates as Guest Emails).
+  const [sendThanks, setSendThanks] = useState(false);
 
   // Reset when modal closes
   React.useEffect(() => {
@@ -1193,6 +1247,7 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
       setOverrideReason('');
       setError('');
       setSearchQuery('');
+      setSendThanks(false);
     }
   }, [isOpen]);
 
@@ -1268,10 +1323,14 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
       setLoading(true);
       setError('');
 
-      await axiosClient.post('/api/v1/bookings/check-out/express', {
-        bookingId: targetId,
-        ...(allowOutstanding ? { allowOutstanding: true, reason: overrideReason.trim() } : {}),
-      });
+      // The same check-out as the Check-In / Out page: balance check, guest
+      // notice, room to cleaning, live update of every reception screen.
+      await performCheckOut(targetId, allowOutstanding ? { allowOutstanding: true, reason: overrideReason.trim() } : {});
+      if (sendThanks) {
+        sendGuestCommunication({ bookingId: targetId, templateKey: 'checkout_thankyou' })
+          .catch((err) => toast.warning(err.response?.data?.message || 'Checked out, but the thank-you email could not be sent.'));
+      }
+      onCheckedOut?.(targetId);
 
       toast.success('Guest checked out successfully!', {
         autoClose: 3000,
@@ -1301,7 +1360,7 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
     const filteredBookings = checkedInBookings.filter(b => {
       if (!searchQuery) return true;
       const q = searchQuery.toLowerCase();
-      const guestName = (b.user?.fullname || b.guestName || '').toLowerCase();
+      const guestName = `${b.guestInfo?.name || ''} ${b.user?.fullname || b.guestName || ''}`.toLowerCase();
       const roomNum = String(b.room?.roomNumber || '');
       return guestName.includes(q) || roomNum.includes(q);
     });
@@ -1371,7 +1430,7 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div>
                             <div style={{ fontSize: '14px', fontWeight: '600', color: isDark ? '#f1f5f9' : '#0f172a', marginBottom: '4px' }}>
-                              {b.user?.fullname || b.guestName || 'Guest'}
+                              {b.guestInfo?.name || b.user?.fullname || b.guestName || 'Guest'}
                             </div>
                             <div style={{ fontSize: '12px', color: isDark ? '#64748b' : '#94a3b8' }}>
                               Room {b.room?.roomNumber || 'N/A'} &middot; {b.room?.type || ''} &middot; {new Date(b.checkIn).toLocaleDateString()} - {new Date(b.checkOut).toLocaleDateString()}
@@ -1437,7 +1496,7 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
           {/* Guest Summary */}
           <div style={{ marginBottom: '20px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
-              <InfoCard label="Guest Name" value={bookingData?.user?.fullname || 'Unknown'} isDark={isDark} icon={User} />
+              <InfoCard label="Guest Name" value={bookingData?.guestInfo?.name || bookingData?.user?.fullname || 'Unknown'} isDark={isDark} icon={User} />
               <InfoCard label="Room Number" value={room?.roomNumber} isDark={isDark} icon={Bed} highlight />
             </div>
           </div>
@@ -1513,8 +1572,19 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
 
           {!kitchenOpen && amountDue > 0 && (
             <div style={{ marginTop: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                <TakePaymentButton
+                  bookingId={selectedBookingId || activeBookingId}
+                  guestName={bookingData?.guestInfo?.name || bookingData?.user?.fullname}
+                  roomNumber={room?.roomNumber ? String(room.roomNumber) : undefined}
+                  roomDue={Number(balance?.room) || 0}
+                  disabled={loading}
+                  onPaid={() => loadBalance(selectedBookingId || activeBookingId)}
+                />
+                <SendBillButton bookingId={selectedBookingId || activeBookingId} disabled={loading} />
+              </div>
               <WarningBanner
-                message={`Take payment before check-out: the room in Billing, room service in Bills → Rooms.${balance?.canOverride ? '' : ' A manager can approve leaving with a balance due.'}`}
+                message={`Settle the balance before check-out.${balance?.roomService > 0 ? ' Room service is paid in Restaurant Bills → Rooms.' : ''}${balance?.canOverride ? '' : ' A manager can let the guest leave with money due.'}`}
                 isDark={isDark}
               />
               {balance?.canOverride && (
@@ -1556,9 +1626,20 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
             </div>
           )}
         </ModalBody>
+        {(bookingData?.guestInfo?.email || bookingData?.user?.email) && (
+          <div style={{ padding: '0 24px 4px' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '13px', color: isDark ? '#e2e8f0' : '#1e293b', minHeight: '44px' }}>
+              <input type="checkbox" checked={sendThanks} onChange={(e) => setSendThanks(e.target.checked)} disabled={loading} style={{ cursor: 'pointer', width: '18px', height: '18px' }} />
+              Email {bookingData?.guestInfo?.email || bookingData?.user?.email} a thank-you after check-out
+            </label>
+          </div>
+        )}
         <ModalFooter isDark={isDark}>
           <SecondaryButton onClick={onClose} isDark={isDark} disabled={loading}>
             Cancel
+          </SecondaryButton>
+          <SecondaryButton onClick={() => printBookingInvoice(selectedBookingId || activeBookingId)} isDark={isDark} disabled={loading}>
+            <Printer size={16} /> <span style={{ whiteSpace: 'nowrap' }}>Print invoice</span>
           </SecondaryButton>
           <PrimaryButton onClick={handleCheckOut} isDark={isDark} disabled={checkoutDisabled}>
             <CheckCircle size={18} />

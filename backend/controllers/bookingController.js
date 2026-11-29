@@ -429,6 +429,9 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
     session.endSession();
   }
 
+  const { notifyGuestBooking } = await import('../services/bookingAlerts.js');
+  await notifyGuestBooking(booking._id, { outcome: 'checked_in' });
+
   res.status(201).json({
     success: true,
     message: 'Walk-in guest checked in successfully',
@@ -508,6 +511,13 @@ export const expressCheckOut = asyncHandler(async (req, res) => {
     });
     await refreshGuestTotals([booking.guest]).catch(() => {});
   }
+
+  // Same follow-ups as the reception check-out: other screens update, the guest is told.
+  const { emitToHotel, emitToUser } = await import('../config/socket.js');
+  emitToHotel(String(booking.hotel), 'booking-update', { type: 'checkout', booking: { _id: booking._id, status: booking.status } });
+  if (booking.user) emitToUser(String(booking.user), 'stay-status-changed', { bookingId: String(booking._id), status: 'Checked-Out' });
+  const { notifyGuestBooking } = await import('../services/bookingAlerts.js');
+  await notifyGuestBooking(booking._id, { outcome: 'checked_out' });
 
   res.status(200).json({
     success: true,
@@ -1405,8 +1415,9 @@ export const getAvailableRooms = asyncHandler(async (req, res) => {
   if (checkIn || checkOut) {
     validateDates(checkIn, checkOut);
     // For date-aware availability checks we can include reserved rooms,
-    // then exclude conflicting bookings by date overlap.
-    query.status = { $ne: 'maintenance' };
+    // then exclude conflicting bookings by date overlap. A walk-in needs a
+    // room that's ready now as well (ready=1), the same rule check-in uses.
+    query.status = req.query.ready === '1' ? 'available' : { $ne: 'maintenance' };
 
     const occupiedRoomIds = await Booking.distinct('room', {
       hotel: hotelId,
