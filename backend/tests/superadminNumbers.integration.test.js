@@ -73,13 +73,13 @@ test('superadmin pending actions and user counts are real', { timeout: 600000 },
     const make = (daysAgo, amount, extra = {}) => ({ hotel: hotel._id, company, room: new mongoose.Types.ObjectId(), guestInfo: { name: 'Chart' },
       checkIn: new Date(Date.now() + 5 * day), checkOut: new Date(Date.now() + 6 * day), guests: { adults: 1, children: 0 },
       totalAmount: amount, status: 'Confirmed', paymentStatus: 'paid', bookingSource: 'web', createdAt: new Date(Date.now() - daysAgo * day - 60000), ...extra });
-    await Booking.collection.insertMany([make(2, 1130), make(0, 2260), make(1, 999, { status: 'Cancelled' }), make(1, 777, { paymentStatus: 'unpaid' }), make(20, 5000)]);
+    await Booking.collection.insertMany([make(2, 1130), make(0, 2260), make(1, 999, { status: 'Cancelled' }), make(1, 777, { paymentStatus: 'unpaid' }), make(20, 5000), make(0, 4000, { bookingSource: 'Walk-in' }), make(1, 3000, { bookingSource: 'admin' })]);
     const metrics = await call(getDashboardMetrics, { user: saUser, query: { period: '7d' } });
     const { series, revenue, period } = metrics.body.data;
     assert.equal(series.length, 7);
     assert.equal(period.timezone, 'Asia/Kathmandu');
     assert.equal(series.reduce((sum, p) => sum + p.revenue, 0), revenue.value, 'chart adds up to the headline');
-    assert.equal(revenue.value, 3390);
+    assert.equal(revenue.value, 3390, 'walk-ins and desk bookings are hotel business, not counted');
     assert.equal(revenue.bookings, 2);
     assert.equal(series.at(-1).bookings, 1, "today's booking lands on today");
     assert.equal(revenue.hasPrevious, false, 'nothing paid in the 7 days before: no growth figure');
