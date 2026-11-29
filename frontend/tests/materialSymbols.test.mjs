@@ -24,7 +24,8 @@ test('every Material Symbols icon used in the code is in the shipped font', () =
   for (const file of walk(path.join(root, 'src'))) {
     const text = fs.readFileSync(file, 'utf8');
     if (!text.includes('material-symbols') && !file.includes(`${path.sep}superadmin${path.sep}`)) continue;
-    for (const word of text.match(/[a-z0-9_]+/g) || []) {
+    // Property names (row.notes, { notes: ... }) are data fields, never icons.
+    for (const word of text.match(/(?<![.\w])[a-z0-9_]+(?![\w]|\s*:(?!:))/g) || []) {
       if (allNames.has(word) && !included.has(word)) missing.add(`${word} (${path.relative(root, file)})`);
     }
   }

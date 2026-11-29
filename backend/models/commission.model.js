@@ -39,6 +39,12 @@ const commissionSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Why this hotel pays a different rate (shown to the super admin).
+    notes: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+    },
     isActive: {
       type: Boolean,
       default: true,
