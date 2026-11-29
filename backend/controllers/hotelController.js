@@ -2,7 +2,8 @@ import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import { getAccessTokenSecret } from "../utils/tokenUtils.js";
 import { isAccessTokenRevoked } from "../utils/tokenRevocation.js";
-import { Hotel } from "../models/hotel.schema.js";
+import { Hotel, DEFAULT_HOUSE_RULES } from "../models/hotel.schema.js";
+import { describeRule, ruleForHotel } from "../utils/cancellationPolicy.js";
 import { getBookingTaxRate } from '../services/bookingTax.js';
 import { Room } from "../models/room.schema.js";
 import { Booking } from "../models/booking.schema.js";
@@ -317,6 +318,13 @@ export const getHotelById = asyncHandler(async (req, res) => {
     success: true,
     hotel: {
       ...hotel,
+      // The rule a booking made now is refunded under, written out for guests.
+      policies: {
+        ...hotel.policies,
+        refund: ruleForHotel(hotel),
+        refundText: describeRule(ruleForHotel(hotel)),
+        houseRules: hotel.policies?.houseRules ?? DEFAULT_HOUSE_RULES,
+      },
       // Only whether bank transfer is offered; the account itself needs a signed-in guest (see getBankTransferDetails).
       bankTransferEnabled: acceptsDirectPayment({ bankTransferAccount, paymentQrProviders }),
       // VAT added to the room rate at checkout, so the price preview matches the charge.

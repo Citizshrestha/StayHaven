@@ -6,6 +6,7 @@
  * to enforce strict data isolation.
  */
 
+import { ruleForBooking } from "../utils/cancellationPolicy.js";
 import mongoose from "mongoose";
 import { claimProof } from "../services/paymentProof.js";
 import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from '../services/platformFinance.js';
@@ -190,7 +191,8 @@ export const getUserBookings = asyncHandler(async (req, res) => {
     total,
     totalPages: Math.ceil(total / limit),
     currentPage: page,
-    data: bookings,
+    // Each with the cancellation rule its refund follows.
+    data: bookings.map((b) => ({ ...b, cancellationRule: ruleForBooking(b) })),
   });
 });
 

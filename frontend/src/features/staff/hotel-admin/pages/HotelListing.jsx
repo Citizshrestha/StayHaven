@@ -12,6 +12,7 @@ import {
 } from '../../../../core/api/services/hotelListing.service';
 import HotelPhotoManager from '../../../../shared/components/hotel-photos/HotelPhotoManager';
 import { PageHeader, Button, Input, Textarea, Select, ConfirmModal, EmptyState, ErrorState, Skeleton } from '../components/ui';
+import { DEFAULT_RULE, describeRule, normalizeRule } from '../../../../shared/utils/cancellationRule.js';
 import '../styles/hotel-admin-tokens.css';
 import './PaymentSettings.css';
 import './HotelListing.css';
@@ -27,7 +28,7 @@ const toForm = (l) => ({
   priceRange: { min: l.priceRange.min ?? '', max: l.priceRange.max ?? '' },
   location: { ...l.location },
   amenities: [...l.amenities],
-  policies: { ...l.policies },
+  policies: { ...l.policies, refund: { ...(l.policies.refund || DEFAULT_RULE) } },
   contact: { ...l.contact },
 });
 
@@ -36,6 +37,11 @@ const norm = (key, v) => {
   if (key === 'priceRange') return JSON.stringify([Number(v.min) || 0, Number(v.max === '' ? v.min : v.max) || 0]);
   if (key === 'starRating') return String(Number(v));
   if (key === 'description') return String(v).trim();
+  if (key === 'policies') {
+    const r = v.refund || {};
+    return JSON.stringify([v.checkIn, v.checkOut, v.petPolicy, v.houseRules].map((x) => String(x ?? '').trim())
+      .concat([r.fullRefundHours, r.partRefundHours, r.partRefundPercent].map((x) => String(x ?? '').trim())));
+  }
   if (typeof v === 'object') return JSON.stringify(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x])));
   return JSON.stringify(v);
 };
@@ -166,7 +172,8 @@ export default function HotelListing({ hotel, loaded }) {
 
   const set = (path, value) => {
     setForm((f) => {
-      const [group, key] = path.split('.');
+      const [group, key, sub] = path.split('.');
+      if (sub) return { ...f, [group]: { ...f[group], [key]: { ...f[group][key], [sub]: value } } };
       return key ? { ...f, [group]: { ...f[group], [key]: value } } : { ...f, [group]: value };
     });
     setErrors((e) => {
@@ -332,8 +339,21 @@ export default function HotelListing({ hotel, loaded }) {
               {field('policies.checkIn', <Input label="Check-in from" value={form.policies.checkIn} onChange={(e) => set('policies.checkIn', e.target.value)} error={errors['policies.checkIn']} placeholder="2:00 PM" maxLength={30} required />)}
               {field('policies.checkOut', <Input label="Check-out by" value={form.policies.checkOut} onChange={(e) => set('policies.checkOut', e.target.value)} error={errors['policies.checkOut']} placeholder="12:00 PM" maxLength={30} required />)}
             </div>
-            {field('policies.cancellationPolicy', <Textarea label="Cancellation" rows={3} value={form.policies.cancellationPolicy} onChange={(e) => set('policies.cancellationPolicy', e.target.value)} error={errors['policies.cancellationPolicy']} maxLength={600} counter />)}
             {field('policies.petPolicy', <Input label="Pets" value={form.policies.petPolicy} onChange={(e) => set('policies.petPolicy', e.target.value)} error={errors['policies.petPolicy']} placeholder="Pets not allowed" maxLength={200} />)}
+            {field('policies.houseRules', <Textarea label="House rules" rows={4} value={form.policies.houseRules} onChange={(e) => set('policies.houseRules', e.target.value)} error={errors['policies.houseRules']} hint="One rule per line, e.g. no smoking in rooms, quiet hours, visitors. Shown on your page and the booking confirmation." maxLength={1000} counter />)}
+
+            <fieldset className="hl-refund">
+              <legend className="hl-refund__title">Cancellation and refunds</legend>
+              <div className="hl-grid hl-grid--3">
+                {field('policies.refund.fullRefundHours', <Input label="Full refund if cancelled at least" type="number" inputMode="numeric" min={0} max={720} step={1} value={form.policies.refund.fullRefundHours} onChange={(e) => set('policies.refund.fullRefundHours', e.target.value)} error={errors['policies.refund.fullRefundHours']} hint="hours before check-in" required />)}
+                {field('policies.refund.partRefundPercent', <Input label="Part refund" type="number" inputMode="numeric" min={0} max={100} step={1} value={form.policies.refund.partRefundPercent} onChange={(e) => set('policies.refund.partRefundPercent', e.target.value)} error={errors['policies.refund.partRefundPercent']} hint="% of what was paid; 0 for none" required />)}
+                {field('policies.refund.partRefundHours', <Input label="Part refund if cancelled at least" type="number" inputMode="numeric" min={0} max={720} step={1} value={form.policies.refund.partRefundHours} onChange={(e) => set('policies.refund.partRefundHours', e.target.value)} error={errors['policies.refund.partRefundHours']} hint="hours before check-in" required />)}
+              </div>
+              <p className="hl-refund__preview" aria-live="polite">
+                Guests see: <strong>{normalizeRule(form.policies.refund) ? describeRule(form.policies.refund) : 'Fill in all three as whole numbers, part-refund hours no more than full-refund hours.'}</strong>
+              </p>
+              <p className="hl-refund__note">Applies to bookings made after you save. Existing bookings keep the rule they were made under. If your hotel cancels, the guest always gets everything back.</p>
+            </fieldset>
           </Section>
 
           <Section id="hl-contact" icon={<Phone size={18} />} title="Contact" sub="Shown to guests on your page and in booking emails.">

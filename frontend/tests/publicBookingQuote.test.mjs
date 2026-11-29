@@ -76,3 +76,18 @@ test('money and local dates format as the site contract says', () => {
   assert.equal(formatRs('abc'), 'Rs. 0');
   assert.equal(toLocalISODate(new Date(2030, 0, 5)), '2030-01-05');
 });
+
+test('cancellation note and wording follow the hotel own rule', async () => {
+  const { describeRule } = await import('../src/shared/utils/cancellationRule.js');
+  const server = await import('../../backend/utils/cancellationPolicy.js');
+  const now = new Date('2030-06-01T00:00:00Z');
+  const rule = { fullRefundHours: 72, partRefundHours: 24, partRefundPercent: 30 };
+  assert.match(cancellationNote('2030-06-10', now, rule), /^Free cancellation until Jun 7, 2030/);
+  assert.match(cancellationNote('2030-06-03T12:00:00Z', now, rule), /^30% refund if cancelled now \(24-72 hours/);
+  const strict = { fullRefundHours: 24, partRefundHours: 24, partRefundPercent: 0 };
+  assert.equal(cancellationNote('2030-06-01T12:00:00Z', now, strict), 'Not refundable inside 24 hours of check-in');
+  assert.equal(cancellationNote('', now, { fullRefundHours: '', partRefundHours: 1, partRefundPercent: 1 }), 'Free cancellation up to 48 hours before check-in');
+  for (const r of [rule, strict, { fullRefundHours: 0, partRefundHours: 0, partRefundPercent: 0 }, { fullRefundHours: 48, partRefundHours: 0, partRefundPercent: 25 }, { fullRefundHours: 48, partRefundHours: 24, partRefundPercent: 100 }]) {
+    assert.equal(describeRule(r), server.describeRule(r), 'guest pages say what the server refunds');
+  }
+});
