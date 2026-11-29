@@ -248,7 +248,14 @@ const DashboardView = () => {
       }
     };
 
+    // A booking confirmed or a transfer rejected by the hotel: re-read the
+    // stays. (The bell shows the notice itself.)
+    const onNotice = (n) => {
+      if (['booking_confirmed', 'booking_cancelled', 'payment_failed'].includes(n?.type)) refresh();
+    };
+
     const unsubs = [
+      subscribe('notification', onNotice),
       subscribe('order-placed', onPlaced),
       subscribe('order-status-update', onStatus),
       subscribe('order-status-updated', onStatus),
