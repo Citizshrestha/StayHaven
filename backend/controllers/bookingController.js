@@ -16,7 +16,6 @@ import mongoose from "mongoose";
 import { validateStayDates, findReservationConflict, activeReservationFilter } from "../services/bookingAvailability.js";
 import { updateStayCharges } from '../services/bookingCharges.js';
 import { refundFor, paidForBooking, ruleForBooking } from '../utils/cancellationPolicy.js';
-import { isCollectedByStayHaven } from '../services/platformFinance.js';
 
 const OPEN_REFUND = ['requested', 'under_review', 'approved'];
 import { syncRoomCardsSoon } from '../services/housekeepingBoard.js';
@@ -917,13 +916,13 @@ export const cancelBooking = asyncHandler(async (req, res) => {
     throw Object.assign(new Error('This booking changed just now. Reload and try again.'), { status: 409 });
   }
 
-  // Record the refund for finance to pay out (online bookings with a guest account).
+  // Record the refund the hotel sends back (guests pay hotels directly).
   let refundRecord = null;
   if (refundAmount > 0 && booking.user) {
     refundRecord = await Refund.findOne({ booking: booking._id, status: { $nin: ['rejected'] } }).lean()
       || await Refund.create({
         booking: booking._id, hotel: booking.hotel._id, guest: booking.user, amount: refundAmount,
-        payer: isCollectedByStayHaven(booking) ? 'stayhaven' : 'hotel',
+        payer: 'hotel',
         currency: booking.currency || 'NPR', reason: byHotel ? 'hotel_cancel' : 'guest_request',
         reasonDetail: `${refundPolicy}. ${cleanReason}`.slice(0, 1000), status: 'requested',
       });
@@ -945,7 +944,7 @@ export const cancelBooking = asyncHandler(async (req, res) => {
     await notifyDesk(booking.hotel?._id || booking.hotel, {
       type: 'booking_cancelled',
       title: `Booking cancelled: ${guest}`,
-      message: `${booking.room?.roomNumber ? `Room ${booking.room.roomNumber} · ` : ''}${when}${ref ? ` · ${ref}` : ''}. ${refundAmount > 0 ? `Refund ${deskMoney(refundAmount)} (StayHaven returns it).` : 'No refund due.'}${cleanReason ? ` Reason: ${cleanReason}` : ''}`,
+      message: `${booking.room?.roomNumber ? `Room ${booking.room.roomNumber} · ` : ''}${when}${ref ? ` · ${ref}` : ''}. ${refundAmount > 0 ? `Send ${deskMoney(refundAmount)} back to the guest.` : 'No refund due.'}${cleanReason ? ` Reason: ${cleanReason}` : ''}`,
       payload: { bookingId: String(booking._id), view: 'bookings' },
     });
   }
@@ -978,8 +977,8 @@ export const cancelBooking = asyncHandler(async (req, res) => {
       percentage: refundPercentage,
       policy: refundPolicy,
       recorded: Boolean(refundRecord),
-      // Who sends the money back: the hotel (it received it) or StayHaven.
-      payer: refundRecord?.payer || (refundAmount > 0 ? (isCollectedByStayHaven(booking) ? 'stayhaven' : 'hotel') : undefined),
+      // The hotel received the money, so the hotel sends it back.
+      payer: refundRecord?.payer || (refundAmount > 0 ? 'hotel' : undefined),
     }
   });
 });

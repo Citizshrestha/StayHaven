@@ -6,7 +6,6 @@ import { credentialsForAccount, hotelWalletAvailability } from '../services/hote
 import { deliverWalletNotification } from '../services/walletReconciliation.js';
 import { getPaymentGatewayConfig, verifyEsewaCallback, peekEsewaCallback } from '../services/paymentGatewayService.js';
 import { createLogger } from '../utils/logger.js';
-import { hotelCardPaymentsAllowed } from '../services/platformFinance.js';
 
 const logger = createLogger('WalletPaymentController');
 
@@ -38,7 +37,6 @@ export const walletConfig = asyncHandler(async (req, res) => {
     data: {
       khalti: { ...base.khalti, enabled: own.khalti },
       esewa: { ...base.esewa, enabled: own.esewa },
-      stripe: hotelCardPaymentsAllowed() ? base.stripe : { ...base.stripe, enabled: false, publishableKey: '' },
       paidTo: 'hotel',
     },
   });

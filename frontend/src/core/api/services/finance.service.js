@@ -30,38 +30,6 @@ export const getPaymentMethodMix = async (params = {}) => {
   return response.data;
 };
 
-export const getPayouts = async (params = {}) => {
-  const queryParams = new URLSearchParams(params);
-  const response = await apiClient.get(`/api/v1/superadmin/finance/payouts?${queryParams.toString()}`);
-  return response.data;
-};
-
-export const createPayout = async (data) => {
-  const response = await apiClient.post("/api/v1/superadmin/finance/payouts", data);
-  return response.data;
-};
-
-export const updatePayoutStatus = async (id, data) => {
-  const response = await apiClient.put(`/api/v1/superadmin/finance/payouts/${id}/status`, data);
-  return response.data;
-};
-
-export const getRefunds = async (params = {}) => {
-  const queryParams = new URLSearchParams(params);
-  const response = await apiClient.get(`/api/v1/superadmin/finance/refunds?${queryParams.toString()}`);
-  return response.data;
-};
-
-export const createRefund = async (data) => {
-  const response = await apiClient.post("/api/v1/superadmin/finance/refunds", data);
-  return response.data;
-};
-
-export const updateRefundStatus = async (id, data) => {
-  const response = await apiClient.put(`/api/v1/superadmin/finance/refunds/${id}/status`, data);
-  return response.data;
-};
-
 export const getCommissionRules = async () => {
   const response = await apiClient.get("/api/v1/superadmin/finance/commission-rules");
   return response.data;

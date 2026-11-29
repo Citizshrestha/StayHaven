@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from 'react-toastify';
 import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
-import NewsletterSubscribersTab from '../components/NewsletterSubscribersTab';
 import FaqTab from '../components/FaqTab';
 import LegalPagesTab from '../components/LegalPagesTab';
 import {
@@ -1733,12 +1732,6 @@ const TABS = [
     icon: 'gavel',
     type: 'legal',
   },
-  {
-    id: 'newsletter',
-    label: 'Subscribers',
-    icon: 'mail',
-    type: 'newsletter',
-  },
 ];
 
 /* ─────────────────────────────────────────────
@@ -1805,8 +1798,6 @@ const ContentManagement = ({ embedded = false }) => {
       <div className="cm-tab-body">
         {currentTab.type === 'featured-hotels' ? (
           <FeaturedHotelsTab key={currentTab.id} />
-        ) : currentTab.type === 'newsletter' ? (
-          <NewsletterSubscribersTab key={currentTab.id} />
         ) : currentTab.type === 'faq' ? (
           <FaqTab key={currentTab.id} />
         ) : currentTab.type === 'legal' ? (

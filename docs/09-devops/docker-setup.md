@@ -75,7 +75,7 @@ Services available once healthy:
 - **API (direct):** http://localhost:3000/api/v1
 - **Health Check:** http://localhost:8080/health/ready
 
-### 2. Run with custom integrations (Cloudinary, Stripe, SMTP, Google OAuth)
+### 2. Run with custom integrations (Cloudinary, Khalti/eSewa, SMTP, Google OAuth)
 
 ```bash
 cp .env.example.docker .env.docker
@@ -106,14 +106,14 @@ docker compose -f docker-compose.dev.yml up --build
    - Strong, distinct 64+ character `JWT_SECRET`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`
    - Strong `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD` and matching `MONGODB_URI` (or MongoDB Atlas URI)
    - HTTPS origins for `CLIENT_URL`, `FRONTEND_URL`, and `VITE_API_BASE_URL`
-   - Live payment keys (Stripe `pk_live_...` / `sk_live_...`, Khalti, eSewa)
+   - Live payment keys (Khalti, eSewa)
 2. Start the stack behind your TLS reverse proxy (Caddy, Traefik, Nginx + Certbot, or cloud load balancer):
 
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env.docker.prod up -d --build
 ```
 
-> Both `vite.config.js` (`config/productionBuild.mjs`) and `backend/utils/envValidator.js` enforce fail-fast production checks: builds reject `localhost`, plain `http://` API URLs, and `pk_test_` Stripe keys unless explicitly overridden.
+> Both `vite.config.js` (`config/productionBuild.mjs`) and `backend/utils/envValidator.js` enforce fail-fast production checks: builds reject `localhost` and plain `http://` API URLs unless explicitly overridden.
 
 ---
 

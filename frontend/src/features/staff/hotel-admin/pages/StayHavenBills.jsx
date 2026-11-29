@@ -99,7 +99,7 @@ function BillModal({ bill, payTo, hotelId, onClose, onUpdated }) {
           <div><dt>VAT {bill.vatRate}%</dt><dd>{rs(bill.vat)}</dd></div>
           <div className="shb-totals__sum"><dt>Total</dt><dd>{rs(bill.total)}</dd></div>
         </dl>
-        <p className="shb-muted shb-small">Commission is on the room price only, not on the VAT your guest paid you. For a late cancellation it is only on the money you kept after the refund. Older bookings that were paid online to StayHaven are not here; StayHaven pays those out to you, minus commission.</p>
+        <p className="shb-muted shb-small">Commission is on the room price only, not on the VAT your guest paid you. For a late cancellation it is only on the money you kept after the refund. Old test bookings that were paid online to StayHaven's own account are not here.</p>
 
         {bill.rejections?.length > 0 && bill.status === 'due' && (
           <div className="shb-alert shb-alert--danger" role="alert">

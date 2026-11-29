@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   MapPin, Phone, Mail, Facebook, Twitter, Instagram, Youtube,
@@ -8,44 +8,16 @@ import { useContent } from '../../core/hooks/useContent';
 import { usePublicStats } from '../../core/hooks/usePublicStats';
 import { usePagesSummary } from '../../core/hooks/usePagesSummary';
 import { usePaymentMethods } from '../../core/hooks/usePaymentMethods';
-import { getFooterContent, subscribeToNewsletter } from '../../core/api/services/content.service';
+import { getFooterContent } from '../../core/api/services/content.service';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const Footer = () => {
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
-  const [isSubscribing, setIsSubscribing] = useState(false);
-  // { type: 'success' | 'error', text } shown under the form.
-  const [subscribeStatus, setSubscribeStatus] = useState(null);
   const { stats } = usePublicStats();
   // FAQ, Privacy and Terms are linked only once a superadmin has published them.
   const { summary: pages } = usePagesSummary();
   // Only the online payment methods the server has switched on.
   const paymentMethods = usePaymentMethods() || [];
-
-  const handleSubscribe = async (e) => {
-    e.preventDefault();
-    const value = email.trim();
-    if (!EMAIL_RE.test(value)) {
-      setSubscribeStatus({ type: 'error', text: 'Please enter a valid e-mail address.' });
-      return;
-    }
-    setIsSubscribing(true);
-    setSubscribeStatus(null);
-    try {
-      const { data } = await subscribeToNewsletter(value, 'footer');
-      setSubscribeStatus({ type: 'success', text: data?.message || "Thanks! You're on the list." });
-      setEmail('');
-    } catch (err) {
-      setSubscribeStatus({
-        type: 'error',
-        text: err?.response?.data?.message || 'We could not sign you up just now. Please try again.',
-      });
-    } finally {
-      setIsSubscribing(false);
-    }
-  };
 
   const { data: footerDataArray } = useContent('footer', getFooterContent);
   const footer = footerDataArray?.[0] || null;
@@ -83,7 +55,6 @@ const Footer = () => {
   const supportLinks = [
     ...(pages?.faq > 0 ? [{ label: 'Help & FAQ', path: '/faq' }] : []),
     { label: 'Contact us', path: '/contactus' },
-    { label: 'Feedback', path: '/feedback' },
     { label: 'Saved Hotels', path: '/saved-hotels' },
   ];
 
@@ -108,80 +79,6 @@ const Footer = () => {
 
   return (
     <footer className="relative mt-auto bg-gray-900">
-      {/* Newsletter section — Enhanced with gradient and better spacing */}
-      {footer?.newsletterEnabled !== false && (
-        <div className="bg-gradient-to-br from-teal-50 via-emerald-50 to-cyan-50 border-t border-teal-100">
-          <div className="container mx-auto px-4 sm:px-6 lg:px-8 xl:px-[6vw] py-16 pb-20">
-            <div className="relative mb-8 overflow-hidden rounded-3xl border border-teal-100 bg-white p-10 shadow-2xl md:mb-10 md:p-12">
-              {/* Decorative background elements */}
-              <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-br from-teal-100/30 to-emerald-100/30 rounded-full blur-3xl -z-0"></div>
-              <div className="absolute bottom-0 left-0 w-48 h-48 bg-gradient-to-tr from-cyan-100/30 to-teal-100/30 rounded-full blur-3xl -z-0"></div>
-              
-              <div className="relative z-10 flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex min-w-0 flex-1 items-start gap-4 sm:gap-5">
-                  <Mail
-                    className="mt-0.5 size-9 shrink-0 text-[#0ea5a0] sm:size-10"
-                    strokeWidth={1.75}
-                    aria-hidden
-                  />
-                  <div className="min-w-0">
-                    <h3 className="mb-2 text-2xl font-bold text-gray-900">Stay in the Loop!</h3>
-                    <p className="max-w-xl text-base leading-relaxed text-gray-600">
-                      Hotel deals and travel ideas for Nepal, sent now and then. Unsubscribe any time.
-                    </p>
-                  </div>
-                </div>
-
-                <form
-                  onSubmit={handleSubscribe}
-                  className="flex w-full flex-col gap-3 sm:flex-row sm:items-center lg:w-auto lg:min-w-[min(100%,28rem)]"
-                >
-                  <label htmlFor="footer-newsletter-email" className="sr-only">
-                    Email address
-                  </label>
-                  <div className="flex min-h-[48px] min-w-0 flex-1 items-center gap-3 rounded-xl bg-gray-50 px-4 py-0.5 transition-all focus-within:bg-white focus-within:shadow-lg sm:min-w-[240px] md:w-80 md:flex-none">
-                    <Mail
-                      className="size-5 shrink-0 text-gray-400"
-                      strokeWidth={2}
-                      aria-hidden
-                    />
-                    <input
-                      id="footer-newsletter-email"
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Enter your email address"
-                      required
-                      autoComplete="email"
-                      className="min-h-[44px] min-w-0 flex-1 bg-transparent text-base text-gray-900 placeholder:text-gray-400 focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={isSubscribing}
-                    className="inline-flex h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#0ea5a0] px-5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#0d9489] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {isSubscribing ? 'Subscribing...' : (
-                      <>
-                        Subscribe <ArrowRight className="w-5 h-5" />
-                      </>
-                    )}
-                  </button>
-                </form>
-              </div>
-              {subscribeStatus && (
-                <p
-                  role={subscribeStatus.type === 'error' ? 'alert' : 'status'}
-                  className={`relative z-10 mt-4 text-sm font-medium ${subscribeStatus.type === 'error' ? 'text-red-600' : 'text-teal-700'}`}
-                >
-                  {subscribeStatus.text}
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Main footer — Enhanced dark theme */}
       <div className="bg-gray-900">
         <div className="container mx-auto max-w-full px-4 sm:px-6 lg:px-8 xl:px-[6vw] py-16">

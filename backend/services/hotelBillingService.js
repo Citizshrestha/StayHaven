@@ -4,8 +4,8 @@
 //  - the commission rate (or the hotel's own rate) on the room price of each
 //    stay StayHaven brought in. Guests pay hotels directly (the hotel's own
 //    Khalti/eSewa, bank transfer, QR, cash), so StayHaven bills its share.
-//    Late cancellations count for the money the hotel kept. Older online
-//    payments that went through StayHaven are settled by payout instead.
+//    Late cancellations count for the money the hotel kept. Old test
+//    bookings paid online to StayHaven's own account are left out.
 //  - an optional flat listing fee, pro-rated for the days the hotel was listed
 //  - 13% VAT on StayHaven's charges
 // The hotel pays StayHaven's bank account within the due days and tells us

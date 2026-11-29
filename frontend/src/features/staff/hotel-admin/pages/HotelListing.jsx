@@ -1,7 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { BedDouble, Building2, ExternalLink, Images, MapPin, Phone, ScrollText, Sparkles, Plus, X, CircleCheck, Clock, EyeOff } from 'lucide-react';
+import { BedDouble, Building2, ExternalLink, ImagePlus, Images, MapPin, Phone, ScrollText, Sparkles, Plus, Trash2, X, CircleCheck, Clock, EyeOff } from 'lucide-react';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
+import {
+  saveHotelName,
+  uploadHotelLogo,
+  removeHotelLogo,
+  checkLogoFile,
+  errorText as brandingErrorText,
+  HOTEL_NAME_MAX,
+} from '../../../../core/api/services/hotelBranding.service';
+import DeleteAccountSection from '../../../../shared/components/DeleteAccountSection';
 import {
   CATEGORIES,
   COMMON_AMENITIES,
@@ -16,6 +25,7 @@ import { DEFAULT_RULE, describeRule, normalizeRule } from '../../../../shared/ut
 import '../styles/hotel-admin-tokens.css';
 import './PaymentSettings.css';
 import './HotelListing.css';
+import './HotelBrand.css';
 
 const EDITOR_ROLES = new Set(['owner', 'hoteladmin', 'superadmin']);
 const GROUPS = ['description', 'category', 'starRating', 'priceRange', 'location', 'amenities', 'policies', 'contact'];
@@ -98,10 +108,131 @@ function Section({ id, icon, title, sub, children }) {
 }
 
 /**
- * Hotel Listing: what guests see on the hotel's page. Photos save on their
- * own; the details below save together with one button.
+ * The hotel's name and logo, shown in the dashboard sidebar and on the
+ * hotel's public page. Both save on their own, straight away.
  */
-export default function HotelListing({ hotel, loaded }) {
+function NameAndLogo({ hotel, canEdit, onChanged }) {
+  const [name, setName] = useState(hotel.name || '');
+  const [nameError, setNameError] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const fileRef = useRef(null);
+
+  useEffect(() => { setName(hotel.name || ''); setNameError(''); }, [hotel._id, hotel.name]);
+
+  const trimmed = name.replace(/\s+/g, ' ').trim();
+  const nameDirty = trimmed !== hotel.name;
+
+  const submitName = async (e) => {
+    e.preventDefault();
+    if (trimmed.length < 2) { setNameError('Enter at least 2 characters'); return; }
+    if (/[<>]/.test(trimmed)) { setNameError('Remove the < and > characters'); return; }
+    setSavingName(true);
+    try {
+      const res = await saveHotelName(hotel._id, trimmed);
+      toast.success(res.message || 'Hotel name saved');
+      onChanged?.(res.data);
+    } catch (err) {
+      toast.error(brandingErrorText(err, 'Could not save the hotel name'));
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const pickLogo = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const problem = checkLogoFile(file);
+    if (problem) { toast.error(problem); return; }
+    setLogoBusy(true);
+    try {
+      const res = await uploadHotelLogo(hotel._id, file);
+      toast.success(res.message || 'Logo saved');
+      onChanged?.(res.data);
+    } catch (err) {
+      toast.error(brandingErrorText(err, 'Could not upload the logo'));
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+
+  const doRemove = async () => {
+    setLogoBusy(true);
+    try {
+      const res = await removeHotelLogo(hotel._id);
+      toast.success(res.message || 'Logo removed');
+      onChanged?.(res.data);
+      setConfirmRemove(false);
+    } catch (err) {
+      toast.error(brandingErrorText(err, 'Could not remove the logo'));
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+
+  return (
+    <Section id="hl-brand" icon={<Building2 size={18} />} title="Name and logo" sub="Shown in your dashboard sidebar and on your hotel page. These save on their own, straight away.">
+      <div className="hb-row">
+        <div className="hb-logo">
+          <div className="hs-logo-preview" aria-hidden={!hotel.logo}>
+            {hotel.logo
+              ? <img src={hotel.logo} alt={`${hotel.name} logo`} />
+              : <span className="hs-logo-initial">{(hotel.name || '?').charAt(0).toUpperCase()}</span>}
+          </div>
+          <div className="hs-logo-actions">
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hs-file" onChange={pickLogo} tabIndex={-1} aria-hidden="true" />
+            <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()} loading={logoBusy} disabled={!canEdit}>
+              <ImagePlus size={14} aria-hidden="true" />{hotel.logo ? 'Change logo' : 'Upload logo'}
+            </Button>
+            {hotel.logo && (
+              <Button variant="ghost" size="sm" onClick={() => setConfirmRemove(true)} disabled={!canEdit || logoBusy}>
+                <Trash2 size={14} aria-hidden="true" />Remove
+              </Button>
+            )}
+          </div>
+          <p className="hb-hint">PNG, JPEG or WEBP, up to 2 MB. A square image looks best.</p>
+        </div>
+
+        <form className="hb-name" onSubmit={submitName} noValidate>
+          <Input
+            label="Hotel name"
+            value={name}
+            onChange={(e) => { setName(e.target.value); setNameError(''); }}
+            error={nameError}
+            maxLength={HOTEL_NAME_MAX}
+            autoComplete="organization"
+            disabled={!canEdit}
+            required
+          />
+          <div className="ps-card__actions">
+            {nameDirty && <Button variant="ghost" onClick={() => { setName(hotel.name); setNameError(''); }} disabled={savingName}>Discard</Button>}
+            <Button type="submit" loading={savingName} disabled={!canEdit || !nameDirty}>Save name</Button>
+          </div>
+        </form>
+      </div>
+
+      <ConfirmModal
+        isOpen={confirmRemove}
+        onClose={() => setConfirmRemove(false)}
+        onConfirm={doRemove}
+        loading={logoBusy}
+        variant="danger"
+        title="Remove the logo?"
+        message="The sidebar will show the default icon until you upload a new logo."
+        confirmText="Remove logo"
+      />
+    </Section>
+  );
+}
+
+/**
+ * Hotel Listing: the hotel's name, logo and everything guests see on its
+ * page. Name, logo and photos save on their own; the details below save
+ * together with one button.
+ */
+export default function HotelListing({ hotel, loaded, onChanged }) {
   const { staffUser } = useStaffAuth();
   const role = String(staffUser?.role?.name || staffUser?.role || '').toLowerCase();
   const canEdit = EDITOR_ROLES.has(role);
@@ -143,7 +274,13 @@ export default function HotelListing({ hotel, loaded }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [changed.length]);
 
-  const header = <PageHeader title="Hotel Listing" subtitle="What guests see on your hotel’s page: photos, description, prices, amenities, address and policies." />;
+  const header = <PageHeader title="Hotel Listing" subtitle="Your hotel’s name and logo, and what guests see on its page: photos, description, prices, amenities, address and policies." />;
+
+  // A new name also shows in the page header straight away.
+  const onBrandChanged = (data) => {
+    if (data?.name) setListing((l) => (l ? { ...l, name: data.name } : l));
+    onChanged?.(data);
+  };
 
   if (!loaded || (hotel && !listing && !loadError)) {
     return (
@@ -157,8 +294,9 @@ export default function HotelListing({ hotel, loaded }) {
     return (
       <div className="ps-page hl-page">{header}
         <div className="ha-card">
-          <EmptyState icon={<Building2 size={26} />} title="No hotel yet" description="Once StayHaven adds your hotel, you can edit its page here." />
+          <EmptyState icon={<Building2 size={26} />} title="No hotel yet" description="Once StayHaven adds your hotel, you can set its name and logo and edit its page here." />
         </div>
+        <DeleteAccountSection scope="staff" />
       </div>
     );
   }
@@ -236,6 +374,8 @@ export default function HotelListing({ hotel, loaded }) {
         <div className="ps-status ps-status--off" role="status"><span>Only the hotel owner or hotel admin can change these.</span></div>
       )}
 
+      <NameAndLogo hotel={hotel} canEdit={canEdit} onChanged={onBrandChanged} />
+
       <Section id="hl-photos" icon={<Images size={18} />} title="Photos" sub="The first photo is the cover on search results and your page. Changes here save straight away.">
         <HotelPhotoManager
           hotelId={hotel._id}
@@ -249,7 +389,7 @@ export default function HotelListing({ hotel, loaded }) {
 
       <form onSubmit={onSubmit} noValidate className="hl-form">
         <fieldset disabled={!canEdit || saving} className="hl-fieldset">
-          <Section id="hl-about" icon={<Building2 size={18} />} title="About the hotel" sub={`${listing.name}. To change the name, go to Hotel Settings.`}>
+          <Section id="hl-about" icon={<Building2 size={18} />} title="About the hotel" sub="The description and property type guests see on your page.">
             {field('description', <Textarea
               label="Description"
               rows={7}
@@ -390,6 +530,8 @@ export default function HotelListing({ hotel, loaded }) {
         variant="warning"
         confirmText="Save and send for review"
       />
+
+      <DeleteAccountSection scope="staff" />
     </div>
   );
 }

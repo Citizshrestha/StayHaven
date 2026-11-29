@@ -1,4 +1,4 @@
-// Server message first (e.g. "A payout already covers part of this period"),
+// Server message first (e.g. "This hotel already has its own rate for those dates"),
 // then the axios/network message, then the page's fallback text.
 export const apiError = (error, fallback) =>
   error?.response?.data?.message ||

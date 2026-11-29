@@ -48,6 +48,6 @@ test('the two policies only differ in where the API lives', () => {
 test('payment and sign-in providers stay allowed', () => {
   const p = parse(vercelCsp);
   assert.ok(p['form-action'].includes('https://epay.esewa.com.np') && p['form-action'].includes('https://rc-epay.esewa.com.np'), 'eSewa checkout form');
-  assert.ok(p['script-src'].includes('https://js.stripe.com'), 'Stripe.js');
+  assert.ok(!JSON.stringify(p).includes('stripe.com'), 'no card provider is loaded');
   assert.ok(p['script-src'].includes('https://accounts.google.com/gsi/client'), 'Google sign-in');
 });

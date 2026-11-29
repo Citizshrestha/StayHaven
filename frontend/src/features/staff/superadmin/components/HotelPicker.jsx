@@ -4,7 +4,7 @@ import { getAdminHotels } from '../../../../core/api/services/hotel.service';
 
 /**
  * Type a hotel name, pick it from the list. Used by the Finance forms
- * (hotel rates, payouts). `value` is { id, name } or null.
+ * (hotel rates). `value` is { id, name } or null.
  */
 const HotelPicker = ({ value, onChange, label = 'Hotel', disabled = false, required = false }) => {
   const id = useId();

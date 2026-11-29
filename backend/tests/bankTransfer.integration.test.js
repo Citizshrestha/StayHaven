@@ -130,7 +130,7 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       assert.equal(confirmed.paidAmount, booking.totalAmount);
 
       const invoice = await Invoice.findOne({ booking: booking._id });
-      assert.ok(invoice, 'approval must create an invoice, exactly like the Stripe finalizer does');
+      assert.ok(invoice, 'approval must create an invoice');
       assert.equal(invoice.paid, booking.totalAmount);
 
       const log = await Activity.findOne({ action: 'bank-transfer-approved' });

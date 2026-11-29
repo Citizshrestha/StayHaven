@@ -81,8 +81,6 @@ services:
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
       SENDER_EMAIL: ${SENDER_EMAIL:-}
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
-      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
-      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       PAYMENT_SERVER_URL: ${PAYMENT_SERVER_URL:-}
       PAYMENT_CLIENT_URL: ${PAYMENT_CLIENT_URL:-}
       KHALTI_ENV: ${KHALTI_ENV:-sandbox}
@@ -115,7 +113,6 @@ services:
       VITE_API_URL: ${VITE_API_URL:-}
       VITE_SOCKET_URL: ${VITE_SOCKET_URL:-}
       VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
-      VITE_STRIPE_PUBLISHABLE_KEY: ${VITE_STRIPE_PUBLISHABLE_KEY:-}
     volumes:
       - ./frontend:/app/frontend
       - ./vite.config.js:/app/vite.config.js:ro

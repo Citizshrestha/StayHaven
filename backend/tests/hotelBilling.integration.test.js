@@ -69,7 +69,7 @@ test('monthly StayHaven bills to hotels', { timeout: 600000 }, async () => {
     await stay(thamel, npt(2026, 10, 12), 2260); // old booking, no breakdown: Rs 2,000 room
     await stay(thamel, npt(2026, 10, 1, 0), 5650, { paymentMethod: 'cash', priceBreakdown: { subtotalPaisa: 500000, taxRate: 13 } }); // first minutes of Oct NPT
     await stay(thamel, npt(2026, 10, 15), 9999, { bookingSource: 'mobile', paymentMethod: 'cash' });
-    await stay(thamel, npt(2026, 10, 14), 9999, { paymentMethod: 'khalti' }); // StayHaven collected: on the payout
+    await stay(thamel, npt(2026, 10, 14), 9999, { paymentMethod: 'khalti' }); // old test booking paid to StayHaven's own account: not billed
     await stay(thamel, npt(2026, 10, 15), 9999, { bookingSource: 'Walk-in', paymentMethod: 'cash' }); // the hotel's own guest
     await stay(thamel, npt(2026, 10, 16), 9999, { status: 'Cancelled' });
     await stay(thamel, npt(2026, 10, 17), 9999, { paymentStatus: 'refunded' });

@@ -8,7 +8,7 @@
  *    respondWith() must NEVER resolve with undefined.
  *  - Same-origin static assets (js/css/img/fonts): cache-first, refresh in
  *    the background.
- *  - Cross-origin requests (REST API, Socket.io, Stripe): NEVER intercepted.
+ *  - Cross-origin requests (REST API, Socket.io, payment pages): NEVER intercepted.
  */
 const CACHE_NAME = 'stayhaven-v3';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/logo.png'];

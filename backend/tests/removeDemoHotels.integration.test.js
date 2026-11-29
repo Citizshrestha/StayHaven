@@ -56,7 +56,6 @@ test('removing the demo hotels takes everything of theirs and nothing else', { t
     await ins(m.PaymentTransaction, { _id: oid(), hotel: elysian, company: companyB, booking: b1, proof: { ref: proof } });
     const order = await ins(m.Order, { _id: oid(), hotel: soaltee, items: [] });
     await ins(m.Review, { _id: oid(), hotel: soaltee, booking: b2, rating: 5 });
-    await ins(m.Payout, { _id: oid(), hotel: elysian, netPayout: 100, status: 'pending' });
     await ins(m.Refund, { _id: oid(), hotel: soaltee, booking: b2, amount: 50, status: 'requested' });
     await ins(m.HotelBill, { _id: oid(), hotel: soaltee, company: companyC, status: 'due' });
     await ins(m.FeaturedHotel, { _id: oid(), hotelId: soaltee, displayOrder: 0 });
@@ -91,7 +90,7 @@ test('removing the demo hotels takes everything of theirs and nothing else', { t
 
     // Everything of the removed hotels is gone.
     assert.equal(await m.Hotel.countDocuments(), 1);
-    for (const Model of [m.Room, m.Invoice, m.PaymentTransaction, m.PaymentProof, m.Order, m.Review, m.Payout, m.Refund, m.HotelBill, m.Commission]) {
+    for (const Model of [m.Room, m.Invoice, m.PaymentTransaction, m.PaymentProof, m.Order, m.Review, m.Refund, m.HotelBill, m.Commission]) {
       assert.equal(await Model.countDocuments(), 0, `${Model.modelName} left`);
     }
     assert.deepEqual((await m.FeaturedHotel.find().lean()).map((f) => String(f._id)), [String(keptFeature)]);
