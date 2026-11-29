@@ -32,6 +32,9 @@ import {
   validateCheckIn,
   performCheckOut,
   getStayBalance,
+  sendBookingBill,
+  recordBookingPayment,
+  getStaysDue,
   getGuestCommunicationTemplates,
   sendGuestCommunication,
   // Reservations
@@ -232,6 +235,22 @@ router.get(
   "/bookings/:bookingId/balance",
   authorize("receptionist", "manager", "hoteladmin", "owner"),
   getStayBalance
+);
+
+// Record a room payment taken at the desk
+router.post(
+  "/bookings/:bookingId/payments",
+  paymentLimiter,
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  recordBookingPayment
+);
+
+// Send the guest their stay's bill (guest app and/or email)
+router.post(
+  "/bookings/:bookingId/send-bill",
+  receptionWriteLimiter,
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  sendBookingBill
 );
 
 // Check-out with idempotency guard
@@ -495,6 +514,13 @@ router.get(
   authorize("receptionist", "manager", "hoteladmin", "owner"),
   queryValidation.pagination,
   getInvoices
+);
+
+// Stays that still owe money (room and/or room service)
+router.get(
+  "/billing/stays-due",
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  getStaysDue
 );
 
 router.get(

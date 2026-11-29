@@ -1,0 +1,36 @@
+.sh-sendbill { position: relative; display: inline-flex; border-radius: 10px; }
+.sh-sendbill__main,
+.sh-sendbill__more {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; border: 1px solid #0d9488; background: #fff; color: #0f766e;
+  font-size: 14px; font-weight: 600; cursor: pointer; transition: background .15s;
+}
+.sh-sendbill__main { padding: 0 16px; border-radius: 10px 0 0 10px; }
+.sh-sendbill__more { padding: 0 10px; border-left: 0; border-radius: 0 10px 10px 0; }
+.sh-sendbill__main:hover:not(:disabled),
+.sh-sendbill__more:hover:not(:disabled) { background: #f0fdfa; }
+.sh-sendbill__main:focus-visible,
+.sh-sendbill__more:focus-visible,
+.sh-sendbill__item:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
+.sh-sendbill__main:disabled,
+.sh-sendbill__more:disabled { opacity: .55; cursor: not-allowed; }
+.sh-sendbill__menu {
+  position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 60; min-width: 240px;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 6px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, .15);
+}
+.sh-sendbill__item {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px; min-height: 44px;
+  border: 0; background: none; border-radius: 8px; text-align: left; cursor: pointer; color: #0f172a;
+}
+.sh-sendbill__item:hover { background: #f1f5f9; }
+.sh-sendbill__item svg { margin-top: 2px; color: #0d9488; flex-shrink: 0; }
+.sh-sendbill__label { display: block; font-size: 14px; font-weight: 600; }
+.sh-sendbill__hint { display: block; font-size: 12px; color: #64748b; }
+
+.dark .sh-sendbill__main, .dark .sh-sendbill__more,
+[data-theme='dark'] .sh-sendbill__main, [data-theme='dark'] .sh-sendbill__more { background: #0f172a; color: #5eead4; border-color: #14b8a6; }
+.dark .sh-sendbill__menu, [data-theme='dark'] .sh-sendbill__menu { background: #1e293b; border-color: #334155; }
+.dark .sh-sendbill__item, [data-theme='dark'] .sh-sendbill__item { color: #e2e8f0; }
+.dark .sh-sendbill__item:hover, [data-theme='dark'] .sh-sendbill__item:hover { background: #334155; }
+.dark .sh-sendbill__hint, [data-theme='dark'] .sh-sendbill__hint { color: #94a3b8; }

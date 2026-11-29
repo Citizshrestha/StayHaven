@@ -18,7 +18,17 @@ export const getRevenueSplit = () => axiosClient.get(`${BASE}/dashboard/revenue-
 export const getTodayArrivals = () => axiosClient.get(`${BASE}/arrivals/today`, { params: withHotelParam() }).then(r => r.data);
 export const getTodayDepartures = () => axiosClient.get(`${BASE}/departures/today`, { params: withHotelParam() }).then(r => r.data);
 export const performCheckIn = (bookingId) => axiosClient.post(`${BASE}/bookings/${bookingId}/check-in`).then(r => r.data);
-export const performCheckOut = (bookingId) => axiosClient.post(`${BASE}/bookings/${bookingId}/check-out`).then(r => r.data);
+// body: { allowOutstanding, reason } when a manager lets the guest leave with money due.
+export const performCheckOut = (bookingId, body = {}) => axiosClient.post(`${BASE}/bookings/${bookingId}/check-out`, body).then(r => r.data);
+// Records a room payment taken at the desk.
+export const recordBookingPayment = (bookingId, { amount, method, reference }) =>
+  axiosClient.post(`${BASE}/bookings/${bookingId}/payments`, { amount, method, reference }).then(r => r.data);
+// Stays that still owe money (room and/or room service).
+export const getStaysDue = () =>
+  axiosClient.get(`${BASE}/billing/stays-due`, { params: withHotelParam() }).then(r => r.data);
+// Sends the guest their stay's bill: channels is ['app'], ['email'] or both.
+export const sendBookingBill = (bookingId, channels = ['app']) =>
+  axiosClient.post(`${BASE}/bookings/${bookingId}/send-bill`, { channels }).then(r => r.data);
 export const performBulkCheckIn = (payload) => axiosClient.post(`${BASE}/batch/check-in`, payload).then(r => r.data);
 
 /* ═══ Guest Communication ═══ */

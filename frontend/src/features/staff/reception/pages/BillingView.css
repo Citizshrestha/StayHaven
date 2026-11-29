@@ -74,7 +74,15 @@
     flex-direction: column;
     gap: 2px;
     flex: 1;
+    min-width: 0;
 }
+
+.bl-stat-number { overflow-wrap: anywhere; }
+
+button.bl-stat-card { text-align: left; font: inherit; color: inherit; cursor: pointer; width: 100%; }
+button.bl-stat-card:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
+.bl-stat-card.bl-has-due { border-color: #fecaca; }
+.billing-view.dark .bl-stat-card.bl-has-due { border-color: rgba(248, 113, 113, 0.4); }
 
 .bl-stat-number {
     font-size: 1.3rem;
@@ -100,9 +108,14 @@
     font-weight: 600;
     padding: 3px 8px;
     border-radius: 6px;
-    position: absolute;
-    top: 14px;
-    right: 14px;
+    width: fit-content;
+    margin-top: 4px;
+    white-space: nowrap;
+}
+
+.bl-stat-trend.down {
+    color: #dc2626;
+    background: rgba(220, 38, 38, 0.08);
 }
 
 .bl-stat-trend.up {
@@ -810,4 +823,4 @@
     background: rgba(255, 255, 255, 0.1);
     color: #e2e8f0;
     border-color: rgba(255, 255, 255, 0.15);
-}
+}

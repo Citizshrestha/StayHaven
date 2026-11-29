@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { ExpressCheckOutModalWrapped } from './ActionModals';
 import { useTheme } from '../../../../core/hooks/useTheme';
 import useGuestPhotoUpdates, { isSameGuest } from '../lib/useGuestPhotoUpdates';
 import {
@@ -18,7 +19,6 @@ import {
   Calendar,
   Loader2,
   X,
-  Printer,
   FileText,
   MessageSquare,
   Send
@@ -42,6 +42,7 @@ const CheckInOutView = () => {
     setData((prev) => ({ arrivals: prev.arrivals.map(apply), departures: prev.departures.map(apply) }));
   });
   const [selectedGuest, setSelectedGuest] = useState(null);
+  const [checkoutFor, setCheckoutFor] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [actionType, setActionType] = useState(null);
   const [processingAction, setProcessingAction] = useState(false);
@@ -188,30 +189,6 @@ const CheckInOutView = () => {
 
   const getBookingKey = (item) => String(item.recordId || item.id || '');
 
-  // The booking's invoice PDF. An invoice exists once the booking is paid, so
-  // an unpaid stay says so instead of doing nothing. The window opens before
-  // the requests so the popup blocker treats it as the click's own window.
-  const handlePrintInvoice = async () => {
-    const bookingId = selectedGuest?.recordId;
-    if (!bookingId) return;
-    const win = window.open('', '_blank');
-    try {
-      const res = await receptionApi.getInvoices({ booking: bookingId, limit: 1 });
-      const invoice = res?.data?.[0];
-      if (!invoice) {
-        win?.close();
-        toast.info('No invoice yet for this booking. It is created once the booking is paid; take payment in Billing.');
-        return;
-      }
-      const url = URL.createObjectURL(await receptionApi.getInvoicePdf(invoice._id));
-      if (win) win.location.href = url; else window.open(url, '_blank');
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (err) {
-      win?.close();
-      toast.error(err.response?.data?.message || 'Could not open the invoice. Please try again.');
-    }
-  };
-
   const isSelectableArrival = (item) => activeTab === 'arrivals' && item.status !== 'checked-in' && !!item.recordId;
 
   const visibleSelectableIds = useMemo(() => {
@@ -314,6 +291,11 @@ const CheckInOutView = () => {
   };
 
   const handleAction = (item, type) => {
+    // Check-out uses the same window as everywhere else in reception.
+    if (type === 'checkout') {
+      setCheckoutFor(item);
+      return;
+    }
     setSelectedGuest(item);
     setActionType(type);
     setSendCommunication(false);
@@ -924,12 +906,6 @@ const CheckInOutView = () => {
               >
                 Cancel
               </button>
-              {actionType === 'checkout' && (
-                <button className="cio-modal-btn outline flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200" disabled={processingAction} onClick={handlePrintInvoice}>
-                  <Printer size={16} />
-                  Print Invoice
-                </button>
-              )}
               <button
                 className={`cio-modal-btn primary ${actionType} flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200`}
                 onClick={processAction}
@@ -956,6 +932,17 @@ const CheckInOutView = () => {
           </div>
         </div>
       )}
+
+      <ExpressCheckOutModalWrapped
+        isOpen={!!checkoutFor}
+        isDark={isDark}
+        activeBookingId={checkoutFor?.recordId || ''}
+        onCheckedOut={() => setData((prev) => ({
+          ...prev,
+          departures: prev.departures.map((d) => (d.id === checkoutFor?.id ? { ...d, status: 'checked-out', balance: 0 } : d)),
+        }))}
+        onClose={() => { setCheckoutFor(null); loadData(); }}
+      />
     </div>
   );
 };

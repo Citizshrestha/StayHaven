@@ -627,14 +627,55 @@ export const getUserInvoices = asyncHandler(async (req, res) => {
     orderId: order._id,
   }));
 
+  // Stays that owe for the room but have no invoice yet (e.g. a walk-in who
+  // pays at the desk). Shown so the guest never reads "all settled" while the
+  // hotel has money due; once reception sends the bill it becomes an invoice
+  // they can pay here.
+  const invoicedBookings = new Set((await Invoice.distinct("booking", { booking: { $in: bookingIds } })).map(String));
+  const unbilled = await Booking.find({
+    _id: { $in: bookingIds.filter((id) => !invoicedBookings.has(String(id))) },
+    status: { $in: ["Confirmed", "Checked-In", "Checked-Out"] },
+    paymentStatus: { $ne: "paid" },
+  }).populate("hotel", "name").populate("room", "roomNumber").select("bookingId hotel room guestInfo checkIn checkOut totalAmount paidAmount priceBreakdown createdAt status").lean();
+  let unbilledBalance = 0;
+  const stayRows = [];
+  for (const b of unbilled) {
+    const total = Math.round((Number(b.totalAmount) || 0) * 100) / 100;
+    const paid = Math.round((Number(b.paidAmount) || 0) * 100) / 100;
+    const due = Math.max(0, Math.round((total - paid) * 100) / 100);
+    if (due <= 0) continue;
+    unbilledBalance += due;
+    const q = b.priceBreakdown?.totalPaisa != null ? b.priceBreakdown : null;
+    stayRows.push({
+      _id: b._id,
+      invoiceId: null,
+      hotel: b.hotel || null,
+      bookingRef: b.bookingId,
+      guestName: b.guestInfo?.name,
+      charges: { room: q ? q.subtotalPaisa / 100 : total, extras: 0, taxRate: q?.taxRate ?? 0, tax: q ? q.taxPaisa / 100 : 0, total },
+      paid,
+      balance: due,
+      status: paid > 0 ? "partial" : "pending",
+      issuedAt: b.createdAt,
+      dueDate: null,
+      paidAt: null,
+      roomNumber: b.room?.roomNumber || null,
+      checkIn: b.checkIn,
+      checkOut: b.checkOut,
+      orderType: "stay-due",
+      // No invoice to pay against yet: paid at the desk, or here once billed.
+      payable: false,
+    });
+  }
+
   const matchesFilter = (row) => !status || status === "all"
     || (status === "pending" ? ["pending", "partial", "overdue"].includes(row.status) : row.status === status);
   // Room bills and older orders are listed on the first page, above invoices.
-  const extraRows = page === 1 ? [...tabRows, ...legacyRows].filter(matchesFilter) : [];
-  const extraCount = [...tabRows, ...legacyRows].filter(matchesFilter).length;
+  const extraRows = page === 1 ? [...stayRows, ...tabRows, ...legacyRows].filter(matchesFilter) : [];
+  const extraCount = [...stayRows, ...tabRows, ...legacyRows].filter(matchesFilter).length;
 
   const invoiceBalance = balanceAgg[0]?.balance || 0;
-  const outstandingBalance = Math.round((invoiceBalance + tabBalance + legacyBalance) * 100) / 100;
+  const outstandingBalance = Math.round((invoiceBalance + tabBalance + legacyBalance + unbilledBalance) * 100) / 100;
 
   const invoiceTransfers = new Set(
     (await PaymentTransaction.find({ invoice: { $in: invoices.map((inv) => inv._id) }, method: "bank-transfer", status: "pending" })
