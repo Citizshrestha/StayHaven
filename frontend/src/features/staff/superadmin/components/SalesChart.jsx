@@ -23,7 +23,7 @@ const niceMax = (max) => {
 };
 
 /**
- * Paid booking revenue per hour or day for the selected period. One series,
+ * Booking value (website & app bookings, paid to hotels) per hour or day for the selected period. One series,
  * so no legend: the card title names it. Hover or arrow keys show each point.
  */
 const SalesChart = ({ series, unit }) => {
@@ -84,7 +84,7 @@ const SalesChart = ({ series, unit }) => {
   const a = active != null ? points[active] : null;
   // The hover card sits beside the crosshair, on whichever side has room.
   const tipStyle = a ? (x(active) > width / 2 ? { left: x(active) - 12, transform: 'translateX(-100%)' } : { left: x(active) + 12 }) : null;
-  const summary = `Paid booking revenue, ${points[0]?.label || ''} to ${points.at(-1)?.label || ''}: ${formatRs(total)} in total.`;
+  const summary = `Booking value through StayHaven, ${points[0]?.label || ''} to ${points.at(-1)?.label || ''}: ${formatRs(total)} in total.`;
 
   return (
     <div className="sc-wrap" ref={wrapRef}>
@@ -148,14 +148,14 @@ const SalesChart = ({ series, unit }) => {
           <p className="sc-tip-when">{a.label}</p>
           <p className="sc-tip-value">{formatRs(a.revenue)}</p>
           <p className="sc-tip-meta">
-            {a.bookings} paid {a.bookings === 1 ? 'booking' : 'bookings'} · {formatRs(a.commission)} commission
+            {a.bookings} paid {a.bookings === 1 ? 'booking' : 'bookings'} · {formatRs(a.commission)} StayHaven earnings
           </p>
         </div>
       )}
       {/* The same figures as a table, for screen readers. */}
       <table className="sc-sr-only">
-        <caption>Paid booking revenue by {unit}</caption>
-        <thead><tr><th>{unit === 'hour' ? 'Hour' : 'Day'}</th><th>Revenue</th><th>Bookings</th><th>Commission</th></tr></thead>
+        <caption>Booking value through StayHaven by {unit}</caption>
+        <thead><tr><th>{unit === 'hour' ? 'Hour' : 'Day'}</th><th>Booking value</th><th>Bookings</th><th>StayHaven earnings</th></tr></thead>
         <tbody>
           {points.map((p) => (
             <tr key={p.start}><td>{p.label}</td><td>{formatRs(p.revenue)}</td><td>{p.bookings}</td><td>{formatRs(p.commission)}</td></tr>

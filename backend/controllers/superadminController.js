@@ -8,7 +8,7 @@ import { HotelBill } from '../models/hotelBill.schema.js';
 import { MembershipPurchase } from '../models/membershipPurchase.schema.js';
 import { Commission } from '../models/commission.model.js';
 import { parsePaging } from '../utils/searchQuery.js';
-import { sumPaisa, fromPaisa, commissionPricer, COMMISSION_BOOKING_FIELDS } from '../services/platformFinance.js';
+import { sumPaisa, fromPaisa, commissionPricer, COMMISSION_BOOKING_FIELDS, isStayHavenBooking } from '../services/platformFinance.js';
 
 /**
  * Super Admin Controller
@@ -70,11 +70,16 @@ export const getDashboardMetrics = async (req, res) => {
       status: { $in: ['Confirmed', 'Checked-In', 'Checked-Out'] },
       paymentStatus: 'paid',
     });
-    const [currentBookings, previousBookings, pricer] = await Promise.all([
+    const [allCurrentBookings, allPreviousBookings, pricer] = await Promise.all([
       Booking.find(revenueQuery(startDate, now)).select(`${COMMISSION_BOOKING_FIELDS} user createdAt`).lean(),
       Booking.find(revenueQuery(previousStartDate, startDate, '$lt')).select(`${COMMISSION_BOOKING_FIELDS} user`).lean(),
       commissionPricer(now),
     ]);
+    // Only bookings made through StayHaven (website / app) are platform
+    // business: walk-ins and bookings the hotel enters itself earn StayHaven
+    // nothing, so they are left out of the booking value and the chart.
+    const currentBookings = allCurrentBookings.filter(isStayHavenBooking);
+    const previousBookings = allPreviousBookings.filter(isStayHavenBooking);
 
     const currentGross = sumPaisa(currentBookings, (b) => b.totalAmount);
     const previousGross = sumPaisa(previousBookings, (b) => b.totalAmount);
@@ -108,14 +113,14 @@ export const getDashboardMetrics = async (req, res) => {
     const activeUsers = await User.countDocuments({
       $or: [
         { lastLoginAt: { $gte: startDate } },
-        { _id: { $in: currentBookings.map(b => b.user).filter(Boolean) } }
+        { _id: { $in: allCurrentBookings.map(b => b.user).filter(Boolean) } }
       ]
     });
 
     const previousActiveUsers = await User.countDocuments({
       $or: [
         { lastLoginAt: { $gte: previousStartDate, $lt: startDate } },
-        { _id: { $in: previousBookings.map(b => b.user).filter(Boolean) } }
+        { _id: { $in: allPreviousBookings.map(b => b.user).filter(Boolean) } }
       ]
     });
 
@@ -141,6 +146,7 @@ export const getDashboardMetrics = async (req, res) => {
     const metrics = {
       period: { key: period in PERIODS ? period : '7d', start: startDate.toISOString(), end: now.toISOString(), timezone: 'Asia/Kathmandu' },
       series: series.map(({ revenuePaisa, commissionPaisa, ...rest }) => ({ ...rest, revenue: fromPaisa(revenuePaisa), commission: fromPaisa(commissionPaisa) })),
+      // What guests paid hotels for bookings made through StayHaven (not StayHaven's income).
       revenue: {
         value: fromPaisa(currentGross),
         bookings: currentBookings.length,
