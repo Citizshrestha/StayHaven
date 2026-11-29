@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import { useNotifications } from '../../../../core/context/useNotifications';
+import HeaderSearch from '../components/HeaderSearch';
 import './SuperAdminLayout.css';
 
 const timeAgo = (date) => {
@@ -34,7 +35,6 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
   const [darkMode, setDarkMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [headerSearch, setHeaderSearch] = useState('');
   const notifRef = useRef(null);
   const sidebarRef = useRef(null);
   const menuButtonRef = useRef(null);
@@ -281,23 +281,7 @@ const SuperAdminLayout = ({ children, pageTitle }) => {
             </div>
 
             <div className="sa-header-right">
-              <div className="sa-search-container">
-                <span className="sa-search-icon material-symbols-outlined">search</span>
-                <input
-                  className="sa-search-input"
-                  placeholder="Search hotels or users..."
-                  type="search"
-                  value={headerSearch}
-                  onChange={(e) => setHeaderSearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      const q = headerSearch.trim();
-                      const targetPath = location.pathname === '/usermanagement' ? '/usermanagement' : '/hotelmanagement';
-                      navigate(q ? `${targetPath}?search=${encodeURIComponent(q)}` : targetPath);
-                    }
-                  }}
-                />
-              </div>
+              <HeaderSearch />
 
               <button
                 className="sa-icon-button"
