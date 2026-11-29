@@ -1,44 +1,59 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import SuperAdminLayout from './SuperAdminLayout';
 import { toast } from 'react-toastify';
 import { apiError } from '../utils/apiError';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
+import FinancePayouts from './FinancePayouts';
+import FinanceRates from './FinanceRates';
 import {
   getFinanceOverview,
   getRevenueSummary,
   getRevenueByHotel,
   getRevenueBreakdown,
   getPaymentMethodMix,
-  getPayouts,
-  updatePayoutStatus,
   getRefunds,
   updateRefundStatus,
-  getCommissionRules,
-  deleteCommissionRule,
   getFinancialReport,
 } from '../../../../core/api/services/finance.service';
-import { formatRs, formatDayKey } from '../utils/format';
+import { formatRs } from '../utils/format';
 import './Finance.css';
-
+import './Memberships.css';
 
 // Irreversible money steps get a confirmation with the consequence spelled out.
 const CONFIRM_COPY = {
-  'payout:completed': { title: 'Mark payout as paid?', confirmText: 'Mark as paid', icon: 'task_alt', warning: 'Only do this after the bank transfer has gone out. A completed payout cannot be reopened.' },
   'refund:rejected': { title: 'Reject this refund?', confirmText: 'Reject refund', icon: 'block', warning: 'The guest will not be refunded. A rejected refund cannot be reopened; a new request would be needed.' },
-  'refund:processed': { title: 'Mark refund as processed?', confirmText: 'Mark processed', icon: 'task_alt', warning: 'Only do this after the money has been returned to the guest through the gateway.' },
+  'refund:processed': { title: 'Mark refund as sent?', confirmText: 'Mark sent', icon: 'task_alt', warning: 'Only do this after the money has gone back to the guest. This cannot be undone.' },
 };
 
 const METHOD_LABELS = {
-  khalti: 'Khalti',
-  esewa: 'eSewa',
-  card: 'Card',
-  'bank-transfer': 'Bank Transfer',
-  cash: 'Cash',
-  online: 'Online',
+  khalti: 'Khalti', esewa: 'eSewa', card: 'Card', 'credit-card': 'Card', 'debit-card': 'Card',
+  'bank-transfer': 'Bank transfer', cash: 'Cash', online: 'Online', upi: 'UPI',
 };
+const REFUND_STATUS = { requested: 'Requested', under_review: 'Checking', approved: 'Approved', processed: 'Sent', rejected: 'Rejected', chargeback: 'Chargeback' };
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'payouts', label: 'Payouts' },
+  { id: 'refunds', label: 'Refunds' },
+  { id: 'rates', label: 'Hotel rates' },
+  { id: 'reports', label: 'Reports' },
+];
+const RANGE_WORDS = { '7d': 'last 7 days', '30d': 'last 30 days', '90d': 'last 90 days' };
+const REFUND_PAGE = 15;
+
+// "2026-11-29" (a Nepal calendar day) shown as "29 Nov".
+const shortDay = (key) => {
+  const [y, m, d] = String(key).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+};
+const longDay = (key) => {
+  const [y, m, d] = String(key).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+};
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const Finance = () => {
-  const [activeTab, setActiveTab] = useState('revenue');
+  const [activeTab, setActiveTab] = useState('overview');
   const [loading, setLoading] = useState(false);
   const [dateRange, setDateRange] = useState('30d');
 
@@ -47,25 +62,24 @@ const Finance = () => {
   const [revenueByHotel, setRevenueByHotel] = useState([]);
   const [channelBreakdown, setChannelBreakdown] = useState([]);
   const [paymentMethods, setPaymentMethods] = useState([]);
-  const [payouts, setPayouts] = useState([]);
   const [refunds, setRefunds] = useState([]);
-  const [commissionRules, setCommissionRules] = useState([]);
+  const [refundTotal, setRefundTotal] = useState(0);
+  const [refundPage, setRefundPage] = useState(1);
   const [reportData, setReportData] = useState([]);
+  const [exporting, setExporting] = useState(false);
 
-  const [deleteCommissionTarget, setDeleteCommissionTarget] = useState(null);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [busyId, setBusyId] = useState(null); // payout/refund id with a request in flight
+  const [busyId, setBusyId] = useState(null); // refund id with a request in flight
   const [confirmAction, setConfirmAction] = useState(null); // { kind, id, status, name }
 
   const dateParams = useMemo(() => ({ dateRange }), [dateRange]);
 
-  const loadRevenueData = useCallback(async () => {
+  const loadOverview = useCallback(async () => {
     setLoading(true);
     try {
       const [overviewRes, summaryRes, byHotelRes, breakdownRes, methodsRes] = await Promise.all([
         getFinanceOverview(dateParams),
         getRevenueSummary(dateParams),
-        getRevenueByHotel({ ...dateParams, page: 1, limit: 10 }),
+        getRevenueByHotel({ ...dateParams, page: 1, limit: 25 }),
         getRevenueBreakdown({ ...dateParams, groupBy: 'channel' }),
         getPaymentMethodMix(dateParams),
       ]);
@@ -81,43 +95,20 @@ const Finance = () => {
     }
   }, [dateParams]);
 
-  const loadPayoutsData = useCallback(async () => {
+  const loadRefunds = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await getPayouts({ page: 1, limit: 20 });
-      setPayouts(result.data || []);
-    } catch (error) {
-      toast.error(apiError(error, 'Failed to load payouts'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const loadRefundsData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const result = await getRefunds({ page: 1, limit: 20 });
+      const result = await getRefunds({ page: refundPage, limit: REFUND_PAGE });
       setRefunds(result.data || []);
+      setRefundTotal(result.total || 0);
     } catch (error) {
       toast.error(apiError(error, 'Failed to load refunds'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refundPage]);
 
-  const loadCommissionsData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const result = await getCommissionRules();
-      setCommissionRules(result.data || []);
-    } catch (error) {
-      toast.error(apiError(error, 'Failed to load commission rules'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const loadReportData = useCallback(async () => {
+  const loadReport = useCallback(async () => {
     setLoading(true);
     try {
       const result = await getFinancialReport(dateParams);
@@ -130,40 +121,22 @@ const Finance = () => {
   }, [dateParams]);
 
   useEffect(() => {
-    if (activeTab === 'revenue') loadRevenueData();
-    else if (activeTab === 'payouts') loadPayoutsData();
-    else if (activeTab === 'refunds') loadRefundsData();
-    else if (activeTab === 'commissions') loadCommissionsData();
-    else if (activeTab === 'reports') loadReportData();
-  }, [activeTab, dateRange, loadRevenueData, loadPayoutsData, loadRefundsData, loadCommissionsData, loadReportData]);
-
+    if (activeTab === 'overview') loadOverview();
+    else if (activeTab === 'refunds') loadRefunds();
+    else if (activeTab === 'reports') loadReport();
+  }, [activeTab, loadOverview, loadRefunds, loadReport]);
 
   // One request per row at a time: a double-click can't send two transitions.
-  const handleUpdatePayoutStatus = async (id, status) => {
-    if (busyId) return;
-    setBusyId(id);
-    try {
-      await updatePayoutStatus(id, { status });
-      toast.success('Payout status updated');
-      loadPayoutsData();
-    } catch (error) {
-      toast.error(apiError(error, 'Failed to update payout status'));
-      if (error?.response?.status === 409) loadPayoutsData();
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   const handleUpdateRefundStatus = async (id, status) => {
     if (busyId) return;
     setBusyId(id);
     try {
       await updateRefundStatus(id, { status });
-      toast.success('Refund status updated');
-      loadRefundsData();
+      toast.success(status === 'processed' ? 'Refund marked as sent' : status === 'rejected' ? 'Refund rejected' : 'Refund approved');
+      loadRefunds();
     } catch (error) {
-      toast.error(apiError(error, 'Failed to update refund status'));
-      if (error?.response?.status === 409) loadRefundsData();
+      toast.error(apiError(error, 'Failed to update refund'));
+      if (error?.response?.status === 409) loadRefunds();
     } finally {
       setBusyId(null);
     }
@@ -171,213 +144,217 @@ const Finance = () => {
 
   const runConfirmedAction = async () => {
     if (!confirmAction) return;
-    const { kind, id, status } = confirmAction;
-    if (kind === 'payout') await handleUpdatePayoutStatus(id, status);
-    else await handleUpdateRefundStatus(id, status);
+    await handleUpdateRefundStatus(confirmAction.id, confirmAction.status);
     setConfirmAction(null);
   };
 
   const exportReport = async () => {
+    if (exporting) return;
+    setExporting(true);
     try {
       const result = await getFinancialReport({ ...dateParams, format: 'csv' });
-      const blob = new Blob([result], { type: 'text/csv' });
+      const blob = new Blob([result], { type: 'text/csv;charset=utf-8' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `financial-report-${Date.now()}.csv`;
+      a.download = `stayhaven-finance-${dateRange}-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
-      toast.success('Report exported');
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+      toast.success('Report downloaded');
     } catch (error) {
       toast.error(apiError(error, 'Failed to export report'));
-    }
-  };
-
-  const handleDeleteCommission = async () => {
-    if (!deleteCommissionTarget) return;
-    setIsDeleting(true);
-    try {
-      await deleteCommissionRule(deleteCommissionTarget.id);
-      toast.success('Commission rule deleted');
-      setDeleteCommissionTarget(null);
-      loadCommissionsData();
-    } catch (error) {
-      toast.error(apiError(error, 'Failed to delete commission rule'));
     } finally {
-      setIsDeleting(false);
+      setExporting(false);
     }
   };
 
-  const isEmpty =
-    activeTab === 'revenue' &&
-    !loading &&
-    overview &&
-    overview.kpis?.pendingPayouts?.count === 0 &&
-    revenueByHotel.length === 0 &&
-    paymentMethods.length === 0;
-
-  const maxDailyRevenue = Math.max(...(revenueSummary?.byDay?.map((d) => d.revenue) || [1]), 1);
+  const kpis = overview?.kpis;
   const waterfall = overview?.waterfall;
+  const byDay = revenueSummary?.byDay || [];
+  const maxDaily = Math.max(1, ...byDay.map((d) => d.revenue));
+  const labelEvery = byDay.length > 31 ? 10 : byDay.length > 7 ? 5 : 1;
+  const refundPages = Math.max(1, Math.ceil(refundTotal / REFUND_PAGE));
+  const showsRange = ['overview', 'reports'].includes(activeTab);
 
   return (
     <SuperAdminLayout pageTitle="Finance Management">
       <div className="finance-page">
         <div className="finance-header">
-          <div className="tab-navigation">
-            {['revenue', 'payouts', 'refunds', 'commissions', 'reports'].map((tab) => (
+          <div className="tab-navigation" role="tablist" aria-label="Finance sections">
+            {TABS.map((tab) => (
               <button
-                key={tab}
-                className={`tab-btn ${activeTab === tab ? 'active' : ''}`}
-                onClick={() => setActiveTab(tab)}
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}
               >
-                {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                {tab.label}
               </button>
             ))}
           </div>
 
-          <div className="finance-header-actions">
-            <div className="date-range-picker">
-              <span className="material-symbols-outlined">calendar_month</span>
-              <select value={dateRange} onChange={(e) => setDateRange(e.target.value)}>
-                <option value="7d">Last 7 days</option>
-                <option value="30d">Last 30 days</option>
-                <option value="90d">Last 90 days</option>
-              </select>
+          {showsRange && (
+            <div className="finance-header-actions">
+              <div className="date-range-picker">
+                <span className="material-symbols-outlined" aria-hidden="true">calendar_month</span>
+                <select value={dateRange} onChange={(e) => setDateRange(e.target.value)} aria-label="Period">
+                  <option value="7d">Last 7 days</option>
+                  <option value="30d">Last 30 days</option>
+                  <option value="90d">Last 90 days</option>
+                </select>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
-        {loading ? (
+        {activeTab === 'payouts' && <FinancePayouts />}
+        {activeTab === 'rates' && <FinanceRates />}
+
+        {loading && ['overview', 'refunds', 'reports'].includes(activeTab) ? (
           <div className="fin-loading">
             <div className="fin-spinner" />
             <p>Loading finance data...</p>
           </div>
         ) : (
           <>
-            {activeTab === 'revenue' && overview && (
+            {activeTab === 'overview' && overview && (
               <div className="revenue-tab">
-                {isEmpty && (
-                  <div className="fin-empty-banner">
-                    <span className="material-symbols-outlined">info</span>
-                    <p>No finance records in this period yet. Revenue, settlements and refunds appear here as hotels take paid bookings.</p>
-                  </div>
-                )}
-
-                {/* Operational KPIs — unique to Finance */}
+                {/* Money that needs action, whatever the period */}
                 <div className="fin-kpi-grid">
-                  <div className="fin-kpi-card accent-amber">
-                    <div className="fin-kpi-icon"><span className="material-symbols-outlined">schedule</span></div>
+                  <Link to="/hotel-billing" className="fin-kpi-card accent-teal fin-kpi-link">
+                    <div className="fin-kpi-icon"><span className="material-symbols-outlined">receipt_long</span></div>
                     <div>
-                      <p className="fin-kpi-label">Pending Payouts</p>
-                      <h3 className="fin-kpi-value">{formatRs(overview.kpis.pendingPayouts.amount)}</h3>
-                      <span className="fin-kpi-meta">{overview.kpis.pendingPayouts.count} awaiting settlement</span>
+                      <p className="fin-kpi-label">Hotels owe StayHaven</p>
+                      <h3 className="fin-kpi-value">{formatRs(kpis.owedByHotels.amount)}</h3>
+                      <span className="fin-kpi-meta">
+                        {kpis.owedByHotels.count === 0 ? 'All hotel bills are paid'
+                          : `${plural(kpis.owedByHotels.count, 'unpaid bill')}${kpis.owedByHotels.overdue ? ` · ${kpis.owedByHotels.overdue} overdue` : ''}${kpis.owedByHotels.awaitingCheck ? ` · ${kpis.owedByHotels.awaitingCheck} to check` : ''}`}
+                      </span>
                     </div>
-                  </div>
-                  <div className="fin-kpi-card accent-rose">
+                  </Link>
+                  <Link to="/member-management" className="fin-kpi-card accent-amber fin-kpi-link">
+                    <div className="fin-kpi-icon"><span className="material-symbols-outlined">workspace_premium</span></div>
+                    <div>
+                      <p className="fin-kpi-label">Membership sales</p>
+                      <h3 className="fin-kpi-value">{formatRs(kpis.membershipSales.amount)}</h3>
+                      <span className="fin-kpi-meta">{plural(kpis.membershipSales.count, 'plan')} sold, {RANGE_WORDS[dateRange]}</span>
+                    </div>
+                  </Link>
+                  <button type="button" className="fin-kpi-card accent-rose fin-kpi-link" onClick={() => setActiveTab('refunds')}>
                     <div className="fin-kpi-icon"><span className="material-symbols-outlined">undo</span></div>
                     <div>
-                      <p className="fin-kpi-label">Outstanding Refunds</p>
-                      <h3 className="fin-kpi-value">{formatRs(overview.kpis.outstandingRefunds.amount)}</h3>
-                      <span className="fin-kpi-meta">{overview.kpis.outstandingRefunds.count} in pipeline</span>
+                      <p className="fin-kpi-label">Refunds StayHaven owes</p>
+                      <h3 className="fin-kpi-value">{formatRs(kpis.outstandingRefunds.amount)}</h3>
+                      <span className="fin-kpi-meta">{kpis.outstandingRefunds.count === 0 ? 'None waiting' : `${plural(kpis.outstandingRefunds.count, 'refund')} waiting`}</span>
                     </div>
-                  </div>
+                  </button>
+                  <button type="button" className="fin-kpi-card accent-amber fin-kpi-link" onClick={() => setActiveTab('payouts')}>
+                    <div className="fin-kpi-icon"><span className="material-symbols-outlined">schedule</span></div>
+                    <div>
+                      <p className="fin-kpi-label">Payouts to hotels</p>
+                      <h3 className="fin-kpi-value">{formatRs(kpis.pendingPayouts.amount)}</h3>
+                      <span className="fin-kpi-meta">{kpis.pendingPayouts.count === 0 ? 'None due: guests pay hotels directly' : `${plural(kpis.pendingPayouts.count, 'payout')} not paid yet`}</span>
+                    </div>
+                  </button>
                   <div className="fin-kpi-card accent-red">
                     <div className="fin-kpi-icon"><span className="material-symbols-outlined">error</span></div>
                     <div>
-                      <p className="fin-kpi-label">Failed Payments</p>
-                      <h3 className="fin-kpi-value">{formatRs(overview.kpis.failedPayments.amount)}</h3>
-                      <span className="fin-kpi-meta">{overview.kpis.failedPayments.count} transactions</span>
-                    </div>
-                  </div>
-                  <div className="fin-kpi-card accent-teal">
-                    <div className="fin-kpi-icon"><span className="material-symbols-outlined">receipt_long</span></div>
-                    <div>
-                      <p className="fin-kpi-label">Taxes Collected</p>
-                      <h3 className="fin-kpi-value">{formatRs(overview.kpis.taxesCollected)}</h3>
-                      <span className="fin-kpi-meta">Platform tax liability</span>
+                      <p className="fin-kpi-label">Failed payments</p>
+                      <h3 className="fin-kpi-value">{formatRs(kpis.failedPayments.amount)}</h3>
+                      <span className="fin-kpi-meta">{plural(kpis.failedPayments.count, 'attempt')}, {RANGE_WORDS[dateRange]}</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Settlement waterfall */}
-                {waterfall && (
-                  <div className="fin-panel fin-waterfall-panel">
-                    <div className="fin-panel-header">
-                      <h3>Settlement Waterfall</h3>
-                      <p>Gross booking revenue split for the selected period</p>
-                    </div>
-                    <div className="fin-waterfall">
-                      {[
-                        { label: 'Gross Revenue', value: waterfall.grossRevenue, color: '#3b82f6', pct: 100 },
-                        { label: 'Platform Commission', value: waterfall.platformCommission, color: '#8b5cf6', pct: waterfall.grossRevenue ? (waterfall.platformCommission / waterfall.grossRevenue) * 100 : 0 },
-                        { label: 'Taxes', value: waterfall.taxes, color: '#f59e0b', pct: waterfall.grossRevenue ? (waterfall.taxes / waterfall.grossRevenue) * 100 : 0 },
-                        { label: 'Net Hotel Payout', value: waterfall.netHotelPayout, color: '#00bfa6', pct: waterfall.grossRevenue ? (waterfall.netHotelPayout / waterfall.grossRevenue) * 100 : 0 },
-                      ].map((step) => (
+                {/* Where booking money goes */}
+                <div className="fin-panel fin-waterfall-panel">
+                  <div className="fin-panel-header">
+                    <h3>Where booking money goes</h3>
+                    <p>
+                      {waterfall.bookings === 0
+                        ? `No paid bookings were made through the StayHaven website or app in the ${RANGE_WORDS[dateRange]}.`
+                        : `${plural(waterfall.bookings, 'paid booking')} made through the StayHaven website or app, ${RANGE_WORDS[dateRange]}. Guests pay the hotel; StayHaven bills the hotel its commission and VAT each month.`}
+                    </p>
+                  </div>
+                  <div className="fin-waterfall">
+                    {[
+                      { label: 'Guests paid hotels', value: waterfall.grossRevenue, color: '#3b82f6', pct: 100 },
+                      { label: `StayHaven commission (${overview.commissionRate}% platform rate)`, value: waterfall.platformCommission, color: '#8b5cf6' },
+                      { label: 'VAT on the commission (13%)', value: waterfall.taxes, color: '#f59e0b' },
+                      { label: 'Hotels keep', value: waterfall.netHotelPayout, color: '#00bfa6' },
+                    ].map((step) => {
+                      const pct = step.pct ?? (waterfall.grossRevenue ? (step.value / waterfall.grossRevenue) * 100 : 0);
+                      return (
                         <div key={step.label} className="fin-waterfall-step">
                           <div className="fin-waterfall-label">
                             <span>{step.label}</span>
                             <strong>{formatRs(step.value)}</strong>
                           </div>
                           <div className="fin-waterfall-track">
-                            <div className="fin-waterfall-bar" style={{ width: `${Math.max(step.pct, 4)}%`, background: step.color }} />
+                            <div className="fin-waterfall-bar" style={{ width: `${waterfall.grossRevenue ? Math.max(pct, 2) : 0}%`, background: step.color }} />
                           </div>
                         </div>
-                      ))}
-                    </div>
+                      );
+                    })}
                   </div>
-                )}
-
-                <div className="fin-two-col">
-                  {/* Daily revenue chart */}
-                  {revenueSummary?.byDay?.length > 0 && (
-                    <div className="fin-panel">
-                      <div className="fin-panel-header">
-                        <h3>Daily Settlement Volume</h3>
-                        <p>Paid bookings per day</p>
-                      </div>
-                      <div className="fin-bar-chart">
-                        {revenueSummary.byDay.slice(-14).map((day) => (
-                          <div key={day.date} className="fin-bar-col" title={`${day.date}: ${formatRs(day.revenue)}`}>
-                            <div
-                              className="fin-bar"
-                              style={{ height: `${(day.revenue / maxDailyRevenue) * 100}%` }}
-                            />
-                            <span className="fin-bar-label">{new Date(day.date).getDate()}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Channel breakdown */}
-                  {channelBreakdown.length > 0 && (
-                    <div className="fin-panel">
-                      <div className="fin-panel-header">
-                        <h3>Revenue by Channel</h3>
-                        <p>Booking source distribution</p>
-                      </div>
-                      <div className="fin-breakdown-list">
-                        {channelBreakdown.map((item) => (
-                          <div key={item.label} className="fin-breakdown-item">
-                            <div className="fin-breakdown-top">
-                              <span className="fin-breakdown-label">{item.label || 'Direct'}</span>
-                              <span className="fin-breakdown-val">{formatRs(item.revenue)} · {item.percentage}%</span>
-                            </div>
-                            <div className="fin-breakdown-track">
-                              <div className="fin-breakdown-bar" style={{ width: `${item.percentage}%` }} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
 
-                {/* Payment methods */}
+                <div className="fin-two-col">
+                  <div className="fin-panel">
+                    <div className="fin-panel-header">
+                      <h3>Bookings through StayHaven per day</h3>
+                      <p>What guests paid hotels, by the day they booked (Nepal time)</p>
+                    </div>
+                    {byDay.length > 0 && <p className="mem-sub fin-chart-range">{shortDay(byDay[0].date)} to {shortDay(byDay[byDay.length - 1].date)}</p>}
+                    {byDay.every((d) => d.revenue === 0) ? (
+                      <p className="fin-table-empty">No paid website or app bookings in this period.</p>
+                    ) : (
+                      <div className="fin-bar-chart" role="img" aria-label={`Booking value per day, ${RANGE_WORDS[dateRange]}`}>
+                        {byDay.map((d, i) => (
+                          <div key={d.date} className="fin-bar-col" title={`${longDay(d.date)}: ${formatRs(d.revenue)} · ${plural(d.bookings, 'booking')} · ${formatRs(d.commission)} commission`}>
+                            <div className={`fin-bar ${d.revenue ? '' : 'fin-bar--empty'}`} style={{ height: `${(d.revenue / maxDaily) * 100}%` }} />
+                            <span className="fin-bar-label">{(byDay.length - 1 - i) % labelEvery === 0 ? (labelEvery === 1 ? shortDay(d.date) : Number(d.date.slice(8))) : ''}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="fin-panel">
+                    <div className="fin-panel-header">
+                      <h3>Paid bookings by source</h3>
+                      <p>Every paid booking at every hotel. Only the StayHaven website and app earn commission.</p>
+                    </div>
+                    {channelBreakdown.length === 0 ? (
+                      <p className="fin-table-empty">No paid bookings in this period.</p>
+                    ) : (
+                      <div className="fin-breakdown-list">
+                        {channelBreakdown.map((item) => (
+                          <div key={item.key || item.label} className="fin-breakdown-item">
+                            <div className="fin-breakdown-top">
+                              <span className="fin-breakdown-label">
+                                {item.label}
+                                <span className={`fin-tag ${item.earnsCommission ? 'fin-tag--earns' : ''}`}>{item.earnsCommission ? 'Earns commission' : "Hotel's own"}</span>
+                              </span>
+                              <span className="fin-breakdown-val">{formatRs(item.revenue)} · {plural(item.count, 'booking')} · {item.percentage}%</span>
+                            </div>
+                            <div className="fin-breakdown-track">
+                              <div className={`fin-breakdown-bar ${item.earnsCommission ? '' : 'fin-breakdown-bar--muted'}`} style={{ width: `${item.percentage}%` }} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
                 {paymentMethods.length > 0 && (
                   <div className="fin-panel">
                     <div className="fin-panel-header">
-                      <h3>Payment Method Performance</h3>
-                      <p>Gateway volume, success rate & failures</p>
+                      <h3>Online and recorded payments</h3>
+                      <p>Payments recorded in StayHaven, mostly into hotels&rsquo; own accounts, and how often each method went through</p>
                     </div>
                     <div className="fin-payment-grid">
                       {paymentMethods.map((method) => (
@@ -387,9 +364,9 @@ const Finance = () => {
                           </div>
                           <h4>{METHOD_LABELS[method.method] || method.method}</h4>
                           <p className="fin-payment-amount">{formatRs(method.amount)}</p>
-                          <p className="fin-payment-meta">{method.count} transactions</p>
+                          <p className="fin-payment-meta">{plural(method.successCount, 'payment')} received of {method.count}</p>
                           <div className={`fin-success-rate ${method.successRate >= 90 ? 'good' : method.successRate >= 70 ? 'warn' : 'bad'}`}>
-                            {method.successRate}% success
+                            {method.successRate}% went through
                           </div>
                           {method.failedAmount > 0 && (
                             <p className="fin-payment-failed">{formatRs(method.failedAmount)} failed</p>
@@ -400,14 +377,13 @@ const Finance = () => {
                   </div>
                 )}
 
-                {/* Hotel ledger */}
                 <div className="fin-panel">
                   <div className="fin-panel-header">
-                    <h3>Hotel Settlement Ledger</h3>
-                    <p>Per-property gross, commission & net payout</p>
+                    <h3>By hotel</h3>
+                    <p>Bookings made through StayHaven, {RANGE_WORDS[dateRange]}. Commission and VAT go on each hotel&rsquo;s monthly bill.</p>
                   </div>
                   {revenueByHotel.length === 0 ? (
-                    <p className="fin-table-empty">No hotel settlement data for this period.</p>
+                    <p className="fin-table-empty">No paid website or app bookings in this period.</p>
                   ) : (
                     <div className="fin-table-wrap">
                       <table className="fin-table">
@@ -415,10 +391,11 @@ const Finance = () => {
                           <tr>
                             <th>Hotel</th>
                             <th className="fin-num">Bookings</th>
-                            <th className="fin-num">Gross Revenue</th>
+                            <th className="fin-num">Guests paid</th>
+                            <th className="fin-num">Rate</th>
                             <th className="fin-num">Commission</th>
-                            <th className="fin-num">Net Payout</th>
-                            <th className="fin-num">Avg Value</th>
+                            <th className="fin-num">VAT</th>
+                            <th className="fin-num">Hotel keeps</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -426,69 +403,11 @@ const Finance = () => {
                             <tr key={hotel.hotelId}>
                               <td className="fin-hotel-name" data-label="Hotel">{hotel.hotelName}</td>
                               <td className="fin-num" data-label="Bookings">{hotel.bookingCount}</td>
-                              <td className="fin-num" data-label="Gross revenue">{formatRs(hotel.grossRevenue)}</td>
+                              <td className="fin-num" data-label="Guests paid">{formatRs(hotel.grossRevenue)}</td>
+                              <td className="fin-num" data-label="Rate">{hotel.commissionRate}%</td>
                               <td className="fin-num fin-commission" data-label="Commission">{formatRs(hotel.commission)}</td>
-                              <td className="fin-num fin-payout" data-label="Net payout">{formatRs(hotel.netPayout)}</td>
-                              <td className="fin-num" data-label="Avg value">{formatRs(hotel.avgBookingValue)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'payouts' && (
-              <div className="payouts-tab">
-                <div className="fin-panel">
-                  <div className="fin-panel-header">
-                    <h3>Payout Pipeline</h3>
-                    <p>Schedule, process and complete hotel settlements</p>
-                  </div>
-                  {payouts.length === 0 ? (
-                    <p className="fin-table-empty">No payouts yet. Payouts are created for hotels at the end of each settlement period.</p>
-                  ) : (
-                    <div className="fin-table-wrap">
-                      <table className="fin-table">
-                        <thead>
-                          <tr>
-                            <th>Hotel</th>
-                            <th>Period</th>
-                            <th className="fin-num">Gross</th>
-                            <th className="fin-num">Commission</th>
-                            <th className="fin-num">Net Payout</th>
-                            <th>Status</th>
-                            <th>Scheduled</th>
-                            <th>Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {payouts.map((payout) => (
-                            <tr key={payout._id}>
-                              <td className="fin-hotel-name" data-label="Hotel">{payout.hotel?.name || 'N/A'}</td>
-                              <td data-label="Period">
-                                {new Date(payout.period.from).toLocaleDateString()} – {new Date(payout.period.to).toLocaleDateString()}
-                              </td>
-                              <td className="fin-num" data-label="Gross">{formatRs(payout.grossRevenue)}</td>
-                              <td className="fin-num" data-label="Commission">{formatRs(payout.platformCommission)}</td>
-                              <td className="fin-num fin-payout" data-label="Net payout">{formatRs(payout.netPayout)}</td>
-                              <td data-label="Status"><span className={`status-badge status-${payout.status}`}>{payout.status}</span></td>
-                              <td data-label="Scheduled">{payout.scheduledFor ? new Date(payout.scheduledFor).toLocaleDateString() : '—'}</td>
-                              <td className="fin-actions" data-label="Actions">
-                                {payout.status === 'pending' && (
-                                  <button type="button" className="btn-small btn-primary" disabled={busyId === payout._id} onClick={() => handleUpdatePayoutStatus(payout._id, 'processing')}>
-                                    {busyId === payout._id ? 'Saving…' : 'Process'}
-                                  </button>
-                                )}
-                                {payout.status === 'processing' && (
-                                  <button type="button" className="btn-small btn-success" disabled={busyId === payout._id}
-                                    onClick={() => setConfirmAction({ kind: 'payout', id: payout._id, status: 'completed', name: `${payout.hotel?.name || 'Hotel'} · ${formatRs(payout.netPayout)}` })}>
-                                    Complete
-                                  </button>
-                                )}
-                              </td>
+                              <td className="fin-num" data-label="VAT">{formatRs(hotel.taxes)}</td>
+                              <td className="fin-num fin-payout" data-label="Hotel keeps">{formatRs(hotel.netPayout)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -503,8 +422,8 @@ const Finance = () => {
               <div className="refunds-tab">
                 <div className="fin-panel">
                   <div className="fin-panel-header">
-                    <h3>Refund Operations</h3>
-                    <p>Guests paid hotels directly, so hotels return most refunds themselves. You process only refunds for older payments StayHaven received.</p>
+                    <h3>Refunds</h3>
+                    <p>Guests paid hotels directly, so hotels return most refunds themselves from their own Billing page. You only handle refunds for older payments StayHaven received.</p>
                   </div>
                   {refunds.length === 0 ? (
                     <p className="fin-table-empty">No refunds yet.</p>
@@ -527,16 +446,15 @@ const Finance = () => {
                         <tbody>
                           {refunds.map((refund) => (
                             <tr key={refund._id}>
-                              <td data-label="Booking">{refund.booking?.bookingId || 'N/A'}</td>
-                              <td data-label="Hotel">{refund.hotel?.name || 'N/A'}</td>
-                              <td data-label="Guest">{refund.guest?.fullname || 'N/A'}</td>
+                              <td data-label="Booking">{refund.booking?.bookingId || '—'}</td>
+                              <td data-label="Hotel">{refund.hotel?.name || '—'}</td>
+                              <td data-label="Guest">{refund.guest?.fullname || '—'}</td>
                               <td className="fin-num fin-refund-amt" data-label="Amount">{formatRs(refund.amount)}</td>
                               <td data-label="Reason">{refund.reason?.replaceAll('_', ' ')}</td>
-                              <td data-label="Status"><span className={`status-badge status-${refund.status}`}>{refund.status?.replaceAll('_', ' ')}</span></td>
+                              <td data-label="Status"><span className={`status-badge status-${refund.status}`}>{REFUND_STATUS[refund.status] || refund.status}</span></td>
                               <td data-label="Returned by">{refund.payer === 'hotel' ? 'The hotel' : 'StayHaven'}</td>
-                              <td data-label="Requested">{new Date(refund.requestedAt).toLocaleDateString()}</td>
+                              <td data-label="Requested">{refund.requestedAt ? new Date(refund.requestedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</td>
                               <td className="fin-actions" data-label="Actions">
-                                {/* The guest paid the hotel, so the hotel sends it back and marks it in its own Billing. */}
                                 {refund.payer === 'hotel' && ['requested', 'under_review', 'approved'].includes(refund.status) && (
                                   <span className="fin-muted">Waiting for the hotel</span>
                                 )}
@@ -554,9 +472,10 @@ const Finance = () => {
                                 {refund.payer !== 'hotel' && refund.status === 'approved' && (
                                   <button type="button" className="btn-small btn-primary" disabled={busyId === refund._id}
                                     onClick={() => setConfirmAction({ kind: 'refund', id: refund._id, status: 'processed', name: `${refund.booking?.bookingId || 'Refund'} · ${formatRs(refund.amount)}` })}>
-                                    Process
+                                    Mark sent
                                   </button>
                                 )}
+                                {['processed', 'rejected', 'chargeback'].includes(refund.status) && '—'}
                               </td>
                             </tr>
                           ))}
@@ -564,53 +483,11 @@ const Finance = () => {
                       </table>
                     </div>
                   )}
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'commissions' && (
-              <div className="commissions-tab">
-                <div className="fin-panel">
-                  <div className="fin-panel-header">
-                    <h3>Commission Rules Engine</h3>
-                    <p>Manage platform fee rules — not shown on Dashboard</p>
-                  </div>
-                  {commissionRules.length === 0 ? (
-                    <p className="fin-table-empty">No commission rules yet. The platform-wide rate from System Configuration applies.</p>
-                  ) : (
-                    <div className="fin-table-wrap">
-                      <table className="fin-table">
-                        <thead>
-                          <tr>
-                            <th>Scope</th>
-                            <th>Hotel</th>
-                            <th>Room Type</th>
-                            <th className="fin-num">Rate</th>
-                            <th className="fin-num">Flat Fee</th>
-                            <th>Valid From</th>
-                            <th className="fin-num">Priority</th>
-                            <th>Status</th>
-                            <th>Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {commissionRules.map((rule) => (
-                            <tr key={rule._id}>
-                              <td data-label="Scope"><span className="fin-scope-badge">{rule.scope}</span></td>
-                              <td data-label="Hotel">{rule.hotel?.name || 'Global'}</td>
-                              <td data-label="Room type">{rule.roomType || 'All'}</td>
-                              <td className="fin-num fin-commission" data-label="Rate">{rule.rate}%</td>
-                              <td className="fin-num" data-label="Flat fee">{formatRs(rule.flatFee)}</td>
-                              <td data-label="Valid from">{rule.validFrom ? new Date(rule.validFrom).toLocaleDateString() : '—'}</td>
-                              <td className="fin-num" data-label="Priority">{rule.priority}</td>
-                              <td data-label="Status"><span className={`status-badge status-${rule.isActive ? 'active' : 'inactive'}`}>{rule.isActive ? 'Active' : 'Inactive'}</span></td>
-                              <td className="fin-actions" data-label="Actions">
-                                <button className="btn-small btn-danger" onClick={() => setDeleteCommissionTarget({ id: rule._id, name: `${rule.scope} - ${rule.rate}%` })}>Delete</button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                  {refundPages > 1 && (
+                    <div className="mem-pager">
+                      <button type="button" className="btn-small btn-secondary" disabled={refundPage <= 1} onClick={() => setRefundPage((p) => p - 1)}>Previous</button>
+                      <span>Page {refundPage} of {refundPages}</span>
+                      <button type="button" className="btn-small btn-secondary" disabled={refundPage >= refundPages} onClick={() => setRefundPage((p) => p + 1)}>Next</button>
                     </div>
                   )}
                 </div>
@@ -622,43 +499,56 @@ const Finance = () => {
                 <div className="fin-panel">
                   <div className="fin-panel-header fin-panel-header-row">
                     <div>
-                      <h3>Financial Settlement Report</h3>
-                      <p>Daily ledger for audit & export</p>
+                      <h3>Daily finance report</h3>
+                      <p>Bookings through StayHaven, membership sales and refunds StayHaven sent, by Nepal day, {RANGE_WORDS[dateRange]}</p>
                     </div>
                     <div className="reports-actions">
-                      <button className="btn-primary" onClick={exportReport}>
-                        <span className="material-symbols-outlined">download</span>
-                        Export CSV
+                      <button type="button" className="btn-primary" onClick={exportReport} disabled={exporting || reportData.length === 0}>
+                        <span className="material-symbols-outlined" aria-hidden="true">download</span>
+                        {exporting ? 'Preparing…' : 'Download CSV'}
                       </button>
                     </div>
                   </div>
                   {reportData.length === 0 ? (
-                    <p className="fin-table-empty">No report data for this period.</p>
+                    <p className="fin-table-empty">Nothing happened in this period.</p>
                   ) : (
                     <div className="fin-table-wrap">
                       <table className="fin-table">
                         <thead>
                           <tr>
-                            <th>Date</th>
+                            <th>Day</th>
                             <th className="fin-num">Bookings</th>
-                            <th className="fin-num">Revenue</th>
+                            <th className="fin-num">Guests paid</th>
                             <th className="fin-num">Commission</th>
-                            <th className="fin-num">Payouts</th>
-                            <th className="fin-num">Refunds</th>
+                            <th className="fin-num">VAT</th>
+                            <th className="fin-num">Memberships</th>
+                            <th className="fin-num">Refunds sent</th>
                           </tr>
                         </thead>
                         <tbody>
                           {reportData.map((row) => (
                             <tr key={row.date}>
-                              <td data-label="Date">{formatDayKey(row.date)}</td>
+                              <td data-label="Day">{longDay(row.date)}</td>
                               <td className="fin-num" data-label="Bookings">{row.bookings}</td>
-                              <td className="fin-num" data-label="Revenue">{formatRs(row.revenue)}</td>
-                              <td className="fin-num" data-label="Commission">{formatRs(row.commission)}</td>
-                              <td className="fin-num fin-payout" data-label="Payouts">{formatRs(row.payouts)}</td>
-                              <td className="fin-num fin-refund-amt" data-label="Refunds">{formatRs(row.refunds)}</td>
+                              <td className="fin-num" data-label="Guests paid">{formatRs(row.revenue)}</td>
+                              <td className="fin-num fin-commission" data-label="Commission">{formatRs(row.commission)}</td>
+                              <td className="fin-num" data-label="VAT">{formatRs(row.taxes)}</td>
+                              <td className="fin-num" data-label="Memberships">{formatRs(row.memberships)}</td>
+                              <td className="fin-num fin-refund-amt" data-label="Refunds sent">{formatRs(row.refunds)}</td>
                             </tr>
                           ))}
                         </tbody>
+                        <tfoot>
+                          <tr>
+                            <th scope="row">Total</th>
+                            <td className="fin-num">{reportData.reduce((s, r) => s + r.bookings, 0)}</td>
+                            <td className="fin-num">{formatRs(reportData.reduce((s, r) => s + r.revenue, 0))}</td>
+                            <td className="fin-num fin-commission">{formatRs(reportData.reduce((s, r) => s + r.commission, 0))}</td>
+                            <td className="fin-num">{formatRs(reportData.reduce((s, r) => s + r.taxes, 0))}</td>
+                            <td className="fin-num">{formatRs(reportData.reduce((s, r) => s + r.memberships, 0))}</td>
+                            <td className="fin-num fin-refund-amt">{formatRs(reportData.reduce((s, r) => s + r.refunds, 0))}</td>
+                          </tr>
+                        </tfoot>
                       </table>
                     </div>
                   )}
@@ -669,28 +559,16 @@ const Finance = () => {
         )}
 
         <DeleteConfirmModal
-          isOpen={!!deleteCommissionTarget}
-          onClose={() => setDeleteCommissionTarget(null)}
-          onConfirm={handleDeleteCommission}
-          title="Delete Commission Rule"
-          message="This will permanently remove this commission rule."
-          itemName={deleteCommissionTarget?.name}
-          confirmText="Delete Rule"
-          isDeleting={isDeleting}
-        />
-
-        <DeleteConfirmModal
           isOpen={!!confirmAction}
-          onClose={() => { if (!busyId) setConfirmAction(null); }}
+          onClose={() => setConfirmAction(null)}
           onConfirm={runConfirmedAction}
+          isDeleting={!!busyId}
           title={CONFIRM_COPY[`${confirmAction?.kind}:${confirmAction?.status}`]?.title}
-          message="Please confirm this step."
+          message="Please confirm this money action."
           itemName={confirmAction?.name}
           confirmText={CONFIRM_COPY[`${confirmAction?.kind}:${confirmAction?.status}`]?.confirmText}
           confirmIcon={CONFIRM_COPY[`${confirmAction?.kind}:${confirmAction?.status}`]?.icon}
           warningText={CONFIRM_COPY[`${confirmAction?.kind}:${confirmAction?.status}`]?.warning}
-          busyText="Saving..."
-          isDeleting={!!busyId}
         />
       </div>
     </SuperAdminLayout>

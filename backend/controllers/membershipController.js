@@ -9,7 +9,7 @@ import { initiateMembershipWallet, isWallet } from '../services/walletPaymentSer
 import { initiateCardMembership, finalizeCardPayment } from '../services/cardPaymentService.js';
 import {
   getMyMembershipState, getMemberDiscount, getPaymentOptions, submitBankTransfer, describePurchase,
-  approveBankPurchase, rejectBankPurchase, cancelMembership, extendMembership, resolveReviewPurchase, listPurchases,
+  approveBankPurchase, rejectBankPurchase, cancelMembership, extendMembership, resolveReviewPurchase, listPurchases, purchaseProofImage,
 } from '../services/membershipService.js';
 
 const noStore = (res) => res.set('Cache-Control', 'no-store');
@@ -28,14 +28,14 @@ export const myMembership = asyncHandler(async (req, res) => {
 });
 
 export const purchase = asyncHandler(async (req, res) => {
-  const { tierId, paymentMethod, reference } = req.body || {};
+  const { tierId, paymentMethod, reference, proofId } = req.body || {};
   noStore(res);
   if (isWallet(paymentMethod)) {
     return res.json(await initiateMembershipWallet({ user: req.user, tierId, gateway: paymentMethod, idempotencyKey: req.get('Idempotency-Key') }));
   }
   if (paymentMethod === 'card') return res.json(await initiateCardMembership({ user: req.user, tierId }));
   if (paymentMethod === 'bank-transfer') {
-    const { purchase: created, account } = await submitBankTransfer({ user: req.user, tierId, reference });
+    const { purchase: created, account } = await submitBankTransfer({ user: req.user, tierId, reference, proofId });
     return res.status(201).json({ success: true, method: 'bank-transfer', purchase: created, account });
   }
   throw new AppError('Choose a payment method', 400);
@@ -126,4 +126,10 @@ export const saveBankAccount = asyncHandler(async (req, res) => {
   await PlatformSettings.findByIdAndUpdate('singleton', { $set: { membershipBankAccount: account, updatedBy: req.user._id } }, { upsert: true });
   await logAudit(req.user._id, 'update_membership_bank_account', 'platformSettings', 'singleton', before, account, req);
   res.json({ success: true, message: 'Bank account saved.', data: account });
+});
+
+export const adminProof = asyncHandler(async (req, res) => {
+  const { data, contentType } = await purchaseProofImage(req.params.id);
+  res.set('Cache-Control', 'private, no-store');
+  res.type(contentType).send(data);
 });

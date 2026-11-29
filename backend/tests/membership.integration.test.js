@@ -34,6 +34,10 @@ test('memberships against an owned ephemeral replica set', { timeout: 600000 }, 
         const wallet = await import('../services/walletPaymentService.js');
         const cards = await import('../services/cardPaymentService.js');
         const members = await import('../services/membershipService.js');
+        const { PaymentProof } = await import('../models/paymentProof.schema.js');
+        const proofOf = async (owner) => String((await PaymentProof.create({ user: owner._id, data: Buffer.from('png'), contentType: 'image/png' }))._id);
+        // Every bank transfer carries the member's screenshot unless a test says otherwise.
+        const submitWithProof = async (args) => members.submitBankTransfer({ proofId: await proofOf(args.user), ...args });
         const { bookingQuote } = await import('../utils/paymentMoney.js');
         const { Membership } = await import('../models/Membership.model.js');
         const { MembershipPurchase: Purchase } = await import('../models/membershipPurchase.schema.js');
@@ -225,17 +229,23 @@ test('memberships against an owned ephemeral replica set', { timeout: 600000 }, 
 
         await scenario('bank transfer: needs an account, a real reference, and is reviewed by a person', async ({ user, admin, stranger, tier }) => {
           const gold = await tier();
-          await assert.rejects(members.submitBankTransfer({ user, tierId: String(gold._id), reference: 'REF-12345' }), /not available/);
+          await assert.rejects(submitWithProof({ user, tierId: String(gold._id), reference: 'REF-12345' }), /not available/);
           await enableBank();
-          await assert.rejects(members.submitBankTransfer({ user, tierId: String(gold._id), reference: '12' }), /reference number/);
-          await assert.rejects(members.submitBankTransfer({ user, tierId: String(gold._id), reference: '<script>alert(1)</script>' }), /reference number/);
-          const sent = await members.submitBankTransfer({ user, tierId: String(gold._id), reference: ' REF-12345 ' });
+          await assert.rejects(submitWithProof({ user, tierId: String(gold._id), reference: '12' }), /reference number/);
+          await assert.rejects(submitWithProof({ user, tierId: String(gold._id), reference: '<script>alert(1)</script>' }), /reference number/);
+          await assert.rejects(members.submitBankTransfer({ user, tierId: String(gold._id), reference: 'REF-12345' }), /screenshot/);
+          await assert.rejects(members.submitBankTransfer({ user, tierId: String(gold._id), reference: 'REF-12345', proofId: await proofOf(stranger) }), /screenshot/,
+            'someone else\'s screenshot cannot be used');
+          const sent = await submitWithProof({ user, tierId: String(gold._id), reference: ' REF-12345 ' });
           assert.equal(sent.purchase.status, 'awaiting_verification');
+          const listed = (await members.listPurchases({ status: 'awaiting_verification' })).items[0];
+          assert.equal(listed.proofPath, `/superadmin/memberships/${sent.purchase.id}/proof`, 'the superadmin can open the screenshot');
+          assert.equal((await members.purchaseProofImage(sent.purchase.id)).data.toString(), 'png');
           assert.equal(sent.purchase.bankReference, 'REF-12345');
           assert.equal(sent.account.accountNumber, 'SH1234567890');
           assert.equal(await members.getMemberDiscount(user._id), null, 'No discount until the transfer is approved');
-          await assert.rejects(members.submitBankTransfer({ user, tierId: String(gold._id), reference: 'REF-99999' }), /waiting for StayHaven/);
-          await assert.rejects(members.submitBankTransfer({ user: stranger, tierId: String(gold._id), reference: 'ref-12345' }), /already submitted/);
+          await assert.rejects(submitWithProof({ user, tierId: String(gold._id), reference: 'REF-99999' }), /waiting for StayHaven/);
+          await assert.rejects(submitWithProof({ user: stranger, tierId: String(gold._id), reference: 'ref-12345' }), /already submitted/);
           const purchaseId = sent.purchase.id;
           const approved = await members.approveBankPurchase(purchaseId, admin._id);
           assert.equal(approved.status, 'active');
@@ -248,7 +258,7 @@ test('memberships against an owned ephemeral replica set', { timeout: 600000 }, 
         await scenario('bank transfer: a rejection tells the guest why and frees them to try again', async ({ user, admin, tier }) => {
           const gold = await tier();
           await enableBank();
-          const sent = await members.submitBankTransfer({ user, tierId: String(gold._id), reference: 'WRONG-111' });
+          const sent = await submitWithProof({ user, tierId: String(gold._id), reference: 'WRONG-111' });
           await assert.rejects(members.rejectBankPurchase(sent.purchase.id, admin._id, ' '), /short reason/);
           const rejected = await members.rejectBankPurchase(sent.purchase.id, admin._id, 'No such transfer in the statement');
           assert.equal(rejected.status, 'rejected');
@@ -256,13 +266,13 @@ test('memberships against an owned ephemeral replica set', { timeout: 600000 }, 
           assert.equal(state.active, null);
           assert.equal(state.pending, null);
           assert.equal(state.history[0].rejectReason, 'No such transfer in the statement');
-          const retry = await members.submitBankTransfer({ user, tierId: String(gold._id), reference: 'WRONG-111' });
+          const retry = await submitWithProof({ user, tierId: String(gold._id), reference: 'WRONG-111' });
           assert.equal(retry.purchase.status, 'awaiting_verification');
         });
 
         await scenario('two admins approving the same transfer activate it once', async ({ user, admin, tier }) => {
           await enableBank();
-          const sent = await members.submitBankTransfer({ user, tierId: String((await tier())._id), reference: 'RACE-0001' });
+          const sent = await submitWithProof({ user, tierId: String((await tier())._id), reference: 'RACE-0001' });
           const results = await Promise.allSettled([members.approveBankPurchase(sent.purchase.id, admin._id), members.approveBankPurchase(sent.purchase.id, admin._id)]);
           assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
           assert.equal(await Purchase.countDocuments({ user: user._id, status: 'active' }), 1);
@@ -302,7 +312,7 @@ test('memberships against an owned ephemeral replica set', { timeout: 600000 }, 
           await enableBank();
           await settle(await buy(user, await tier()));
           const other = await User.create({ fullname: 'Sita Rai', username: 'sita-rai', email: 'sita@x.test', password: 'isolated-tests-only' });
-          await members.submitBankTransfer({ user: other, tierId: String((await Membership.findOne())._id), reference: 'SITA-5555' });
+          await submitWithProof({ user: other, tierId: String((await Membership.findOne())._id), reference: 'SITA-5555' });
           const all = await members.listPurchases({});
           assert.equal(all.total, 2);
           assert.deepEqual(all.stats, { activeMembers: 1, awaitingVerification: 1, revenue: 1500 });
