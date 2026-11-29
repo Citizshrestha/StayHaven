@@ -1,5 +1,5 @@
-// Platform (superadmin) finance helpers: one commission/tax/payout formula for
-// the dashboard, finance pages, payouts and exports, computed in integer paisa
+// Platform (superadmin) finance helpers: one commission/tax formula for the
+// dashboard, finance pages, hotel bills and exports, computed in integer paisa
 // so totals don't drift (Rs. 3,390.50 stays 339050 paisa end to end).
 import { PlatformSettings } from "../models/platformSettings.model.js";
 import { Commission } from "../models/commission.model.js";
@@ -27,7 +27,7 @@ export const getCommissionRate = async () => {
   return Number.isFinite(rate) && rate >= 0 && rate <= 100 ? rate : fallback;
 };
 
-/** Splits a gross amount (paisa) into commission, VAT on commission and hotel net payout. */
+/** Splits a gross amount (paisa) into commission, VAT on commission and what the hotel keeps. */
 export const splitGross = (grossPaisa, ratePercent) => {
   const commission = Math.round((grossPaisa * ratePercent) / 100);
   const taxes = Math.round((commission * COMMISSION_VAT_RATE) / 100);
@@ -56,19 +56,14 @@ export const parseDate = (value) => {
 // bookings carry no StayHaven commission.
 export const STAYHAVEN_SOURCES = ["web", "mobile"];
 // Guests pay hotels directly (the hotel's own Khalti / eSewa, bank, QR or the
-// desk). Card payments run through StayHaven's Stripe account, so they are not
-// offered for a hotel's bookings, food or bills; memberships may still use them.
-// ALLOW_HOTEL_CARD_PAYMENTS=true turns cards back on: StayHaven then collects
-// those payments and pays the hotel through Finance → Payouts.
-export const HOTEL_CARD_REFUSAL = "Card payments are not available for hotel bookings or bills. Pay with Khalti, eSewa, bank transfer or QR, or at the hotel.";
-export const hotelCardPaymentsAllowed = () => process.env.ALLOW_HOTEL_CARD_PAYMENTS === "true";
+// desk). StayHaven never holds a hotel's money; it bills its commission monthly.
 export const COMMISSION_BOOKING_FIELDS = "hotel totalAmount bookingSource paymentMethod paymentCollector priceBreakdown createdAt";
 const ONLINE_METHOD = /^(esewa|khalti|card|stripe|online)/i;
 
 export const isStayHavenBooking = (b) => STAYHAVEN_SOURCES.includes(b?.bookingSource || "web");
 // Money StayHaven itself received; everything else went to the hotel. Bookings
-// now record who collected (online payments go to the hotel's own account).
-// Older bookings don't: their online payments went through StayHaven.
+// now record who collected (always the hotel's own account). Old test bookings
+// from before that paid online to StayHaven, and are left out of hotel bills.
 export const isCollectedByStayHaven = (b) => {
   if (!isStayHavenBooking(b)) return false;
   if (b?.paymentCollector) return b.paymentCollector === "stayhaven";

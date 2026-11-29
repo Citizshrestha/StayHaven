@@ -70,7 +70,7 @@
                 │   External Services    │
                 │   - Cloudinary (CDN)   │
                 │   - SendGrid (Email)   │
-                │   - Stripe (Payments)  │
+                │   - Khalti / eSewa     │
                 └────────────────────────┘
 ```
 
@@ -428,9 +428,10 @@ CLOUDINARY_API_SECRET=your_api_secret
 SENDGRID_API_KEY=your_sendgrid_api_key
 SENDGRID_FROM_EMAIL=noreply@stayhaven.com
 
-# Stripe
-STRIPE_SECRET_KEY=sk_live_...
-STRIPE_WEBHOOK_SECRET=whsec_...
+# Khalti / eSewa
+KHALTI_SECRET_KEY=live_secret_key_...
+ESEWA_SECRET_KEY=your_esewa_secret_key
+ESEWA_PRODUCT_CODE=your_esewa_product_code
 
 # Google OAuth
 GOOGLE_CLIENT_ID=your_google_client_id
@@ -449,9 +450,6 @@ LOG_LEVEL=info
 ```env
 # API URL
 VITE_API_URL=https://stayhaven.com/api
-
-# Stripe
-VITE_STRIPE_PUBLIC_KEY=pk_live_...
 
 # Google OAuth
 VITE_GOOGLE_CLIENT_ID=your_google_client_id

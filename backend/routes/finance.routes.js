@@ -6,12 +6,6 @@ import {
   getRevenueByHotel,
   getRevenueBreakdown,
   getPaymentMethodMix,
-  getPayouts,
-  createPayout,
-  updatePayoutStatus,
-  getRefunds,
-  createRefund,
-  updateRefundStatus,
   getCommissionRules,
   createCommissionRule,
   updateCommissionRule,
@@ -31,14 +25,6 @@ router.get("/revenue/summary", getRevenueSummary);
 router.get("/revenue/by-hotel", getRevenueByHotel);
 router.get("/revenue/breakdown", getRevenueBreakdown);
 router.get("/payment-methods", getPaymentMethodMix);
-
-router.get("/payouts", getPayouts);
-router.post("/payouts", createPayout);
-router.put("/payouts/:id/status", updatePayoutStatus);
-
-router.get("/refunds", getRefunds);
-router.post("/refunds", createRefund);
-router.put("/refunds/:id/status", updateRefundStatus);
 
 router.get("/commission-rules", getCommissionRules);
 router.post("/commission-rules", createCommissionRule);

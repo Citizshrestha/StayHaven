@@ -11,7 +11,7 @@ import {
   Users, TrendingUp, CheckCircle, AlertTriangle,
   Sparkles, Coffee, Wrench, ChevronRight,
   FileText, Zap, Building2, UtensilsCrossed, ConciergeBell,
-  X, Send, MessageCircle, Phone, PhoneOff
+  X, Send, MessageCircle
 } from 'lucide-react';
 import {
   NewBookingModal, WalkInGuestModal,
@@ -377,7 +377,6 @@ const DashboardContent = ({ onNavigate, focusRequest = null, command = null }) =
   const [msgText, setMsgText] = useState('');
   const [messages, setMessages] = useState([]);
   const [activeRoomFilter, setActiveRoomFilter] = useState('all');
-  const [callingChannel, setCallingChannel] = useState(null);
   const [_contacts, setContacts] = useState({ waiters: [], chefs: [], receptionists: [], managers: [] });
   const socketRef = useRef(null);
   const msgBodyRef = useRef(null);
@@ -430,18 +429,6 @@ const DashboardContent = ({ onNavigate, focusRequest = null, command = null }) =
       setMessages(prev => [...prev, msg]);
     });
 
-
-    // Subscribe to incoming calls
-    const unsubscribeCalls = subscribe('incoming-call', (callData) => {
-      // Show browser notification for calls
-      if (Notification?.permission === 'granted') {
-        new Notification(`📞 Incoming call from ${callData.sender?.fullname}`, {
-          body: `Channel: ${callData.channel}`,
-          icon: '/favicon.ico',
-        });
-      }
-    });
-
     // Guest requests (portal + room QR) arrive and change in real time.
     const refreshRequests = () => {
       receptionApi.getGuestRequests()
@@ -456,7 +443,6 @@ const DashboardContent = ({ onNavigate, focusRequest = null, command = null }) =
 
     return () => {
       unsubscribeMessages();
-      unsubscribeCalls();
       unsubscribeNewRequest();
       unsubscribeRequestUpdate();
     };
@@ -721,28 +707,6 @@ const DashboardContent = ({ onNavigate, focusRequest = null, command = null }) =
   };
 
   // ── Initiate Call ──
-  const handleCall = async (channel) => {
-    if (!isLoggedIn) {
-      toast.info('Please log in to use calling features', {
-        autoClose: 3000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        pauseOnHover: true,
-        draggable: true,
-        theme: isDark ? 'dark' : 'light',
-      });
-      return;
-    }
-    setCallingChannel(channel);
-    try {
-      await msgService.initiateCall({ channel, hotelId });
-      // Auto-end after 30 seconds (demo)
-      setTimeout(() => setCallingChannel(null), 30000);
-    } catch {
-      setCallingChannel(null);
-    }
-  };
-
   // ── Data (fetched from API via state) ──
 
   const quickActions = [
@@ -1111,14 +1075,6 @@ const DashboardContent = ({ onNavigate, focusRequest = null, command = null }) =
               })()}
             </div>
             <div className="sh-msg-input-area">
-              <button
-                className="sh-topbar-btn"
-                style={{ width: 40, height: 40, minWidth: 40, borderRadius: '50%', background: callingChannel === msgRecipient ? 'var(--accent-red)' : 'transparent', color: callingChannel === msgRecipient ? 'white' : 'var(--text-secondary)' }}
-                onClick={() => callingChannel === msgRecipient ? setCallingChannel(null) : handleCall(msgRecipient)}
-                title={callingChannel === msgRecipient ? 'End Call' : `Call ${msgRecipient}`}
-              >
-                {callingChannel === msgRecipient ? <PhoneOff size={16} /> : <Phone size={16} />}
-              </button>
               <input
                 className="sh-msg-input"
                 placeholder={`Message ${msgRecipient === 'guest' ? 'Guest' : msgRecipient === 'waiter' ? 'Waiter' : 'Chef'}...`}

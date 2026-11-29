@@ -76,12 +76,6 @@ import {
   enqueueOperation,
   syncOperations,
   getPendingOperations,
-  // Shift Handover
-  closeShift,
-  getCurrentShiftSummary,
-  getShiftHistory,
-  getShiftById,
-  acknowledgeShift,
 } from "../controllers/receptionController.js";
 import {
   bulkCheckIn,
@@ -126,7 +120,6 @@ import {
   listFieldRooms,
 } from "../controllers/fieldTasksController.js";
 import {
-  createPaymentIntent,
   confirmPayment,
   processRefund,
   getPendingRefunds,
@@ -144,13 +137,6 @@ import { attachReceptionScope } from "../controllers/receptionScope.js";
 import { listHotelRefunds, markRefundReturned } from "../controllers/hotelRefundController.js";
 
 const router = Router();
-
-// NOTE: the Stripe webhook (POST /payments/webhook) is registered directly
-// in server.js, BEFORE the global express.json() body parser, because
-// Stripe signature verification requires the raw request body — by the
-// time a request reaches this router the global JSON parser has already
-// consumed and parsed req.body, which breaks signature verification. See
-// server.js and controllers/paymentController.js (handleStripeWebhook).
 
 // ════════════════════════════════════════════════════════════════════════════
 // GLOBAL MIDDLEWARE FOR AUTHENTICATED ROUTES
@@ -642,15 +628,6 @@ router.post(
 // PAYMENT PROCESSING (Payment limiter for financial operations)
 // ═════════════════════════════════════════════════════════════════════════════
 
-// Create Stripe payment intent
-router.post(
-  "/payments/intent",
-  paymentLimiter,
-  authorize("receptionist", "manager", "hoteladmin", "owner"),
-  paymentValidation.createIntent,
-  createPaymentIntent
-);
-
 // Confirm payment and create transaction
 router.post(
   "/payments/confirm",
@@ -882,49 +859,6 @@ router.get(
   "/activity",
   authorize("receptionist", "manager", "hoteladmin", "owner"),
   getActivityLog
-);
-
-// ═════════════════════════════════════════════════════════════════════════════
-// SHIFT HANDOVER
-// ═════════════════════════════════════════════════════════════════════════════
-
-// Close current shift with report, pending tasks, incidents
-router.post(
-  "/shifts/close",
-  receptionWriteLimiter,
-  authorize("receptionist", "manager", "hoteladmin", "owner"),
-  idempotencyGuard,
-  closeShift
-);
-
-// Live summary of the current shift (auto-aggregated)
-router.get(
-  "/shifts/current",
-  authorize("receptionist", "manager", "hoteladmin", "owner"),
-  getCurrentShiftSummary
-);
-
-// Paginated history of past shift reports
-router.get(
-  "/shifts/history",
-  authorize("receptionist", "manager", "hoteladmin", "owner"),
-  queryValidation.pagination,
-  getShiftHistory
-);
-
-// Single shift report
-router.get(
-  "/shifts/:id",
-  authorize("receptionist", "manager", "hoteladmin", "owner"),
-  getShiftById
-);
-
-// Incoming receptionist acknowledges the handover
-router.patch(
-  "/shifts/:id/acknowledge",
-  receptionWriteLimiter,
-  authorize("receptionist", "manager", "hoteladmin", "owner"),
-  acknowledgeShift
 );
 
 export default router;

@@ -1,8 +1,6 @@
 import mongoose from "mongoose";
 import { Booking } from "../models/booking.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
-import { Payout } from "../models/payout.model.js";
-import { Refund } from "../models/refund.model.js";
 import { Commission } from "../models/commission.model.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { HotelBill } from "../models/hotelBill.schema.js";
@@ -17,7 +15,6 @@ import {
   sumPaisa,
   commissionPricer,
   getCommissionRate,
-  isCollectedByStayHaven,
   STAYHAVEN_SOURCES,
   COMMISSION_BOOKING_FIELDS,
   parseDate,
@@ -63,9 +60,7 @@ export const getFinanceOverview = async (req, res) => {
     const { startDate, endDate } = resolveFinanceDateRange(req.query);
     const now = new Date();
 
-    const [pendingPayouts, outstandingRefunds, failedPayments, bookings, pricer, openBills, memberships] = await Promise.all([
-      Payout.find({ status: { $in: ["pending", "scheduled", "processing"] } }).select("netPayout").lean(),
-      Refund.find({ status: { $in: ["requested", "under_review", "approved"] }, payer: { $ne: "hotel" } }).select("amount").lean(),
+    const [failedPayments, bookings, pricer, openBills, memberships] = await Promise.all([
       PaymentTransaction.find({ createdAt: { $gte: startDate, $lte: endDate }, status: "failed" }).select("amount").lean(),
       Booking.find(platformMatch(startDate, endDate)).select(COMMISSION_BOOKING_FIELDS).lean(),
       commissionPricer(endDate),
@@ -89,15 +84,6 @@ export const getFinanceOverview = async (req, res) => {
           membershipSales: {
             amount: fromPaisa(memberships.reduce((sum, m) => sum + (m.pricePaisa || 0), 0)),
             count: memberships.length,
-          },
-          // Money StayHaven itself received for a hotel (older online payments).
-          pendingPayouts: {
-            count: pendingPayouts.length,
-            amount: fromPaisa(sumPaisa(pendingPayouts, (p) => p.netPayout)),
-          },
-          outstandingRefunds: {
-            count: outstandingRefunds.length,
-            amount: fromPaisa(sumPaisa(outstandingRefunds, (r) => r.amount)),
           },
           failedPayments: {
             count: failedPayments.length,
@@ -217,8 +203,6 @@ export const getRevenueByHotel = async (req, res) => {
           commissionRate: pricer.rateFor(item._id),
           taxes: fromPaisa(split.taxes),
           netPayout: fromPaisa(split.net),
-          // Who holds the guests' money: the hotel (paid directly) or StayHaven (older online payments).
-          collectedByStayHaven: fromPaisa(sumPaisa(list.filter(isCollectedByStayHaven), (b) => b.totalAmount)),
           avgBookingValue: fromPaisa(Math.round(split.gross / item.bookingCount)),
         };
       }),
@@ -330,311 +314,6 @@ export const getPaymentMethodMix = async (req, res) => {
     res.json({ success: true, data: result });
   } catch (error) {
     serverError(res, "Failed to fetch payment method mix", error);
-  }
-};
-
-const PAYOUT_STATUSES = ["pending", "processing", "completed", "failed", "scheduled"];
-const REFUND_STATUSES = ["requested", "under_review", "approved", "processed", "rejected", "chargeback"];
-
-// Shared filter parsing for the payout/refund lists. Returns null after
-// sending a 400 when an input is malformed.
-const buildListQuery = (req, res, statuses, dateField) => {
-  const { status, hotelId, dateFrom, dateTo } = req.query;
-  const query = {};
-  if (status) {
-    if (!statuses.includes(status)) return badRequest(res, "Invalid status filter") && null;
-    query.status = status;
-  }
-  if (hotelId) {
-    if (!isObjectId(hotelId)) return badRequest(res, "Invalid hotel id") && null;
-    query.hotel = hotelId;
-  }
-  const from = parseDate(dateFrom);
-  const to = parseDate(dateTo);
-  if (from === undefined || to === undefined) return badRequest(res, "Invalid date filter") && null;
-  if (from || to) {
-    query[dateField] = {};
-    if (from) query[dateField].$gte = from;
-    if (to) query[dateField].$lte = to;
-  }
-  return query;
-};
-
-export const getPayouts = async (req, res) => {
-  try {
-    const query = buildListQuery(req, res, PAYOUT_STATUSES, "createdAt");
-    if (!query) return;
-    const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 10, maxLimit: 100 });
-
-    const [payouts, total] = await Promise.all([
-      Payout.find(query).populate("hotel", "name").sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
-      Payout.countDocuments(query),
-    ]);
-
-    res.json({ success: true, data: payouts, total, page, limit });
-  } catch (error) {
-    serverError(res, "Failed to fetch payouts", error);
-  }
-};
-
-export const createPayout = async (req, res) => {
-  try {
-    const { hotelId, periodFrom, periodTo, scheduledFor } = req.body;
-
-    if (!hotelId || !periodFrom || !periodTo) {
-      return badRequest(res, "Hotel ID, period from, and period to are required");
-    }
-    if (!isObjectId(hotelId)) return badRequest(res, "Invalid hotel id");
-    const from = parseDate(periodFrom);
-    const to = parseDate(periodTo);
-    const scheduled = parseDate(scheduledFor);
-    if (!from || !to) return badRequest(res, "Invalid payout period dates");
-    if (from > to) return badRequest(res, "Period start must be before period end");
-    if (scheduled === undefined) return badRequest(res, "Invalid scheduled date");
-
-    // A booking may be paid out only once: reject any period that overlaps an
-    // existing (non-failed) payout for the same hotel. Failed payouts are
-    // retried through their status (failed -> pending), not re-created.
-    const overlapping = await Payout.exists({
-      hotel: hotelId,
-      status: { $ne: "failed" },
-      "period.from": { $lte: to },
-      "period.to": { $gte: from },
-    });
-    if (overlapping) {
-      return res.status(409).json({ success: false, message: "A payout already covers part of this period for this hotel" });
-    }
-
-    const [checkedOut, pricer] = await Promise.all([
-      Booking.find({
-        hotel: hotelId,
-        checkOut: { $gte: from, $lte: to },
-        status: "Checked-Out",
-        paymentStatus: "paid",
-      })
-        .select(COMMISSION_BOOKING_FIELDS)
-        .lean(),
-      commissionPricer(to),
-    ]);
-    // A payout hands over only money StayHaven itself received online. Stays the
-    // hotel was paid for directly are billed on the monthly StayHaven bill instead.
-    const bookings = checkedOut.filter(isCollectedByStayHaven);
-    if (!bookings.length) {
-      return badRequest(res, "No online-paid stays checked out in this period, so there is nothing to pay out");
-    }
-    const split = pricer.totalsRupees(bookings);
-
-    const payout = new Payout({
-      hotel: hotelId,
-      period: { from, to },
-      totalBookings: bookings.length,
-      grossRevenue: split.gross,
-      platformCommission: split.commission,
-      taxes: split.taxes,
-      netPayout: split.net,
-      currency: "NPR",
-      status: scheduled ? "scheduled" : "pending",
-      scheduledFor: scheduled || null,
-      createdBy: req.user._id,
-    });
-
-    try {
-      await payout.save();
-    } catch (error) {
-      // Unique (hotel, period) index: a concurrent double-submit lost the race.
-      if (error?.code === 11000) {
-        return res.status(409).json({ success: false, message: "A payout for this hotel and period already exists" });
-      }
-      throw error;
-    }
-
-    await logAudit(req.user._id, "create_payout", "payout", payout._id, null, payout.toObject(), req);
-
-    res.json({ success: true, message: "Payout created successfully", data: payout });
-  } catch (error) {
-    serverError(res, "Failed to create payout", error);
-  }
-};
-
-const PAYOUT_TRANSITIONS = {
-  pending: ["processing", "scheduled"],
-  scheduled: ["processing"],
-  processing: ["completed", "failed"],
-  completed: [],
-  failed: ["pending"],
-};
-
-export const updatePayoutStatus = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { status, transactionRef, notes } = req.body;
-
-    if (!isObjectId(id)) return badRequest(res, "Invalid payout id");
-    if (typeof status !== "string" || !PAYOUT_STATUSES.includes(status)) return badRequest(res, "Invalid payout status");
-    if (transactionRef !== undefined && (typeof transactionRef !== "string" || transactionRef.length > 100)) {
-      return badRequest(res, "Transaction reference must be a string of at most 100 characters");
-    }
-    if (notes !== undefined && (typeof notes !== "string" || notes.length > 1000)) {
-      return badRequest(res, "Notes must be a string of at most 1000 characters");
-    }
-
-    const payout = await Payout.findById(id).lean();
-    if (!payout) return res.status(404).json({ success: false, message: "Payout not found" });
-
-    // Someone else already moved it to this status (e.g. two admins clicking
-    // "mark paid" together): that is a conflict, not a bad request.
-    if (payout.status === status) {
-      return res.status(409).json({ success: false, message: `This payout is already ${status}. Refresh to see the latest state.` });
-    }
-    if (!PAYOUT_TRANSITIONS[payout.status]?.includes(status)) {
-      return badRequest(res, `Cannot transition from ${payout.status} to ${status}`);
-    }
-
-    const set = { status };
-    if (transactionRef) set.transactionRef = transactionRef.trim();
-    if (notes) set.notes = notes;
-    if (status === "completed") set.processedAt = new Date();
-
-    // Compare-and-set on the status we validated against, so two admins
-    // approving / marking paid at the same time can only succeed once.
-    const updated = await Payout.findOneAndUpdate({ _id: id, status: payout.status }, { $set: set }, { new: true, runValidators: true });
-    if (!updated) {
-      return res.status(409).json({ success: false, message: "This payout was updated by someone else. Refresh and try again." });
-    }
-
-    await logAudit(req.user._id, "update_payout_status", "payout", updated._id, payout, updated.toObject(), req);
-
-    res.json({ success: true, message: "Payout status updated successfully", data: updated });
-  } catch (error) {
-    serverError(res, "Failed to update payout status", error);
-  }
-};
-
-export const getRefunds = async (req, res) => {
-  try {
-    const query = buildListQuery(req, res, REFUND_STATUSES, "requestedAt");
-    if (!query) return;
-    const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 10, maxLimit: 100 });
-
-    const [refunds, total] = await Promise.all([
-      Refund.find(query)
-        .populate("booking", "bookingId")
-        .populate("hotel", "name")
-        .populate("guest", "fullname email")
-        .sort({ requestedAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      Refund.countDocuments(query),
-    ]);
-
-    res.json({ success: true, data: refunds, total, page, limit });
-  } catch (error) {
-    serverError(res, "Failed to fetch refunds", error);
-  }
-};
-
-const REFUND_REASONS = Refund.schema.path("reason").enumValues;
-
-export const createRefund = async (req, res) => {
-  try {
-    const { bookingId, amount, reason, reasonDetail } = req.body;
-
-    if (!bookingId || amount === undefined || !reason) {
-      return badRequest(res, "Booking ID, amount, and reason are required");
-    }
-    if (!isObjectId(bookingId)) return badRequest(res, "Invalid booking id");
-    const amountNumber = typeof amount === "number" ? amount : typeof amount === "string" && amount.trim() ? Number(amount) : NaN;
-    if (!Number.isFinite(amountNumber) || amountNumber <= 0 || Math.round(amountNumber * 100) !== Number((amountNumber * 100).toFixed(6))) {
-      return badRequest(res, "Amount must be a positive number with at most two decimals");
-    }
-    if (!REFUND_REASONS.includes(reason)) return badRequest(res, "Invalid refund reason");
-    if (reasonDetail !== undefined && (typeof reasonDetail !== "string" || reasonDetail.length > 1000)) {
-      return badRequest(res, "Reason detail must be at most 1000 characters");
-    }
-
-    const booking = await Booking.findById(bookingId);
-    if (!booking) return res.status(404).json({ success: false, message: "Booking not found" });
-
-    if (toPaisa(amountNumber) > toPaisa(booking.totalAmount)) {
-      return badRequest(res, "Refund amount cannot exceed booking amount");
-    }
-
-    const existingRefund = await Refund.findOne({ booking: bookingId, status: { $nin: ["rejected"] } });
-    if (existingRefund) {
-      return badRequest(res, "A refund request already exists for this booking");
-    }
-
-    const refund = new Refund({
-      booking: bookingId,
-      hotel: booking.hotel,
-      guest: booking.user || booking.guest,
-      payer: isCollectedByStayHaven(booking) ? "stayhaven" : "hotel",
-      amount: fromPaisa(toPaisa(amountNumber)),
-      currency: booking.currency || "NPR",
-      reason,
-      reasonDetail,
-      status: "requested",
-    });
-
-    await refund.save();
-
-    await logAudit(req.user._id, "create_refund", "refund", refund._id, null, refund.toObject(), req);
-
-    res.json({ success: true, message: "Refund request created successfully", data: refund });
-  } catch (error) {
-    serverError(res, "Failed to create refund", error);
-  }
-};
-
-const REFUND_TRANSITIONS = {
-  requested: ["under_review", "approved", "rejected"],
-  under_review: ["approved", "rejected"],
-  approved: ["processed", "rejected"],
-  processed: ["chargeback"],
-  rejected: [],
-  chargeback: [],
-};
-
-export const updateRefundStatus = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { status, rejectionReason, khaltiRefRef } = req.body;
-
-    if (!isObjectId(id)) return badRequest(res, "Invalid refund id");
-    if (typeof status !== "string" || !REFUND_STATUSES.includes(status)) return badRequest(res, "Invalid refund status");
-    if (rejectionReason !== undefined && (typeof rejectionReason !== "string" || rejectionReason.length > 1000)) {
-      return badRequest(res, "Rejection reason must be at most 1000 characters");
-    }
-    if (khaltiRefRef !== undefined && (typeof khaltiRefRef !== "string" || khaltiRefRef.length > 100)) {
-      return badRequest(res, "Gateway reference must be at most 100 characters");
-    }
-
-    const refund = await Refund.findById(id).lean();
-    if (!refund) return res.status(404).json({ success: false, message: "Refund not found" });
-
-    // The hotel received this money, so the hotel returns it (Billing & Payments).
-    if (refund.payer === "hotel" && ["approved", "processed"].includes(status)) {
-      return res.status(409).json({ success: false, message: "The hotel received this payment, so the hotel returns it and marks it in its own Billing & Payments." });
-    }
-    if (!REFUND_TRANSITIONS[refund.status]?.includes(status)) {
-      return badRequest(res, `Cannot move a refund from ${refund.status} to ${status}`);
-    }
-
-    const set = { status, processedBy: req.user._id, processedAt: new Date() };
-    if (rejectionReason) set.rejectionReason = rejectionReason;
-    if (khaltiRefRef) set.khaltiRefRef = khaltiRefRef;
-
-    const updated = await Refund.findOneAndUpdate({ _id: id, status: refund.status }, { $set: set }, { new: true, runValidators: true });
-    if (!updated) {
-      return res.status(409).json({ success: false, message: "This refund was updated by someone else. Refresh and try again." });
-    }
-
-    await logAudit(req.user._id, "update_refund_status", "refund", updated._id, refund, updated.toObject(), req);
-
-    res.json({ success: true, message: "Refund status updated successfully", data: updated });
-  } catch (error) {
-    serverError(res, "Failed to update refund status", error);
   }
 };
 
@@ -906,21 +585,19 @@ export const getFinancialReport = async (req, res) => {
     const { format = "json" } = req.query;
     const { startDate, endDate, dayKeys } = resolveFinanceDateRange(req.query);
 
-    const [bookings, refunds, memberships, pricer] = await Promise.all([
+    const [bookings, memberships, pricer] = await Promise.all([
       Booking.find(platformMatch(startDate, endDate)).select(`createdAt ${COMMISSION_BOOKING_FIELDS}`).lean(),
-      Refund.find({ processedAt: { $gte: startDate, $lte: endDate }, status: "processed", payer: { $ne: "hotel" } }).select("processedAt amount").lean(),
       MembershipPurchase.find({ paidAt: { $gte: startDate, $lte: endDate }, status: { $in: ["active", "superseded", "expired", "cancelled"] } }).select("paidAt pricePaisa").lean(),
       commissionPricer(endDate),
     ]);
 
     // One row per Nepal day that had any activity.
-    const days = new Map(dayKeys.map((key) => [key, { items: [], refunds: 0, memberships: 0 }]));
+    const days = new Map(dayKeys.map((key) => [key, { items: [], memberships: 0 }]));
     for (const b of bookings) days.get(nepalDayKey(b.createdAt))?.items.push(b);
-    for (const r of refunds) { const d = days.get(nepalDayKey(r.processedAt)); if (d) d.refunds += toPaisa(r.amount); }
     for (const m of memberships) { const d = days.get(nepalDayKey(m.paidAt)); if (d) d.memberships += m.pricePaisa || 0; }
 
     const report = [...days]
-      .filter(([, d]) => d.items.length || d.refunds || d.memberships)
+      .filter(([, d]) => d.items.length || d.memberships)
       .map(([date, d]) => {
         const split = pricer.totals(d.items);
         return {
@@ -931,15 +608,14 @@ export const getFinancialReport = async (req, res) => {
           taxes: fromPaisa(split.taxes),
           payouts: fromPaisa(split.net),
           memberships: fromPaisa(d.memberships),
-          refunds: fromPaisa(d.refunds),
         };
       });
 
     if (format === "csv") {
       const csv = [
-        "Date (Nepal),Bookings through StayHaven,Booking value (paid to hotels),StayHaven commission,VAT on commission,Hotels keep,Membership sales,Refunds StayHaven returned",
+        "Date (Nepal),Bookings through StayHaven,Booking value (paid to hotels),StayHaven commission,VAT on commission,Hotels keep,Membership sales",
         ...report.map((row) =>
-          [row.date, row.bookings, row.revenue, row.commission, row.taxes, row.payouts, row.memberships, row.refunds].map(csvCell).join(",")
+          [row.date, row.bookings, row.revenue, row.commission, row.taxes, row.payouts, row.memberships].map(csvCell).join(",")
         ),
       ].join("\n");
 

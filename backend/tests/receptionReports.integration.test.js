@@ -65,7 +65,7 @@ test('reception reports honour the period and staff shows real counts', { timeou
     assert.equal(staff.status, 200);
     const hk = staff.body.data.find((s) => String(s._id) === String(cleaner._id));
     assert.equal(hk.tasksCompleted, 1);
-    assert.equal(hk.shiftsThisMonth, 0);
+    assert.equal(hk.shiftsThisMonth, undefined, 'shift handovers are not recorded');
     assert.equal(hk.status, 'off-duty', 'not signed in');
     assert.equal(hk.id, `STF-${String(cleaner._id).slice(-6).toUpperCase()}`);
     assert.equal(hk.rating, undefined);

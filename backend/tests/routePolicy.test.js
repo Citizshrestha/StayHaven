@@ -92,7 +92,7 @@ test('payment limiter is keyed per signed-in user, not per IP (REQ-public-9)', a
 test('booking validation treats empty optional fields as not provided (REQ-public-1)', async () => {
   const { bookingValidation } = await import('../middleware/validation.js');
   const day = (n) => new Date(Date.now() + n * 86400000).toISOString();
-  const base = { hotelId: '507f1f77bcf86cd799439011', roomId: '507f1f77bcf86cd799439012', checkIn: day(2), checkOut: day(4), paymentMethod: 'card' };
+  const base = { hotelId: '507f1f77bcf86cd799439011', roomId: '507f1f77bcf86cd799439012', checkIn: day(2), checkOut: day(4), paymentMethod: 'bank-transfer' };
   const empty = await runValidators(bookingValidation.create, { ...base, guestName: '', guestEmail: '', guestPhone: '', specialRequests: '' });
   assert.equal(empty.status, 200, JSON.stringify(empty.body));
   const bad = await runValidators(bookingValidation.create, { ...base, guestEmail: 'not-an-email' });

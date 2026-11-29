@@ -43,10 +43,6 @@ const footerContentSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
-    newsletterEnabled: {
-      type: Boolean,
-      default: true,
-    },
     isActive: {
       type: Boolean,
       default: true,

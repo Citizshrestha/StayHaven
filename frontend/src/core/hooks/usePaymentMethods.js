@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getPaymentGatewayConfig } from '../api/services/publicBooking.service';
 
-// Online payment methods the server has switched on (eSewa, Khalti, card).
+// Online payment methods the server has switched on (eSewa, Khalti).
 // Public pages list only these, so they never promise a method the
 // booking form cannot offer. Fetched once per page load and shared.
 let cached = null;
@@ -15,7 +15,6 @@ const load = () => {
         const methods = [];
         if (data?.esewa?.enabled) methods.push('eSewa');
         if (data?.khalti?.enabled) methods.push('Khalti');
-        if (data?.stripe?.enabled) methods.push('Card');
         cached = methods;
         return methods;
       })
@@ -27,9 +26,9 @@ const load = () => {
   return pending;
 };
 
-// Joins names as "eSewa, Khalti and card".
+// Joins names as "eSewa and Khalti".
 export const listMethods = (methods) => {
-  const names = methods.map((m) => (m === 'Card' ? 'card' : m));
+  const names = [...methods];
   if (names.length <= 1) return names.join('');
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 };

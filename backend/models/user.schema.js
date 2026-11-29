@@ -100,15 +100,6 @@ const userSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
-    cart: {
-      type: [
-        {
-          hotelId: { type: String, required: true },
-          quantity: { type: Number, default: 1, min: 1 },
-        },
-      ],
-      default: [],
-    },
     refreshToken: {
       type: String,
       default: null,

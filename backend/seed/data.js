@@ -507,12 +507,6 @@ export const FOOTER = {
   socialLinks: [],
 };
 
-export const NEWSLETTER_EMAILS = [
-  "pemba.sherpa@example.com", "rina.karki@example.com", "suman.adhikari@example.com", "olivia.hart@example.com",
-  "kiran.joshi@example.com", "maya.lama@example.com", "dev.bhattarai@example.com", "lena.fischer@example.com",
-  "aarati.pandey@example.com", "rohan.mehta@example.com", "nisha.rai@example.com", "tom.becker@example.com",
-];
-
 export const FEEDBACK = [
   ["Bimala Thapa", "9841567890", "bimala.thapa@example.com", "Kathmandu", "The booking confirmation e-mail arrived instantly and the hotel already had my details at check-in. Very smooth.", "reviewed"],
   ["Peter Lindqvist", "9801998811", "peter.l@example.com", "Stockholm", "Would be great to filter hotels by airport pickup.", "pending"],

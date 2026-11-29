@@ -1,18 +1,11 @@
-import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from "../services/platformFinance.js";
 import mongoose from "mongoose";
-import stripeLib from "stripe";
 import { Booking } from "../models/booking.schema.js";
 import { Invoice } from "../models/invoice.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
-import { Room } from "../models/room.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { ActivityLog } from "../models/activityLog.schema.js";
 import { emitToHotel } from "../config/socket.js";
 import { sendEmail } from "../config/nodemailer.js";
-import { finalizeStripeBookingPayment } from "./webhookController.js";
-import { createStripePaymentIntent, verifyStripePayment } from "../services/paymentGatewayService.js";
-import { CardPaymentAttempt } from "../models/cardPaymentAttempt.schema.js";
-import { finalizeCardPayment } from "../services/cardPaymentService.js";
 import { getReceptionScope, scopeFilter, inScope } from "./receptionScope.js";
 
 const escapeHtml = (value) =>
@@ -28,13 +21,6 @@ const parsePositiveAmount = (value) => {
   if (!Number.isFinite(num) || num <= 0 || num > 100000000) return null;
   return Math.round(num * 100) / 100;
 };
-
-// Only used for webhook signature verification (stripe.webhooks.constructEvent),
-// which needs a Stripe client but never creates or reads real payment data
-// through it. Intent creation and verification go through the hardened
-// paymentGatewayService adapter instead (see createPaymentIntent below), so
-// there is exactly one place that shapes amount/currency for a live charge.
-const stripe = process.env.STRIPE_SECRET_KEY ? stripeLib(process.env.STRIPE_SECRET_KEY) : null;
 
 // Helper: the caller's reception property scope (see receptionScope.js).
 // Company comes from the authenticated user only, never from the query.
@@ -70,72 +56,13 @@ const logActivity = async (data) => {
 };
 
 /**
- * Create a payment intent (Stripe)
- */
-export const createPaymentIntent = async (req, res) => {
-  // A guest's room payment goes to the hotel, not through StayHaven's card account.
-  if (!hotelCardPaymentsAllowed()) return res.status(409).json({ success: false, message: HOTEL_CARD_REFUSAL });
-  try {
-    const { amount, currency = "npr", bookingId, metadata = {} } = req.body;
-    const numericAmount = parsePositiveAmount(amount);
-
-    if (!numericAmount) {
-      return res.status(400).json({ success: false, message: "Valid amount is required" });
-    }
-
-    if (!bookingId || typeof bookingId !== "string" || !mongoose.isValidObjectId(bookingId)) {
-      return res.status(400).json({ success: false, message: "Valid bookingId is required" });
-    }
-
-    // CRITICAL: Validate hotel access before processing payment
-    const booking = await Booking.findById(bookingId).populate("guest");
-    if (!booking) {
-      return res.status(404).json({ success: false, message: "Booking not found" });
-    }
-    // Validate user has access to this booking's hotel
-    await assertHotelAccess(req, booking.hotel);
-
-    // Routed through the same hardened adapter used for guest checkout, so a
-    // reception-side charge gets the same decimal-exact amount parsing,
-    // currency allowlist and live/test key consistency check. There is no
-    // "Stripe not configured" simulated-success fallback here: a staff
-    // member charging a real guest must never be told a charge succeeded
-    // when no gateway actually ran.
-    const result = await createStripePaymentIntent({
-      amount,
-      currency,
-      metadata: {
-        bookingId: bookingId || "",
-        bookingRef: booking?.bookingId || "",
-        guestEmail: booking?.guest?.email || "",
-        ...metadata,
-      },
-    });
-
-    res.json({
-      success: true,
-      data: {
-        clientSecret: result.clientSecret,
-        paymentIntentId: result.paymentIntentId,
-        amount: result.amount,
-        currency: result.currency,
-      },
-    });
-  } catch (err) {
-    console.error("Stripe error:", err);
-    const status = /not configured|Unsupported payment currency|Invalid/.test(err.message) ? 400 : 500;
-    res.status(status).json({ success: false, message: err.message });
-  }
-};
-
-/**
  * Confirm payment and create transaction record
  */
 export const confirmPayment = async (req, res) => {
   const session = await mongoose.startSession();
   try {
     const { userId, userName } = getCtx(req);
-    const { bookingId, amount, paymentIntentId, method = "credit-card", receiptEmail } = req.body;
+    const { bookingId, amount, method = "cash", receiptEmail } = req.body;
     const numericAmount = parsePositiveAmount(amount);
 
     if (!bookingId || typeof bookingId !== "string" || !mongoose.isValidObjectId(bookingId) || !numericAmount) {
@@ -148,16 +75,6 @@ export const confirmPayment = async (req, res) => {
       return res.status(404).json({ success: false, message: "Booking not found" });
     }
     await assertHotelAccess(req, bookingCheck.hotel);
-
-    if (paymentIntentId) {
-      const verified = await verifyStripePayment(paymentIntentId, { amount: numericAmount });
-      if (!verified.settled) {
-        return res.status(400).json({
-          success: false,
-          message: `Stripe payment intent is not settled (status: ${verified.status})`,
-        });
-      }
-    }
 
     let paymentResult;
 
@@ -174,7 +91,7 @@ export const confirmPayment = async (req, res) => {
         type: "capture",
         amount: numericAmount,
         method,
-        reference: paymentIntentId || `MANUAL-${Date.now()}`,
+        reference: `MANUAL-${Date.now()}`,
         status: "captured",
         processedBy: userId,
         processedByName: userName,
@@ -560,104 +477,6 @@ export const getPendingRefunds = async (req, res) => {
     res.status(500).json({ success: false, message: err.message });
   }
 };
-
-/**
- * Handle Stripe webhook
- *
- * SECURITY: this route is mounted in server.js with express.raw() ahead of
- * the global JSON body parser specifically so req.body here is the exact
- * raw byte buffer Stripe signed — constructEvent needs that to verify the
- * signature. Do NOT relax this to trust an unsigned body: without a
- * configured STRIPE_WEBHOOK_SECRET we fail closed (503) rather than
- * process anything, since an unverified webhook body is attacker-controlled.
- */
-export const handleStripeWebhook = async (req, res) => {
-  const sig = req.headers["stripe-signature"];
-  const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET;
-
-  if (!stripe || !endpointSecret) {
-    console.error("Stripe webhook received but Stripe is not configured (missing STRIPE_SECRET_KEY or STRIPE_WEBHOOK_SECRET) — rejecting.");
-    return res.status(503).send("Webhook not configured");
-  }
-
-  let event;
-
-  try {
-    event = stripe.webhooks.constructEvent(req.body, sig, endpointSecret);
-  } catch (err) {
-    console.error("Webhook signature verification failed:", err.message);
-    return res.status(400).send(`Webhook Error: ${err.message}`);
-  }
-
-  try {
-    // Handle the event
-    switch (event.type) {
-      case "payment_intent.succeeded":
-        await handlePaymentIntentSucceeded(event.data.object);
-        break;
-      case "payment_intent.payment_failed":
-        await handlePaymentIntentFailed(event.data.object);
-        break;
-      case "charge.refunded":
-        await handleChargeRefunded(event.data.object);
-        break;
-      default:
-        // Unhandled event type - silently ignore
-        break;
-    }
-
-    res.json({ received: true });
-  } catch (err) {
-    console.error("Webhook handling error:", err);
-    // Respond 500 (not 400) so Stripe retries — the signature was valid,
-    // this is our own processing failure.
-    res.status(500).json({ received: false });
-  }
-};
-
-async function handlePaymentIntentSucceeded(paymentIntent) {
-  const cardAttempt = await CardPaymentAttempt.findOne({ paymentIntentId: paymentIntent.id }).select('_id');
-  if (cardAttempt) {
-    await finalizeCardPayment(paymentIntent.id);
-    return;
-  }
-  // Guest public-booking payments (createBookingWithPayment's "card"
-  // branch) store paymentReference = paymentIntent.id and stay
-  // Pending/unpaid until this succeeds. finalizeStripeBookingPayment is
-  // the single source of truth for marking those bookings paid — it
-  // re-verifies the PaymentIntent with Stripe itself rather than trusting
-  // this event payload, and is idempotent (safe if the client's own
-  // verify-card-payment call already finalized it).
-  const result = await finalizeStripeBookingPayment(paymentIntent.id).catch((err) => {
-    console.error("finalizeStripeBookingPayment failed from webhook:", err.message);
-    return { ok: false, reason: "error" };
-  });
-
-  if (result.ok) return;
-
-  if (result.reason === "booking_not_found") {
-    // Not a guest-booking payment intent — e.g. a staff-confirmed reception
-    // payment (paymentController.confirmPayment), which records its own
-    // PaymentTransaction with reference = paymentIntent.id directly.
-    // Preserve prior behavior for that flow.
-    await PaymentTransaction.updateOne(
-      { reference: paymentIntent.id },
-      { status: "captured", $set: { stripePaymentIntentId: paymentIntent.id } }
-    );
-  }
-}
-
-async function handlePaymentIntentFailed(paymentIntent) {
-  await PaymentTransaction.updateOne(
-    { reference: paymentIntent.id, status: "pending" },
-    { status: "failed" }
-  );
-}
-
-function handleChargeRefunded() {
-  // Handle automatic refund updates from Stripe
-  // Log to application logger if needed
-}
 
 /**
  * Send payment receipt email

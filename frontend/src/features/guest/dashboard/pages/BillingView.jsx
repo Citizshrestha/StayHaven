@@ -1,26 +1,23 @@
 /**
  * Guest Dashboard - Billing View
- * Invoice list, payment history, multi-gateway payment (eSewa/Khalti/Card/Bank)
+ * Invoice list, payment history, and paying a bill to the hotel (eSewa,
+ * Khalti, bank transfer or the hotel's QR).
  *
  * The payment flow (idempotency key, submitLock, gateway gating, redirect /
- * client-confirmation / verification branches and the "creation is not proof
- * of payment" pending state) is behaviour-critical. This file restyles it;
- * the logic in InvoicePaymentModal.handlePay / handleCardConfirmed and the
- * card_return effect is intentionally unchanged.
+ * verification branches and the "creation is not proof of payment" pending
+ * state) is behaviour-critical.
  */
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getPaymentGatewayConfig, getCheckoutIdempotencyKey, rememberPaymentAttempt, redirectToWalletPayment } from '../../../../core/api/services/publicBooking.service';
-import { getGuestInvoices, payOrder, confirmPayment } from '../guestDashboardApi';
+import { getGuestInvoices, payOrder } from '../guestDashboardApi';
 import { useSocket } from '../../../../core/context/SocketContext';
 import { toast } from 'react-toastify';
-import { loadStripe } from '@stripe/stripe-js';
-import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import {
   Receipt, CreditCard, Wallet, CheckCircle2, Clock, AlertTriangle, Loader2, Lock,
-  ExternalLink, Shield, Building2, UtensilsCrossed, BedDouble, RefreshCw, ArrowLeft, Info,
+  ExternalLink, Shield, Building2, UtensilsCrossed, BedDouble, RefreshCw, Info,
 } from 'lucide-react';
 import { cn } from '../../../../core/utils/cn';
 import usePullToRefresh from '../hooks/usePullToRefresh';
@@ -40,11 +37,6 @@ import DirectPaymentPanel from '../../../../shared/components/payments/DirectPay
 import { useDirectPayment, directPaymentOptions, detailsForOption, validateDirectPayment } from '../../../../shared/components/payments/directPaymentData';
 import { paymentChoices, directMethodCopy, directAvailability } from '../../../../shared/components/payments/paymentChoices';
 
-// loadStripe(undefined) throws on import, which broke every page that loaded
-// this chunk when no publishable key is configured.
-const STRIPE_KEY = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
-const stripePromise = typeof STRIPE_KEY === 'string' && STRIPE_KEY ? loadStripe(STRIPE_KEY) : null;
-
 const FILTERS = ['all', 'pending', 'partial', 'overdue', 'paid'];
 const FILTER_LABELS = { all: 'All', pending: 'Pending', partial: 'Partial', overdue: 'Overdue', paid: 'Paid' };
 const INVOICE_LIST_ID = 'invoice-list';
@@ -63,7 +55,6 @@ const BillingView = () => {
   const [invoices, setInvoices] = useState([]);
   const [outstandingBalance, setOutstandingBalance] = useState(0);
   const [payTarget, setPayTarget] = useState(null);
-  const cardReturnStarted = useRef(false);
 
   const statusParam = searchParams.get('status');
   const filter = FILTERS.includes(statusParam) ? statusParam : 'all';
@@ -96,24 +87,6 @@ const BillingView = () => {
   }, [loadInvoices]);
 
   const { pull, refreshing } = usePullToRefresh(loadInvoices);
-
-  useEffect(() => {
-    const query = new URLSearchParams(window.location.search);
-    if (query.get('card_return') !== '1' || cardReturnStarted.current) return;
-    cardReturnStarted.current = true;
-    const paymentIntentId = query.get('payment_intent');
-    const targetId = query.get('target');
-    if (!/^pi_[A-Za-z0-9]+$/.test(paymentIntentId || '') || !/^[a-f\d]{24}$/i.test(targetId || '')) {
-      window.history.replaceState({}, '', window.location.pathname);
-      toast.error('Card payment return could not be verified. Please contact support before retrying.');
-      return;
-    }
-    confirmPayment(paymentIntentId, targetId).then(() => {
-      window.history.replaceState({}, '', window.location.pathname);
-      toast.success('Card payment confirmed.');
-      loadInvoices();
-    }).catch(() => toast.error('Card payment needs verification. Reload this page to check again before starting another payment.'));
-  }, [loadInvoices]);
 
   // Real-time "bill received" notification (e.g. room-service order billed)
   const handleBillReceived = useCallback((payload) => {
@@ -464,77 +437,9 @@ StatusBanner.propTypes = {
 // Payment Modal
 // ─────────────────────────────────────────
 
-const CardCheckoutForm = ({ amount, targetId, onSuccess, onError }) => {
-  const stripe = useStripe();
-  const elements = useElements();
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState(null);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!stripe || !elements || submitting) return;
-    setSubmitting(true);
-    setFormError(null);
-
-    try {
-      const { error: stripeError, paymentIntent } = await stripe.confirmPayment({
-        elements,
-        confirmParams: { return_url: `${window.location.origin}/guest-dashboard/billing?card_return=1&target=${encodeURIComponent(targetId)}` },
-        redirect: 'if_required',
-      });
-
-      if (stripeError) {
-        setFormError(stripeError.message || 'Card payment failed.');
-        setSubmitting(false);
-        return;
-      }
-      if (!paymentIntent || paymentIntent.status !== 'succeeded') {
-        setFormError('Payment could not be completed. Please try again.');
-        setSubmitting(false);
-        return;
-      }
-      await onSuccess(paymentIntent.id);
-    } catch (err) {
-      setFormError('Payment could not be confirmed. Check your invoice before paying again.');
-      setSubmitting(false);
-      onError?.(err);
-    }
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="rounded-(--g-radius-md) border border-(--g-border) bg-(--g-surface-sunken) p-4">
-        <p className="flex items-center gap-2 mb-4 g-small text-(--g-text-muted)">
-          <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-          Your card details are encrypted and handled directly by Stripe
-        </p>
-        <PaymentElement options={{ layout: { type: 'tabs', defaultCollapsed: false } }} />
-      </div>
-
-      {formError && (
-        <StatusBanner tone="danger" icon={AlertTriangle} title="Card payment failed" role="alert">
-          {formError}
-        </StatusBanner>
-      )}
-
-      <Button type="submit" className="w-full" icon={Lock} loading={submitting} disabled={!stripe}>
-        {submitting ? 'Processing…' : `Pay ${formatMoney(amount)}`}
-      </Button>
-    </form>
-  );
-};
-
-CardCheckoutForm.propTypes = {
-  amount: PropTypes.number.isRequired,
-  targetId: PropTypes.string.isRequired,
-  onSuccess: PropTypes.func.isRequired,
-  onError: PropTypes.func,
-};
-
 const PAYMENT_METHODS = [
   { id: 'esewa', name: 'eSewa', icon: Wallet, description: 'Paid straight to the hotel', badge: 'Popular' },
   { id: 'khalti', name: 'Khalti', icon: Wallet, description: 'Paid straight to the hotel', badge: 'Secure' },
-  { id: 'card', name: 'Credit/Debit Card', icon: CreditCard, description: 'Visa, Mastercard, etc.' },
   { id: 'bank', name: 'Bank transfer or QR', icon: Building2, description: 'Pay the hotel directly; confirmed by staff' },
 ];
 
@@ -549,7 +454,6 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
   const [processing, setProcessing] = useState(false);
   const [status, setStatus] = useState(null); // null | 'redirecting' | 'success' | 'error' | 'pending' | 'submitted'
   const [errorMessage, setErrorMessage] = useState('');
-  const [cardClientSecret, setCardClientSecret] = useState(null);
   const [bankDetails, setBankDetails] = useState({ accountName: '', accountNumber: '', bankName: '', transactionId: '' });
   const [bankErrors, setBankErrors] = useState({});
 
@@ -584,7 +488,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
       setGatewayConfig(result.data);
       setSelectedMethod((current) => {
         if (!['esewa', 'khalti'].includes(current) || result.data?.[current]?.enabled === true) return current;
-        return ['khalti', 'esewa'].find((gateway) => result.data?.[gateway]?.enabled === true) || (result.data?.stripe?.enabled ? 'card' : 'bank');
+        return ['khalti', 'esewa'].find((gateway) => result.data?.[gateway]?.enabled === true) || 'bank';
       });
       setConfigState('ready');
     }).catch(() => {
@@ -603,21 +507,6 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
     const first = Object.keys(errors)[0];
     if (first) document.getElementById(`bank-${first}`)?.focus();
     return !first;
-  };
-
-  const handleCardConfirmed = async (paymentIntentId) => {
-    try {
-      const res = await confirmPayment(paymentIntentId, invoice._id);
-      if (!res?.success) throw new Error(res?.message || 'Payment verification failed');
-      setStatus('success');
-      toast.success('Payment successful!');
-      setTimeout(onSuccess, 1500);
-    } catch {
-      setStatus('error');
-      const msg = 'Payment could not be confirmed. Contact support if you were charged.';
-      setErrorMessage(msg);
-      toast.error(msg, { autoClose: 5000 });
-    }
   };
 
   const handlePay = async () => {
@@ -649,12 +538,6 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
         } else {
           navigate(`/payment-callback?attempt=${result.paymentAttemptId}`);
         }
-        return;
-      }
-
-      if (result.requiresClientConfirmation) {
-        setCardClientSecret(result.clientSecret);
-        setProcessing(false);
         return;
       }
 
@@ -704,7 +587,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
     return null;
   };
 
-  const showSelector = !status && !cardClientSecret;
+  const showSelector = !status;
 
   // Only what this hotel actually takes is listed; if that is one way, it opens directly.
   const directCopy = directMethodCopy(direct);
@@ -712,7 +595,6 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
   const choices = paymentChoices({
     esewa: walletState('esewa'),
     khalti: walletState('khalti'),
-    card: configState === 'loading' ? 'loading' : gatewayConfig?.stripe?.enabled === true ? 'yes' : 'no',
     bank: hotelOffersDirect ? directAvailability(direct.status) : 'no',
   });
   const methods = PAYMENT_METHODS
@@ -730,7 +612,7 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
         disabled={walletUnavailable || choices.none || (selectedMethod === 'bank' && !bankAvailable)}
         icon={walletSelected ? ExternalLink : Lock}
       >
-        {processing ? 'Processing…' : selectedMethod === 'card' ? 'Continue to card payment' : `Pay ${formatMoney(amount)}`}
+        {processing ? 'Processing…' : `Pay ${formatMoney(amount)}`}
       </Button>
     </div>
   );
@@ -738,7 +620,8 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
   return (
     <Sheet
       open
-      onClose={onClose}
+      // After a transfer is sent, closing refreshes the list so the bill shows it as waiting.
+      onClose={status === 'submitted' ? onSuccess : onClose}
       dismissible={!(processing || status === 'redirecting')}
       title={invoice.orderType === 'room-service' ? `Pay room service · Room ${invoice.roomNumber}` : `Pay ${invoiceTitle(invoice)}`}
       description={<><span className="guestNum">{formatMoney(amount)}</span> due</>}
@@ -791,24 +674,6 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
               Try again
             </button>
           </StatusBanner>
-        )}
-
-        {/* Stripe card step */}
-        {!status && cardClientSecret && (
-          <div className="space-y-4">
-            <Button variant="ghost" icon={ArrowLeft} className="-ml-2" onClick={() => setCardClientSecret(null)}>
-              Change payment method
-            </Button>
-            {stripePromise ? (
-              <Elements options={{ clientSecret: cardClientSecret }} stripe={stripePromise}>
-                <CardCheckoutForm amount={amount} targetId={invoice._id} onSuccess={handleCardConfirmed} />
-              </Elements>
-            ) : (
-              <StatusBanner tone="warning" icon={AlertTriangle} title="Card payments are unavailable" role="alert">
-                Card checkout isn’t configured right now. Please choose another payment method or pay at the front desk.
-              </StatusBanner>
-            )}
-          </div>
         )}
 
         {/* Method selector */}
@@ -903,12 +768,6 @@ const InvoicePaymentModal = ({ invoice, onClose, onSuccess }) => {
             {walletSelected && !walletUnavailable && (
               <StatusBanner tone="warning" icon={ExternalLink} title={`You’ll continue on ${selectedMethod === 'khalti' ? 'Khalti' : 'eSewa'}`}>
                 You’ll be redirected to {selectedMethod === 'khalti' ? 'Khalti' : 'eSewa'}’s secure payment page and brought back here once you’re done.
-              </StatusBanner>
-            )}
-
-            {selectedMethod === 'card' && (
-              <StatusBanner tone="info" icon={Lock} title="Secure card entry">
-                You’ll enter your card details on the next step, directly through Stripe’s secure form. We never see or store your card number.
               </StatusBanner>
             )}
 

@@ -4,11 +4,6 @@ export function validateProductionBuild(env, options = {}) {
       throw new Error(key + ' is a server secret and must not be exposed in a browser build');
     }
   }
-  const stripe = env.VITE_STRIPE_PUBLISHABLE_KEY;
-  if (stripe && !/^pk_(test|live)_/.test(stripe)) throw new Error('VITE_STRIPE_PUBLISHABLE_KEY must be a publishable Stripe key');
-  if (stripe?.startsWith('pk_test_') && !options.allowTestKeys) {
-    throw new Error('Refusing production build with a Stripe test key. Configure a live key, or explicitly set ALLOW_TEST_PAYMENT_KEYS_IN_PROD_BUILD=true for sandbox validation only.');
-  }
   const base = env.VITE_API_BASE_URL;
   if (!base) throw new Error('VITE_API_BASE_URL must explicitly identify the deployed API');
   for (const key of ['VITE_API_BASE_URL', 'VITE_API_URL', 'VITE_SOCKET_URL']) {

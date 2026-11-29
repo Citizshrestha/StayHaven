@@ -5,8 +5,7 @@ import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.j
 
 // QA session 06 (superadmin) regressions: platform-only access for the user /
 // hotel admin handlers, escalation and session revocation, mass assignment,
-// payout double-submit and concurrent approval, refund transitions, settings
-// validation + audit trail, CMS link validation, and no credential leaks.
+// finance totals in exact paisa, settings validation + audit trail, CMS link validation, and no credential leaks.
 test('superadmin platform APIs: access, money, validation, audit', { timeout: 600000 }, async () => {
   await withEphemeralWalletDatabase(async () => {
     const previous = { a: process.env.JWT_ACCESS_SECRET, s: process.env.JWT_SECRET };
@@ -19,8 +18,6 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
       const { Role } = await import('../models/role.schema.js');
       const { Hotel } = await import('../models/hotel.schema.js');
       const { Booking } = await import('../models/booking.schema.js');
-      const { Refund } = await import('../models/refund.model.js');
-      const { Payout } = await import('../models/payout.model.js');
       const { AuditLog } = await import('../models/auditLog.model.js');
       await import('../models/company.schema.js');
       await import('../models/room.schema.js');
@@ -30,7 +27,6 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
       const financeRoutes = (await import('../routes/finance.routes.js')).default;
       const systemRoutes = (await import('../routes/systemConfig.routes.js')).default;
       const contentRoutes = (await import('../routes/content/index.js')).default;
-      await Payout.init();
 
       const app = express();
       app.use(express.json());
@@ -160,39 +156,23 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
       assert.equal(list.status, 200);
       assert.doesNotMatch(list.text, /\$2[aby]\$|refreshToken|resetOtp|inviteToken|"password"/);
 
-      // Payouts: exact paisa, one per hotel+period under double submit, overlap refused.
+      // Money: the overview counts bookings made through StayHaven only, in exact paisa
+      // (commission on the room price before VAT; walk-ins are the hotel's own).
       await api(sa, 'PUT', '/api/v1/superadmin/system/settings', { globalCommissionRate: 12.5 });
-      const from = new Date(Date.now() - 30 * day).toISOString();
-      const to = new Date().toISOString();
-      const created = await Promise.all([1, 2].map(() => api(sa, 'POST', '/api/v1/superadmin/finance/payouts', { hotelId: String(hotel._id), periodFrom: from, periodTo: to })));
-      const ok = created.filter((r) => r.status === 200);
-      assert.equal(ok.length, 1, 'double-submit creates one payout');
-      assert.ok(created.some((r) => r.status === 409));
-      const payout = ok[0].data.data;
-      // Only the four online-paid StayHaven stays; commission on the room price only.
-      const online = stays.slice(0, 4);
-      const grossP = online.reduce((s, [a]) => s + Math.round(a * 100), 0);
-      const commP = online.reduce((s, [a, sub]) => s + Math.round((sub ?? Math.round((a * 100 * 100) / 113)) * 12.5 / 100), 0);
-      assert.equal(payout.totalBookings, 4);
-      const taxP = Math.round(commP * 13 / 100);
-      assert.equal(payout.grossRevenue, grossP / 100);
-      assert.equal(payout.platformCommission, commP / 100);
-      assert.equal(payout.netPayout, (grossP - commP - taxP) / 100);
-      assert.equal((await api(sa, 'POST', '/api/v1/superadmin/finance/payouts', { hotelId: String(hotel._id), periodFrom: new Date(Date.now() - 3 * day).toISOString(), periodTo: to })).status, 409);
-      assert.equal((await api(sa, 'POST', '/api/v1/superadmin/finance/payouts', { hotelId: 'zzz', periodFrom: from, periodTo: to })).status, 400);
-      assert.equal((await api(sa, 'POST', '/api/v1/superadmin/finance/payouts', { hotelId: String(hotel._id), periodFrom: to, periodTo: from })).status, 400);
-      assert.equal((await api(sa, 'PUT', `/api/v1/superadmin/finance/payouts/${payout._id}/status`, { status: 'processing' })).status, 200);
-      const paid = await Promise.all([sa, sa2].map((u) => api(u, 'PUT', `/api/v1/superadmin/finance/payouts/${payout._id}/status`, { status: 'completed', transactionRef: 'REF-1' })));
-      assert.deepEqual(paid.map((r) => r.status).sort(), [200, 409], 'concurrent mark-paid succeeds once');
-      assert.equal((await api(sa, 'PUT', `/api/v1/superadmin/finance/payouts/${payout._id}/status`, { status: 'pending' })).status, 400);
+      const platform = stays.filter(([, , source]) => source !== 'Walk-in');
+      const grossP = platform.reduce((s, [a]) => s + Math.round(a * 100), 0);
+      const commP = platform.reduce((s, [a, sub]) => s + Math.round((sub ?? Math.round((a * 100 * 100) / 113)) * 12.5 / 100), 0);
+      const overview = await api(sa, 'GET', '/api/v1/superadmin/finance/overview');
+      assert.equal(overview.status, 200);
+      assert.equal(overview.data.data.waterfall.bookings, platform.length);
+      assert.equal(overview.data.data.waterfall.grossRevenue, grossP / 100);
+      assert.equal(overview.data.data.waterfall.platformCommission, commP / 100);
+      assert.equal(bookings.length, stays.length);
 
-      // Refunds: validated amounts and enforced transitions.
-      const refund = await Refund.create({ booking: bookings[0]._id, hotel: hotel._id, guest: guest._id, amount: 100, reason: 'other' });
-      assert.equal((await api(sa, 'PUT', `/api/v1/superadmin/finance/refunds/${refund._id}/status`, { status: 'processed' })).status, 400);
-      assert.equal((await api(sa, 'PUT', `/api/v1/superadmin/finance/refunds/${refund._id}/status`, { status: 'banana' })).status, 400);
-      assert.equal((await api(sa, 'PUT', `/api/v1/superadmin/finance/refunds/${refund._id}/status`, { status: 'approved' })).status, 200);
-      assert.equal((await api(sa, 'POST', '/api/v1/superadmin/finance/refunds', { bookingId: String(bookings[1]._id), amount: -5, reason: 'other' })).status, 400);
-      assert.equal((await api(sa, 'POST', '/api/v1/superadmin/finance/refunds', { bookingId: String(bookings[1]._id), amount: 'abc', reason: 'other' })).status, 400);
+      // Guests pay hotels directly: there are no payouts, and hotels return refunds themselves.
+      for (const path of ['/payouts', '/refunds']) {
+        assert.equal((await api(sa, 'GET', `/api/v1/superadmin/finance${path}`)).status, 404, path);
+      }
 
       // Settings: whitelist, ranges, audit trail.
       assert.equal((await api(sa, 'PUT', '/api/v1/superadmin/system/settings', { globalCommissionRate: 500 })).status, 400);

@@ -3,7 +3,6 @@ import { Hotel } from '../models/hotel.schema.js';
 import { User } from '../models/user.schema.js';
 import { Guest } from '../models/guest.schema.js';
 import { Review } from '../models/review.model.js';
-import { Payout } from '../models/payout.model.js';
 import { HotelBill } from '../models/hotelBill.schema.js';
 import { MembershipPurchase } from '../models/membershipPurchase.schema.js';
 import { Commission } from '../models/commission.model.js';
@@ -506,26 +505,23 @@ export const getCommissionBreakdown = async (req, res) => {
 export const getPendingActions = async (req, res) => {
   try {
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-    const [pendingHotels, pendingReviews, payouts, billsToCheck, overdueBills, membershipTransfers] = await Promise.all([
+    const [pendingHotels, pendingReviews, billsToCheck, overdueBills, membershipTransfers] = await Promise.all([
       Hotel.countDocuments({ status: 'pending' }),
       Review.countDocuments({ moderationStatus: 'pending' }),
-      // Same rule as Finance → Payouts: payouts not yet paid out.
-      Payout.countDocuments({ status: { $in: ['pending', 'scheduled', 'processing'] } }),
       HotelBill.countDocuments({ status: 'payment_submitted' }),
       HotelBill.countDocuments({ status: 'due', dueAt: { $lt: new Date() } }),
       MembershipPurchase.countDocuments({ status: { $in: ['awaiting_verification', 'review'] } }),
     ]);
 
     // Each action says where to go to deal with it; empty ones are left out
-    // except the first three, which always show so the panel isn't blank.
+    // except the first two, which always show so the panel isn't blank.
     const actions = [
       { type: 'hotel', count: pendingHotels, text: `${plural(pendingHotels, 'hotel', 'hotels')} awaiting verification`, severity: pendingHotels ? 'warning' : 'info', link: '/hotelmanagement' },
       { type: 'review', count: pendingReviews, text: `${plural(pendingReviews, 'guest review', 'guest reviews')} to moderate`, severity: 'info', link: '/reviews' },
-      { type: 'payout', count: payouts, text: `${plural(payouts, 'hotel payout', 'hotel payouts')} to process`, severity: payouts ? 'danger' : 'info', link: '/finance' },
       { type: 'hotel-bill', count: billsToCheck, text: `${plural(billsToCheck, 'hotel bill payment', 'hotel bill payments')} to check`, severity: 'warning', link: '/hotel-billing' },
       { type: 'hotel-bill-overdue', count: overdueBills, text: `${plural(overdueBills, 'hotel bill', 'hotel bills')} overdue`, severity: 'danger', link: '/hotel-billing' },
       { type: 'membership', count: membershipTransfers, text: `${plural(membershipTransfers, 'membership payment', 'membership payments')} to approve`, severity: 'warning', link: '/member-management' },
-    ].filter((a, i) => i < 3 || a.count > 0);
+    ].filter((a, i) => i < 2 || a.count > 0);
 
     res.json({
       success: true,

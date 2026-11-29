@@ -18,9 +18,6 @@ export const purchaseMembership = (payload, idempotencyKey) =>
     ...(idempotencyKey && { headers: { 'Idempotency-Key': idempotencyKey } }),
   }).then(data);
 
-export const confirmMembershipCard = (paymentIntentId, purchaseId) =>
-  axiosClient.post(`${GUEST}/confirm-card`, { paymentIntentId, purchaseId }, { timeout: 30000 }).then(data);
-
 export const listMemberships = (params = {}) => axiosClient.get(ADMIN, { params }).then(data);
 export const approveMembershipTransfer = (id) => axiosClient.post(`${ADMIN}/${id}/approve`).then(data);
 export const rejectMembershipTransfer = (id, reason) => axiosClient.post(`${ADMIN}/${id}/reject`, { reason }).then(data);

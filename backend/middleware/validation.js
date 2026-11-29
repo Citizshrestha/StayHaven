@@ -104,12 +104,8 @@ export const bookingValidation = {
     body("paymentMethod")
       .notEmpty()
       .withMessage("Payment method is required")
-      .isIn(["esewa", "khalti", "card", "bank", "bank-transfer"])
+      .isIn(["esewa", "khalti", "bank", "bank-transfer"])
       .withMessage("Invalid payment method"),
-    body("cardDetails")
-      .optional()
-      .isObject()
-      .withMessage("Card details must be an object"),
     body("bankTransferDetails")
       .optional()
       .isObject()
@@ -206,22 +202,6 @@ export const paymentValidation = {
     handleValidationErrors,
   ],
 
-  createIntent: [
-    body("amount")
-      .notEmpty()
-      .withMessage("Amount is required")
-      .isFloat({ min: 0.01, max: 1000000 })
-      .withMessage("Amount must be between 0.01 and 1,000,000"),
-    body("currency")
-      .optional()
-      .isIn(["usd", "eur", "gbp", "inr", "npr"])
-      .withMessage("Invalid currency"),
-    body("bookingId")
-      .optional()
-      .isMongoId()
-      .withMessage("Invalid booking ID"),
-    handleValidationErrors,
-  ],
 };
 
 /**

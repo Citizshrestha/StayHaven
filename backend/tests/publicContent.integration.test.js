@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
 
 // Public website data: live figures instead of typed-in numbers, per-page
-// banners, live destination counts, newsletter sign-up and saved hotels.
+// banners, live destination counts and saved hotels.
 test('public site content comes from the database', { timeout: 600000 }, async t => {
   await withEphemeralWalletDatabase(async db => {
     const { User } = await import('../models/user.schema.js');
@@ -15,13 +15,11 @@ test('public site content comes from the database', { timeout: 600000 }, async t
     const { HeroBanner } = await import('../models/HeroBanner.model.js');
     const { Destination } = await import('../models/Destination.model.js');
     const { AboutContent } = await import('../models/AboutContent.model.js');
-    const { NewsletterSubscriber } = await import('../models/newsletterSubscriber.model.js');
     const stats = await import('../controllers/content/stats.controller.js');
     const { clearPublicStatsCache } = await import('../services/publicStatsService.js');
     const banners = await import('../controllers/content/heroBanner.controller.js');
     const destinations = await import('../controllers/content/destination.controller.js');
     const about = await import('../controllers/content/about.controller.js');
-    const newsletter = await import('../controllers/newsletterController.js');
     const users = await import('../controllers/userController.js');
     await Promise.all(Object.values(mongoose.models).map(model => model.init()));
 
@@ -132,40 +130,6 @@ test('public site content comes from the database', { timeout: 600000 }, async t
       const saved = await AboutContent.findById(doc._id).lean();
       assert.equal(saved.companyStory, undefined, 'the emptied field is removed');
       assert.equal(saved.mission, 'Keep me', 'other fields stay');
-    });
-
-    await scenario('newsletter sign-up validates, de-duplicates and can be undone', async () => {
-      for (const email of ['', 'no-at-sign', 'a@b', 'x'.repeat(250) + '@x.test', { $gt: '' }]) {
-        const bad = await call(newsletter.subscribe, { body: { email } });
-        assert.equal(bad.status, 400, JSON.stringify(email));
-      }
-      const first = await call(newsletter.subscribe, { body: { email: '  Pema@Example.COM ', source: 'evil' } });
-      assert.equal(first.status, 201);
-      const again = await call(newsletter.subscribe, { body: { email: 'pema@example.com' } });
-      assert.equal(again.status, 200);
-      assert.equal(again.body.message, first.body.message, 'same answer, so the form cannot reveal who is subscribed');
-      const subs = await NewsletterSubscriber.find().lean();
-      assert.equal(subs.length, 1);
-      assert.equal(subs[0].email, 'pema@example.com');
-      assert.equal(subs[0].source, 'footer', 'unknown sources fall back to footer');
-
-      assert.equal((await call(newsletter.unsubscribe, { body: { token: 'nope' } })).status, 400);
-      assert.equal((await call(newsletter.unsubscribe, { body: { token: 'a'.repeat(48) } })).status, 404);
-      const out = await call(newsletter.unsubscribe, { body: { token: subs[0].unsubscribeToken } });
-      assert.equal(out.status, 200);
-      assert.equal((await NewsletterSubscriber.findById(subs[0]._id)).status, 'unsubscribed');
-      const back = await call(newsletter.subscribe, { body: { email: 'pema@example.com' } });
-      assert.equal(back.status, 201);
-      assert.equal((await NewsletterSubscriber.findById(subs[0]._id)).status, 'subscribed');
-
-      const list = await call(newsletter.listSubscribers, { query: { search: '.*', limit: '500' } });
-      assert.equal(list.status, 200);
-      assert.equal(list.body.data.length, 0, 'search text is matched literally, not as a pattern');
-      assert.equal(list.body.pagination.limit, 100);
-      assert.equal(list.body.summary.subscribed, 1);
-      assert.equal((await call(newsletter.deleteSubscriber, { params: { id: 'bad' } })).status, 400);
-      assert.equal((await call(newsletter.deleteSubscriber, { params: { id: String(subs[0]._id) } })).status, 200);
-      assert.equal((await call(newsletter.deleteSubscriber, { params: { id: String(subs[0]._id) } })).status, 404);
     });
 
     await scenario('saved hotels: only public hotels can be added, and removed ones are reported', async () => {

@@ -19,7 +19,6 @@ const { Company } = await import("../models/company.schema.js");
 const { User } = await import("../models/user.schema.js");
 const { Room } = await import("../models/room.schema.js");
 const { Booking } = await import("../models/booking.schema.js");
-const { Payout } = await import("../models/payout.model.js");
 const { Refund } = await import("../models/refund.model.js");
 const { Review } = await import("../models/review.model.js");
 const { Order } = await import("../models/order.schema.js");
@@ -40,9 +39,9 @@ if (!(await connectDB())) {
 }
 const dbName = mongoose.connection.name;
 
-const [hotels, rooms, bookings, payouts, refunds, reviews, orders, invoices, bills] = await Promise.all([
+const [hotels, rooms, bookings, refunds, reviews, orders, invoices, bills] = await Promise.all([
   Hotel.find({}).select("name location.city status isActive createdAt company owner contact").lean(),
-  byHotel(Room), byHotel(Booking), byHotel(Payout), byHotel(Refund), byHotel(Review), byHotel(Order), byHotel(Invoice), byHotel(HotelBill),
+  byHotel(Room), byHotel(Booking), byHotel(Refund), byHotel(Review), byHotel(Order), byHotel(Invoice), byHotel(HotelBill),
 ]);
 
 const companyIds = [...new Set(hotels.map((h) => String(h.company || "")).filter(Boolean))];
@@ -72,7 +71,6 @@ const rows = hotels
       invoices: invoices.get(id) || 0,
       orders: orders.get(id) || 0,
       reviews: reviews.get(id) || 0,
-      payouts: payouts.get(id) || 0,
       refunds: refunds.get(id) || 0,
       hotelBills: bills.get(id) || 0,
       staff: staffBy.get(id) || 0,
@@ -93,7 +91,7 @@ for (const u of users) {
 }
 console.log("Accounts by role:", tally);
 console.log(
-  "Totals → payouts:", await Payout.countDocuments(), "| refunds:", await Refund.countDocuments(),
+  "Totals → refunds:", await Refund.countDocuments(),
   "| bookings:", await Booking.countDocuments(), "| reviews:", await Review.countDocuments(), "\n",
 );
 

@@ -94,8 +94,8 @@ test('staff messaging: direct messages never leak into channels', { timeout: 600
     assert.equal(mine.body.modifiedCount, 1, 'the recipient can');
     assert.equal((await call(msg.markMessagesRead, { user: housekeeper, body: { hotelId, channel: 'waiter' } })).status, 403);
 
-    // Calls follow the same rules
-    assert.equal((await call(msg.initiateCall, { user: waiter, body: { hotelId } })).status, 400, 'a call needs someone to ring');
-    assert.equal((await call(msg.initiateCall, { user: housekeeper, body: { hotelId, channel: 'receptionist' } })).status, 403);
+    // Voice calls were removed: there is nothing to start or update a call with.
+    assert.equal(msg.initiateCall, undefined);
+    assert.equal(msg.updateCallStatus, undefined);
   });
 });

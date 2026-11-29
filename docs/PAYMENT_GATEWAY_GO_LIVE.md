@@ -1,16 +1,20 @@
 # StayHaven — Payment Gateway Go-Live Guide
 
-Covers eSewa, Khalti, and Stripe: what's already wired, what to configure for
-a real go-live, and the pitfalls that most commonly break these integrations
-in production. Written after end-to-end sandbox testing of all three
-gateways (2026-08-07) — see the "What was actually verified" section for
-what was clicked through live vs. verified from code.
+Covers eSewa and Khalti: what's already wired, what to configure for a real
+go-live, and the pitfalls that most commonly break these integrations in
+production. Written after end-to-end sandbox testing (2026-08-07) — see the
+"What was verified" sections for what was clicked through live vs. verified
+from code.
+
+Online card payments (Stripe) were removed on 29 Nov 2026: StayHaven does not
+accept cards online. Card machines at the hotel's own desk are still recorded
+as a desk payment.
 
 ---
 
 ## 1. Architecture summary
 
-All three gateways follow the same shape:
+Both gateways follow the same shape:
 
 1. Guest picks a room + dates on the public site → `POST
    /api/v1/public/bookings/create-with-payment` creates a `Booking`
@@ -22,22 +26,11 @@ All three gateways follow the same shape:
    which independently re-verifies the payment against the gateway's own
    API/signature before ever marking the booking paid, then redirects the
    browser on to `CLIENT_URL/payment-callback`.
-3. **Stripe**: the response includes a `clientSecret` for a real
-   `PaymentIntent`; the frontend mounts Stripe's own `PaymentElement` (an
-   iframe Stripe controls — card details never touch our server, so this
-   flow is out of PCI-DSS scope for us). After the card is confirmed
-   client-side, the frontend calls `POST
-   /api/v1/public/bookings/verify-card-payment`, which re-verifies the
-   PaymentIntent status directly with Stripe before marking the booking
-   paid. The Stripe webhook (`/api/v1/reception/payments/webhook`) is a
-   backup path that does the same re-verification if the client-side call
-   never lands (tab closed mid-flow, etc.).
-
 The common thread, and the thing to preserve if this code changes: **nothing
 ever trusts a client-supplied "it succeeded" flag or an unverified webhook
 payload.** Every path re-checks amount/status against the gateway's own API
-(`verifyStripePayment`, eSewa's HMAC signature + `checkEsewaTransactionStatus`,
-Khalti's `verifyKhaltiPayment` lookup) before writing `paymentStatus: "paid"`,
+(eSewa's HMAC signature + `checkEsewaTransactionStatus`, Khalti's
+`verifyKhaltiPayment` lookup) before writing `paymentStatus: "paid"`,
 and every finalize path is idempotent (`if (booking.paymentStatus === 'paid'
 && booking.status === 'Confirmed') return already-processed`) so a retried
 webhook or a duplicate callback can't double-charge or double-process.
@@ -130,56 +123,7 @@ the actual API integration (not just the mock path).
 
 ---
 
-## 4. Stripe (card payments)
-
-### Getting real credentials
-Dashboard → **https://dashboard.stripe.com/test/apikeys** for test keys,
-switch to live mode for production keys. Also create a webhook endpoint
-(Dashboard → Developers → Webhooks) pointing at
-`<your-server>/api/v1/reception/payments/webhook`, subscribed to at least
-`payment_intent.succeeded`, and copy its **signing secret**.
-
-### Env vars
-```
-STRIPE_SECRET_KEY=sk_test_... (or sk_live_...)
-STRIPE_PUBLISHABLE_KEY=pk_test_... (or pk_live_...)
-STRIPE_WEBHOOK_SECRET=whsec_...
-```
-Frontend also needs `VITE_STRIPE_PUBLISHABLE_KEY` set to the same
-publishable key (`frontend/.env`).
-
-### Current state in this environment
-`STRIPE_SECRET_KEY`/`STRIPE_PUBLISHABLE_KEY` are real Stripe **test-mode**
-keys (confirmed by prefix/length only, values never printed). Real
-PaymentIntents are being created against Stripe's actual test API — this is
-not mock mode. `STRIPE_WEBHOOK_SECRET` is still a placeholder, which is
-fine for testing since the primary confirmation path
-(`verify-card-payment`, called directly by the frontend after
-`stripe.confirmPayment`) re-verifies with Stripe's API independently of the
-webhook; the webhook is only the backup path for abandoned tabs. Set a real
-webhook secret before go-live so that backup path also works.
-
-### What was verified (this session, 2026-08-07)
-- Booking creation → real Stripe test-mode PaymentIntent created with the
-  **correct amount** (NPR 7,840) → Stripe Elements `PaymentElement`
-  mounted correctly in an iframe, confirmed via real network requests
-  (no card data ever sent to our server — matches the PCI-DSS-scoped
-  design from the Critical #1 audit fix).
-- **Could not complete the final "type test card 4242 4242 4242 4242 and
-  submit" step**: this specific browser-automation session had a
-  rendering/compositing issue (`Browser pane is not displayed, so the page
-  is not compositing frames`) that made coordinate-based clicks into
-  Stripe's cross-origin iframe resolve unreliably. This is a tooling
-  limitation of the automated test session, not an app defect — Stripe's
-  `PaymentElement` deliberately can't be filled via JS (that's the whole
-  point of it being PCI-scope-isolated). Before go-live, do one manual
-  click-through with card `4242 4242 4242 4242`, any future expiry, any
-  CVC, and confirm the booking flips to `Confirmed`/`paid` and appears in
-  guest Billing.
-
----
-
-## 5. `CLIENT_URL` / return-URL configuration
+## 4. `CLIENT_URL` / return-URL configuration
 
 `CONFIG.clientUrl()` (`paymentGatewayService.js`) reads `CLIENT_URL` and is
 used for:
@@ -195,7 +139,7 @@ esewa/verify`, `/api/v1/webhooks/khalti/verify`) — these must be reachable
 
 ---
 
-## 6. Go-live checklist
+## 5. Go-live checklist
 
 For bank transfers, configure the *real receiving account for each hotel* before
 offering the option. An authenticated hotel owner/admin can update their hotel
@@ -224,13 +168,11 @@ review panel. Never approve from a screenshot or guest-entered reference alone.
       statement before relying on the manual workflow.
 
 - [ ] `NODE_ENV=production` set on the real server (flips eSewa's base URL,
-      disables Khalti/Stripe mock fallbacks, tightens `envValidator.js`
+      disables the Khalti mock fallback, tightens `envValidator.js`
       production-only checks).
 - [ ] Real `ESEWA_SECRET_KEY` / `ESEWA_PRODUCT_CODE` from
       merchant.esewa.com.np in place (not the UAT defaults).
 - [ ] Real `KHALTI_SECRET_KEY` starting `live_` from admin.khalti.com.
-- [ ] Real `STRIPE_SECRET_KEY`/`STRIPE_PUBLISHABLE_KEY` (`sk_live_`/
-      `pk_live_`) and a live-mode webhook + `STRIPE_WEBHOOK_SECRET`.
 - [ ] `CLIENT_URL` set to the real production frontend origin (HTTPS, no
       `localhost`) — `envValidator.js` already warns if `localhost` is
       detected while `NODE_ENV=production`.
@@ -240,16 +182,16 @@ review panel. Never approve from a screenshot or guest-entered reference alone.
       distinct, non-default values (`envValidator.js` fails startup
       otherwise in production).
 - [ ] Run one small real transaction through **each** gateway with a real
-      card/wallet before opening to real guests — confirm: redirect →
+      wallet before opening to real guests — confirm: redirect →
       real payment page → completes → booking flips to `Confirmed`/`paid`
       → shows in guest Billing → invoice/PaymentTransaction record created.
 - [ ] Confirm a **cancelled/failed** payment on each gateway does *not*
-      mark the booking paid (all three finalize paths already guard this
+      mark the booking paid (both finalize paths already guard this
       by construction, but verify live once).
 - [ ] `SENTRY_DSN` set so payment-path exceptions are actually captured in
       production (`envValidator.js` warns if missing).
 
-## 7. Common pitfalls
+## 6. Common pitfalls
 
 - **Redirect URL mismatch**: eSewa/Khalti merchant dashboards often
   require the exact `success_url`/`return_url` to be pre-registered. If
@@ -257,16 +199,14 @@ review panel. Never approve from a screenshot or guest-entered reference alone.
   the redirect back after payment silently fails or 404s on the
   gateway's end — double check the registered URLs match `SERVER_URL`
   exactly (including `https://`, no trailing slash mismatches).
-- **Webhook unreachable from localhost**: Stripe's webhook (and any
-  gateway's server-to-server callback) cannot reach `localhost` — during
-  local dev/staging testing, use `ngrok http 3000` (or similar) and point
-  the gateway's webhook config at the tunnel URL, otherwise the backup
-  finalize path silently never fires and you'll only ever see the
-  client-driven confirmation path working.
+- **Callback unreachable from localhost**: a gateway's server-to-server
+  callback cannot reach `localhost` — during local dev/staging testing, use
+  `ngrok http 3000` (or similar) and point `SERVER_URL` at the tunnel URL,
+  otherwise the callback never lands.
 - **Test/live key mixups**: Khalti's base URL is derived from the key
   prefix itself (`live_` vs everything else) — pasting a live key into a
   staging `.env` will silently start hitting Khalti's real production API.
-  eSewa/Stripe key mixups are usually caught by the gateway rejecting the
+  eSewa key mixups are usually caught by the gateway rejecting the
   mismatched base URL/key combo outright, but Khalti's silent live-URL
   switch is easy to miss; audit `KHALTI_SECRET_KEY`'s prefix specifically
   before any non-production deploy.
@@ -281,7 +221,7 @@ review panel. Never approve from a screenshot or guest-entered reference alone.
 
 ---
 
-## 8. Bug found & fixed during this testing pass
+## 7. Bug found & fixed during this testing pass
 
 **Rooms could get permanently stuck "reserved", blocking all future
 bookings.** `room.status` (`available` / `occupied` / `reserved` / ...) is
@@ -292,7 +232,7 @@ any booking (even an abandoned, never-paid one) touched a room, it flipped
 to `reserved` and nothing ever reverted it except an explicit cancel — so
 the room became unbookable for *any* date, including dates far beyond the
 original booking, until a human manually cancelled it. Reproduced live
-during Stripe testing (a room I'd abandoned mid-payment earlier blocked a
+during payment testing (a room I'd abandoned mid-payment earlier blocked a
 completely unrelated future date range). Fixed in
 `Backend/controllers/publicBookingController.js` and
 `Backend/controllers/bookingController.js`: the atomic `available →

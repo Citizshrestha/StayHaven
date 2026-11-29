@@ -2,11 +2,9 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { CreditCard, Loader2, CheckCircle2, AlertCircle, Shield, Lock, ExternalLink, LogIn, Landmark } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useNavigate } from 'react-router-dom';
-import { loadStripe } from '@stripe/stripe-js';
-import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import PropTypes from 'prop-types';
 import {
-  createBookingWithPayment, verifyCardPayment, isAuthenticated,
+  createBookingWithPayment, isAuthenticated,
   getPaymentGatewayConfig, getCheckoutIdempotencyKey, rememberPaymentAttempt, redirectToWalletPayment,
 } from '../../../../core/api/services/publicBooking.service';
 import Sheet from '../lib/Sheet';
@@ -15,87 +13,7 @@ import { useDirectPayment, directPaymentOptions, detailsForOption, validateDirec
 import { paymentChoices, directMethodCopy, directAvailability } from '../../../../shared/components/payments/paymentChoices';
 import { formatRs } from '../lib/money';
 
-// Stripe.js is loaded lazily, and only when a publishable key exists. Calling loadStripe(undefined)
-// at import time threw on every page of the app whenever no key was configured.
-const stripeCache = new Map();
-const getStripePromise = (key) => {
-  if (!key || typeof key !== 'string') return null;
-  if (!stripeCache.has(key)) stripeCache.set(key, loadStripe(key));
-  return stripeCache.get(key);
-};
-
 const primaryBtn = 'w-full min-h-[48px] px-6 bg-gradient-to-r from-[#00BFA6] to-[#00E5CC] hover:from-[#00A896] hover:to-[#00D4BB] text-white font-semibold rounded-lg transition-all shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2';
-
-/**
- * Card payment step: rendered once the backend has created a pending booking and a Stripe
- * PaymentIntent. Card number/CVV are typed directly into Stripe's own iframe (PaymentElement)
- * and never touch this app's server.
- */
-const CardCheckoutForm = ({ onSuccess, onStateChange }) => {
-  const stripe = useStripe();
-  const elements = useElements();
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState(null);
-
-  useEffect(() => {
-    onStateChange?.({ ready: Boolean(stripe && elements), submitting });
-  }, [stripe, elements, submitting, onStateChange]);
-
-  useEffect(() => () => {
-    onStateChange?.({ ready: false, submitting: false });
-  }, [onStateChange]);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!stripe || !elements || submitting) return;
-    setSubmitting(true);
-    setFormError(null);
-    try {
-      // Card-only intent: 3-D Secure opens in Stripe's own overlay, so no redirect is needed.
-      const { error: stripeError, paymentIntent } = await stripe.confirmPayment({ elements, redirect: 'if_required' });
-      if (stripeError) {
-        setFormError(stripeError.message || 'Card payment failed. Please check your card and try again.');
-        setSubmitting(false);
-        return;
-      }
-      if (!paymentIntent || paymentIntent.status !== 'succeeded') {
-        setFormError(paymentIntent?.status === 'processing'
-          ? 'Your payment is still processing. Do not pay again: check My bookings in a few minutes.'
-          : 'Payment could not be completed. Please try again.');
-        setSubmitting(false);
-        return;
-      }
-      // Stripe confirmed the charge. Only the server's own check with Stripe finalizes the booking.
-      await onSuccess(paymentIntent.id);
-    } catch {
-      setFormError('Payment could not be confirmed. Check your bookings before paying again.');
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <form id="card-checkout-form" onSubmit={handleSubmit} className="space-y-4">
-      <div className="bg-gray-50 rounded-xl p-4 border border-gray-200">
-        <div className="flex items-center gap-2 mb-4">
-          <Lock className="w-4 h-4 text-gray-500 shrink-0" aria-hidden="true" />
-          <span className="text-sm font-medium text-gray-700">Your card details are encrypted and handled directly by Stripe</span>
-        </div>
-        <PaymentElement options={{ layout: { type: 'tabs', defaultCollapsed: false } }} />
-      </div>
-      {formError && (
-        <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700 flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-          <span>{formError}</span>
-        </div>
-      )}
-    </form>
-  );
-};
-
-CardCheckoutForm.propTypes = {
-  onSuccess: PropTypes.func.isRequired,
-  onStateChange: PropTypes.func,
-};
 
 const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, onPaymentError, onRoomsChanged }) => {
   const navigate = useNavigate();
@@ -103,10 +21,6 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   const [processing, setProcessing] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
-  const [cardClientSecret, setCardClientSecret] = useState(null);
-  const [cardBookingInfo, setCardBookingInfo] = useState(null);
-  const [cardFormState, setCardFormState] = useState({ ready: false, submitting: false });
-  const [confirmedIntentId, setConfirmedIntentId] = useState(null);
   const [gatewayConfig, setGatewayConfig] = useState(null);
   const [configLoading, setConfigLoading] = useState(true);
   const [configError, setConfigError] = useState(false);
@@ -117,12 +31,10 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   const authenticated = isAuthenticated();
   const walletSelected = selectedMethod === 'esewa' || selectedMethod === 'khalti';
   const walletUnavailable = walletSelected && (configLoading || gatewayConfig?.[selectedMethod]?.enabled !== true);
-  const stripeKey = gatewayConfig?.stripe?.enabled ? gatewayConfig.stripe.publishableKey : '';
-  const cardUnavailable = configLoading || !gatewayConfig?.stripe?.enabled || !getStripePromise(stripeKey);
   // The hotel's own receiving account and QR codes (never hard-coded). Needs a signed-in guest.
   const direct = useDirectPayment(bookingData?.hotelId, Boolean(isOpen && authenticated));
   const bankUnavailable = direct.status !== 'ready';
-  const methodUnavailable = walletUnavailable || (selectedMethod === 'card' && cardUnavailable) || (selectedMethod === 'bank' && bankUnavailable);
+  const methodUnavailable = walletUnavailable || (selectedMethod === 'bank' && bankUnavailable);
   const [bankTransferDetails, setBankTransferDetails] = useState({ accountName: '', accountNumber: '', bankName: '', transactionId: '' });
   const [bankErrors, setBankErrors] = useState({});
   const [directOption, setDirectOption] = useState(null);
@@ -154,7 +66,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
 
   // Start on a method that can actually be used (wallets are often not configured).
   const firstUsable = !configLoading && gatewayConfig
-    ? (gatewayConfig.esewa?.enabled ? 'esewa' : gatewayConfig.khalti?.enabled ? 'khalti' : (gatewayConfig.stripe?.enabled && getStripePromise(stripeKey)) ? 'card' : direct.status === 'ready' ? 'bank' : null)
+    ? (gatewayConfig.esewa?.enabled ? 'esewa' : gatewayConfig.khalti?.enabled ? 'khalti' : direct.status === 'ready' ? 'bank' : null)
     : null;
   const [autoPicked, setAutoPicked] = useState(false);
   useEffect(() => {
@@ -169,10 +81,6 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
     if (isOpen) return;
     setPaymentStatus(null);
     setErrorMessage('');
-    setCardClientSecret(null);
-    setCardBookingInfo(null);
-    setCardFormState({ ready: false, submitting: false });
-    setConfirmedIntentId(null);
     setSubmittedBooking(null);
     submittingRef.current = false;
     setProcessing(false);
@@ -186,16 +94,13 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
 
   if (!bookingData) return null;
 
-  // Card checkouts show the amount the SERVER quoted; the page preview is only an estimate.
-  const amount = Number(cardBookingInfo?.totalAmount ?? bookingData.totalAmount) || 0;
-  const stripePromise = getStripePromise(stripeKey);
+  // The page's estimate; the server prices the stay when the guest pays.
+  const amount = Number(bookingData.totalAmount) || 0;
 
   const directCopy = directMethodCopy(direct);
   const allMethods = [
     { id: 'esewa', name: 'eSewa', icon: '🟢', description: 'Paid straight to the hotel', badge: 'Popular' },
     { id: 'khalti', name: 'Khalti', icon: '🟣', description: 'Paid straight to the hotel', badge: 'Secure' },
-    // Cards run through StayHaven's account, so they only appear if StayHaven switches them on.
-    { id: 'card', name: 'Credit/Debit card', icon: '💳', description: 'Visa, Mastercard, etc.', badge: null },
     { id: 'bank', name: directCopy.name, icon: '🏦', description: directCopy.description, badge: null },
   ];
   // Only what this hotel actually takes is listed; if that is one way, it opens directly.
@@ -203,7 +108,6 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   const choices = paymentChoices({
     esewa: walletState('esewa'),
     khalti: walletState('khalti'),
-    card: configLoading ? 'loading' : (gatewayConfig?.stripe?.enabled && stripePromise) ? 'yes' : 'no',
     bank: directAvailability(direct.status),
   });
   const paymentMethods = allMethods.filter((m) => choices.ids.includes(m.id));
@@ -214,10 +118,6 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
       if (gatewayConfig?.[id]?.enabled !== true) return gatewayConfig?.paidTo === 'hotel' ? 'Not offered by this hotel' : 'Currently unavailable';
       return gatewayConfig[id].testMode ? 'Test mode: no live payments' : '';
     }
-    if (id === 'card') {
-      if (configLoading) return 'Checking availability…';
-      return cardUnavailable ? 'Currently unavailable' : (gatewayConfig?.stripe?.testMode ? 'Test mode: no live payments' : '');
-    }
     if (id === 'bank') {
       if (direct.status === 'loading' || direct.status === 'idle') return 'Checking availability…';
       if (direct.status === 'error') return 'Could not load. Close and try again';
@@ -227,7 +127,6 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   };
   const isOptionDisabled = (id) => processing
     || ((id === 'esewa' || id === 'khalti') && (configLoading || gatewayConfig?.[id]?.enabled !== true))
-    || (id === 'card' && cardUnavailable)
     || (id === 'bank' && bankUnavailable);
 
   const validateBankTransferDetails = () => {
@@ -237,29 +136,6 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
     if (first) { toast.error(first, { toastId: 'direct-payment-details' }); return false; }
     toast.dismiss('direct-payment-details');
     return true;
-  };
-
-  // Called once Stripe has confirmed the charge: the server re-checks it with Stripe and marks the booking paid.
-  const handleCardPaymentConfirmed = async (paymentIntentId) => {
-    setConfirmedIntentId(paymentIntentId);
-    try {
-      const result = await verifyCardPayment(paymentIntentId);
-      if (!result.success) throw new Error(result.message || 'Payment verification failed');
-      setPaymentStatus('success');
-      toast.success('Payment successful!');
-      setTimeout(() => {
-        onPaymentSuccess({ booking: { ...cardBookingInfo, ...result.data, _id: result.data?.bookingId || cardBookingInfo?._id, paymentStatus: result.data?.paymentStatus, status: result.data?.status, paidAmount: cardBookingInfo?.totalAmount } });
-        onClose();
-      }, 1200);
-    } catch (err) {
-      setPaymentStatus('error');
-      const message = err?.message && !/^Failed to verify/.test(err.message)
-        ? err.message
-        : 'We could not confirm your payment yet. If you were charged, do not pay again: use "Check payment again" or contact support.';
-      setErrorMessage(message);
-      toast.error(message, { autoClose: 6000, toastId: 'payment-error' });
-      onPaymentError?.(new Error(message));
-    }
   };
 
   const handlePayment = async () => {
@@ -305,12 +181,6 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
         return;
       }
 
-      if (result.requiresClientConfirmation) {
-        setCardClientSecret(result.clientSecret);
-        setCardBookingInfo(result.booking);
-        return;
-      }
-
       if (result.requiresVerification) {
         setSubmittedBooking(result.data?.booking || null);
         setPaymentStatus('submitted');
@@ -341,7 +211,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
       }
       setPaymentStatus(walletSelected ? 'pending' : 'error');
       // Wallet checkouts can be in an unknown state, so they get a deliberately cautious message.
-      // Card / bank failures carry a safe, specific server message (e.g. "room already booked").
+      // Bank-transfer failures carry a safe, specific server message (e.g. "room already booked").
       const errorMsg = walletSelected
         ? 'Payment could not be confirmed. Check the same checkout before making another payment.'
         : (err?.message || 'Payment could not be started. Please try again.');
@@ -356,8 +226,8 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
     }
   };
 
-  const showMethodStep = !paymentStatus && authenticated && !cardClientSecret;
-  const locked = processing || cardFormState.submitting || paymentStatus === 'redirecting';
+  const showMethodStep = !paymentStatus && authenticated;
+  const locked = processing || paymentStatus === 'redirecting';
 
   const footer = showMethodStep ? (
     <div className="flex items-center gap-3">
@@ -369,26 +239,11 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
           <><Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> Processing...</>
         ) : walletSelected ? (
           <><ExternalLink className="w-5 h-5 shrink-0" aria-hidden="true" /> <span>Pay {formatRs(amount)} with {selectedMethod === 'khalti' ? 'Khalti' : 'eSewa'}</span></>
-        ) : selectedMethod === 'card' ? (
-          <><Lock className="w-5 h-5" aria-hidden="true" /> Continue to card payment</>
         ) : (
           <><Lock className="w-5 h-5 shrink-0" aria-hidden="true" /> <span>Send payment details</span></>
         )}
       </button>
     </div>
-  ) : (cardClientSecret && !paymentStatus) ? (
-    <button
-      type="submit"
-      form="card-checkout-form"
-      disabled={!cardFormState.ready || cardFormState.submitting}
-      className={primaryBtn}
-    >
-      {cardFormState.submitting ? (
-        <><Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> Processing...</>
-      ) : (
-        <><Lock className="w-5 h-5" aria-hidden="true" /> Pay {formatRs(amount)}</>
-      )}
-    </button>
   ) : null;
 
   return (
@@ -414,7 +269,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
             <span className="text-base sm:text-lg font-semibold text-[#263238]">Total amount</span>
             <span className="text-xl sm:text-2xl font-bold text-[#00A896] tabular-nums">{formatRs(amount)}</span>
           </div>
-          {!cardBookingInfo && <p className="mt-2 text-xs text-[#546E7A]">The final amount is confirmed by our server from the hotel&apos;s current rate when you pay.</p>}
+          <p className="mt-2 text-xs text-[#546E7A]">The final amount is confirmed by our server from the hotel&apos;s current rate when you pay.</p>
         </div>
 
         {paymentStatus === 'submitted' && (
@@ -464,37 +319,26 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
           <div role="alert" className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
             <AlertCircle className="w-6 h-6 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="flex-1 space-y-2">
-              <h3 className="font-semibold text-red-900">{walletSelected ? 'Payment status not confirmed' : confirmedIntentId ? 'Payment not confirmed yet' : 'Payment failed'}</h3>
+              <h3 className="font-semibold text-red-900">{walletSelected ? 'Payment status not confirmed' : 'Payment failed'}</h3>
               <p className="text-sm text-red-700">{errorMessage}</p>
               {walletSelected && walletAttemptId && (
                 <button type="button" onClick={() => navigate(`/payment-callback?attempt=${encodeURIComponent(walletAttemptId)}`)} className="block min-h-[44px] text-sm font-semibold text-teal-700 underline">
                   Check payment status
                 </button>
               )}
-              {!walletSelected && confirmedIntentId && (
-                <button
-                  type="button"
-                  onClick={() => { setPaymentStatus(null); handleCardPaymentConfirmed(confirmedIntentId); }}
-                  className="block min-h-[44px] text-sm font-semibold text-teal-700 underline"
-                >
-                  Check payment again
-                </button>
-              )}
-              {!confirmedIntentId && (
-                <button
-                  type="button"
-                  disabled={processing}
-                  onClick={() => {
-                    if (walletSelected) {
-                      if (walletAttemptId) navigate(`/payment-callback?attempt=${encodeURIComponent(walletAttemptId)}`);
-                      else handlePayment();
-                    } else { setPaymentStatus(null); setErrorMessage(''); }
-                  }}
-                  className="block min-h-[44px] text-sm font-semibold text-red-600 underline"
-                >
-                  {walletSelected ? 'Retry same checkout' : 'Try again'}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={processing}
+                onClick={() => {
+                  if (walletSelected) {
+                    if (walletAttemptId) navigate(`/payment-callback?attempt=${encodeURIComponent(walletAttemptId)}`);
+                    else handlePayment();
+                  } else { setPaymentStatus(null); setErrorMessage(''); }
+                }}
+                className="block min-h-[44px] text-sm font-semibold text-red-600 underline"
+              >
+                {walletSelected ? 'Retry same checkout' : 'Try again'}
+              </button>
             </div>
           </div>
         )}
@@ -511,26 +355,6 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
                 </button>
               </div>
             </div>
-          </div>
-        )}
-
-        {!paymentStatus && authenticated && cardClientSecret && stripePromise && (
-          <div className="space-y-4">
-            <button
-              type="button"
-              disabled={cardFormState.submitting}
-              onClick={() => {
-                setCardClientSecret(null);
-                setCardBookingInfo(null);
-                setCardFormState({ ready: false, submitting: false });
-              }}
-              className="min-h-[44px] text-sm font-semibold text-[#00A896] underline disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              &larr; Change payment method
-            </button>
-            <Elements options={{ clientSecret: cardClientSecret }} stripe={stripePromise}>
-              <CardCheckoutForm onSuccess={handleCardPaymentConfirmed} onStateChange={setCardFormState} />
-            </Elements>
           </div>
         )}
 
@@ -595,16 +419,6 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
                 <div>
                   <h4 className="text-sm font-semibold text-amber-900 mb-1">Redirect payment</h4>
                   <p className="text-xs text-amber-700">You will be redirected to {selectedMethod === 'khalti' ? 'Khalti' : 'eSewa'}&apos;s secure payment page and brought back here.</p>
-                </div>
-              </div>
-            )}
-
-            {selectedMethod === 'card' && (
-              <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3">
-                <Lock className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
-                <div>
-                  <h4 className="text-sm font-semibold text-blue-900 mb-1">Secure card payment</h4>
-                  <p className="text-xs text-blue-700">You enter your card on the next step, directly in Stripe&apos;s secure form. We never see or store your card number.</p>
                 </div>
               </div>
             )}

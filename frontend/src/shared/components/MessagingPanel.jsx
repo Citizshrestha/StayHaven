@@ -1,11 +1,10 @@
 /**
- * MessagingPanel - Facebook Messenger Style Chat & Calls
+ * MessagingPanel - Facebook Messenger Style Chat
  * 
  * Features:
  * - Recent Chats tab (conversations sorted by latest message time)
  * - Real-time messaging via Socket.io
  * - Direct messages & channel-based chats
- * - Voice call initiation & management
  * - Contact list with online indicators
  * - Typing indicators shown in chat header
  * - Blue double-tick for read messages, gray for sent
@@ -19,9 +18,9 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { toast } from 'react-toastify';
 import { useConfirm } from '../../core/hooks/useConfirm';
 import {
-    MessageCircle, X, Search, Send, Phone, PhoneOff, PhoneIncoming,
-    ArrowLeft, Mic, MicOff, Volume2, VolumeX, Users, User, Loader2,
-    CheckCheck, Check, MoreVertical, Video, Clock, Smile, Trash2,
+    MessageCircle, X, Search, Send, Phone, PhoneOff,
+    ArrowLeft, Users, User, Loader2,
+    CheckCheck, Check, MoreVertical, Clock, Smile, Trash2,
     Archive, BellOff, Bell, MailOpen
 } from 'lucide-react';
 import { useSocket } from '../../core/context/SocketContext';
@@ -30,12 +29,6 @@ import { getActiveHotelId } from '../../core/utils/authSession';
 import { useTheme } from '../../core/hooks/useTheme';
 import * as messagingApi from '../../core/api/services/messaging.service';
 import EmojiPicker from './EmojiPicker';
-import {
-    startDialTone, stopDialTone, startRingTone, stopRingTone,
-    playConnectedSound, playEndedSound, stopAllCallSounds,
-    unlockAudio,
-} from '../utils/callSounds';
-import webrtcManager from '../utils/webrtcManager';
 import './MessagingPanel.css';
 
 // Avatar color palette
@@ -126,7 +119,7 @@ const MessageBubble = ({ message, isSent, isChannel = false }) => {
             : message.callStatus === 'declined' ? 'Declined'
                 : message.callStatus === 'answered' ? 'Call Connected'
                     : message.callStatus === 'ended' ? `Call Ended`
-                        : 'Calling...';
+                        : 'Voice call';
 
         return (
             <div className="msg-call-bubble" style={{ alignSelf: isSent ? 'flex-end' : 'flex-start' }}>
@@ -187,192 +180,6 @@ const MessageBubble = ({ message, isSent, isChannel = false }) => {
                         message.isRead
                             ? <CheckCheck size={13} style={{ color: '#3b82f6' }} />
                             : <Check size={13} style={{ opacity: 0.5 }} />
-                    )}
-                </div>
-            </div>
-        </div>
-    );
-};
-
-/**
- * CallModal - Voice call UI with sound effects
- */
-const CallModal = ({ call, onAnswer, onDecline, onEnd, onRetryMic }) => {
-    const [duration, setDuration] = useState(0);
-    const [isMuted, setIsMuted] = useState(false);
-    const [isSpeaker, setIsSpeaker] = useState(true);
-    const [isRetryingMic, setIsRetryingMic] = useState(false);
-    const timerRef = useRef(null);
-
-    // Sound management based on call status.
-    useEffect(() => {
-        if (call.status === 'ringing') {
-            if (call.direction === 'incoming') {
-                stopDialTone();
-                startRingTone();
-            } else {
-                stopRingTone();
-                startDialTone();
-            }
-        } else if (call.status === 'answered') {
-            stopAllCallSounds();
-            playConnectedSound();
-        } else if (call.status === 'ended' || call.status === 'declined' || call.status === 'missed') {
-            stopAllCallSounds();
-            playEndedSound();
-        }
-
-        // Cleanup: stop looping tones when effect re-runs or component unmounts
-        return () => {
-            stopAllCallSounds();
-        };
-    }, [call.status, call.direction]);
-
-    // Timer for connected call
-    useEffect(() => {
-        if (call.status === 'answered') {
-            timerRef.current = setInterval(() => setDuration(d => d + 1), 1000);
-        } else {
-            setDuration(0);
-        }
-        return () => {
-            if (timerRef.current) clearInterval(timerRef.current);
-        };
-    }, [call.status]);
-
-    const isIncoming = call.direction === 'incoming';
-
-    const getStatusLabel = () => {
-        if (call.status === 'ringing') return isIncoming ? 'Incoming call...' : 'Calling...';
-        if (call.status === 'answered') {
-            if (call.connectionState === 'reconnecting') return 'Reconnecting audio...';
-            if (call.connectionState === 'connecting') return 'Connecting audio...';
-            return 'Connected';
-        }
-        if (call.status === 'declined') return 'Call Declined';
-        if (call.status === 'missed') return isIncoming ? 'Missed Call' : 'No Answer';
-        if (call.status === 'ended') return 'Call Ended';
-        return '';
-    };
-
-    return (
-        <div className="msg-call-overlay">
-            <div className="msg-call-modal">
-                <div className={`msg-call-avatar ${call.status === 'ringing' ? 'ringing' : ''}`}>
-                    {call.contact?.profilePicture ? (
-                        <img src={call.contact.profilePicture} alt={call.contact.fullname} />
-                    ) : (
-                        getInitials(call.contact?.fullname)
-                    )}
-                </div>
-                <h2 className="msg-call-name">{call.contact?.fullname || 'Unknown'}</h2>
-                {call.contact?.role && (
-                    <p style={{ fontSize: 13, opacity: 0.7, margin: '2px 0 0', textTransform: 'capitalize' }}>
-                        {call.contact.role === 'chief' ? 'Kitchen Staff' : call.contact.role}
-                    </p>
-                )}
-                <p className="msg-call-label">
-                    {getStatusLabel()}
-                </p>
-
-                {call.status === 'answered' && call.micWarning && (
-                    <div style={{
-                        fontSize: 11,
-                        color: '#fcd34d',
-                        background: 'rgba(245, 158, 11, 0.16)',
-                        border: '1px solid rgba(251, 191, 36, 0.3)',
-                        borderRadius: 8,
-                        padding: '6px 10px 8px',
-                        margin: '6px auto 2px',
-                        maxWidth: 240,
-                        lineHeight: 1.35,
-                    }}>
-                        <p style={{ margin: 0 }}>{call.micWarning}</p>
-                        {typeof onRetryMic === 'function' && (
-                            <button
-                                type="button"
-                                disabled={isRetryingMic}
-                                onClick={async () => {
-                                    setIsRetryingMic(true);
-                                    try { await onRetryMic(); } finally { setIsRetryingMic(false); }
-                                }}
-                                style={{
-                                    marginTop: 6,
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 5,
-                                    padding: '4px 12px',
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    color: '#fff',
-                                    background: '#f59e0b',
-                                    border: 'none',
-                                    borderRadius: 999,
-                                    cursor: 'pointer',
-                                    opacity: isRetryingMic ? 0.6 : 1,
-                                }}
-                            >
-                                {isRetryingMic
-                                    ? <Loader2 size={12} className="msg-spin" />
-                                    : <Mic size={12} />}
-                                {isRetryingMic ? 'Retrying…' : 'Retry Mic'}
-                            </button>
-                        )}
-                    </div>
-                )}
-
-                {call.status === 'answered' && (
-                    <div className="msg-call-timer">
-                        {formatCallDuration(duration)}
-                    </div>
-                )}
-
-                <div className="msg-call-actions">
-                    {call.status === 'ringing' && isIncoming && (
-                        <>
-                            <button className="msg-call-btn decline" onClick={onDecline} title="Decline">
-                                <PhoneOff size={22} />
-                            </button>
-                            <button className="msg-call-btn accept" onClick={onAnswer} title="Accept">
-                                <Phone size={22} />
-                            </button>
-                        </>
-                    )}
-
-                    {call.status === 'ringing' && !isIncoming && (
-                        <button className="msg-call-btn decline" onClick={() => onEnd(0)} title="Cancel Call">
-                            <PhoneOff size={22} />
-                        </button>
-                    )}
-
-                    {call.status === 'answered' && (
-                        <>
-                            <button
-                                className={`msg-call-btn mute ${isMuted ? 'active' : ''}`}
-                                onClick={() => {
-                                    const nextMuted = !isMuted;
-                                    setIsMuted(nextMuted);
-                                    webrtcManager.setMuted(nextMuted);
-                                }}
-                                title={isMuted ? 'Unmute Microphone' : 'Mute Microphone'}
-                            >
-                                {isMuted ? <MicOff size={20} /> : <Mic size={20} />}
-                            </button>
-                            <button className="msg-call-btn decline" onClick={() => onEnd(duration)} title="End Call">
-                                <PhoneOff size={22} />
-                            </button>
-                            <button
-                                className={`msg-call-btn speaker ${isSpeaker ? 'active' : ''}`}
-                                onClick={() => {
-                                    const nextSpeaker = !isSpeaker;
-                                    setIsSpeaker(nextSpeaker);
-                                    webrtcManager.setSpeaker(nextSpeaker);
-                                }}
-                                title={isSpeaker ? 'Mute Speaker' : 'Unmute Speaker'}
-                            >
-                                {isSpeaker ? <Volume2 size={20} /> : <VolumeX size={20} />}
-                            </button>
-                        </>
                     )}
                 </div>
             </div>
@@ -464,7 +271,6 @@ const MessagingPanel = ({
     const [isSending, setIsSending] = useState(false);
     const [unreadCount, setUnreadCount] = useState(0);
     const [typingUsers, setTypingUsers] = useState([]);
-    const [activeCall, setActiveCall] = useState(null);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
     const [activeConvMenu, setActiveConvMenu] = useState(null); // Track which conversation menu is open
     const [mutedConversations, setMutedConversations] = useState(new Set()); // Track muted conversations
@@ -476,13 +282,8 @@ const MessagingPanel = ({
     useFitVisibleScreen(panelRef, isOpen);
     const inputRef = useRef(null);
     const typingTimeoutRef = useRef(null);
-    const webrtcStartedRef = useRef(null); // tracks callId for which WebRTC was started
-    const activeCallRef = useRef(null);
     const activeChatRef = useRef(null);
     const loadConversationsRef = useRef(null);
-    const cancelledCallPendingRef = useRef(false); // tracks cancel clicked before initiateCall REST returns
-    const pendingOfferRef = useRef(null); // buffers webrtc-offer if it arrives before callee answers
-    const answeringCallRef = useRef(null); // tracks callId currently being answered (double-click guard)
     const currentUserId = staffUser?._id;
     const staffRole = staffUser?.role?.name || staffUser?.companyRole || staffUser?.role;
     const hotelId = useMemo(() => {
@@ -720,40 +521,12 @@ const MessagingPanel = ({
 
     // Keep refs in sync so socket listeners never miss events during chat/conversation state updates
     useEffect(() => {
-        activeCallRef.current = activeCall;
-    }, [activeCall]);
-
-    useEffect(() => {
         activeChatRef.current = activeChat;
     }, [activeChat]);
 
     useEffect(() => {
         loadConversationsRef.current = loadConversations;
     }, [loadConversations]);
-
-    // Clean up any active call / audio resources when component unmounts or page unloads
-    useEffect(() => {
-        const handleBeforeUnload = () => {
-            const call = activeCallRef.current;
-            if (call?.id && emit) {
-                emit('end-call', { callId: call.id, hotelId: call.hotelId || hotelId, duration: 0 });
-            }
-            webrtcManager.cleanup();
-            stopAllCallSounds();
-        };
-        window.addEventListener('beforeunload', handleBeforeUnload);
-        return () => {
-            window.removeEventListener('beforeunload', handleBeforeUnload);
-            webrtcManager.cleanup();
-            stopAllCallSounds();
-        };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    // Helper callback for WebRTC connection status & fallback mic notices
-    const handleWebrtcStatusChange = useCallback((patch) => {
-        setActiveCall(prev => prev ? { ...prev, ...patch } : null);
-    }, []);
 
     // Socket event listeners
     useEffect(() => {
@@ -868,113 +641,6 @@ const MessagingPanel = ({
             }
         });
 
-        const unsubIncomingCall = subscribe('incoming-call', (data) => {
-            // Don't show incoming call if we're the one who initiated it
-            if (!data || String(data.sender?._id) === String(currentUserId)) return;
-
-            const existingCall = activeCallRef.current;
-            // Edge Case: User is already in an active or ringing call with someone else
-            if (
-                existingCall &&
-                existingCall.status !== 'ended' &&
-                existingCall.status !== 'declined' &&
-                existingCall.status !== 'missed' &&
-                String(existingCall.id) !== String(data._id)
-            ) {
-                const callHotelId = data.hotelId || hotelId;
-                messagingApi.updateCallStatus(data._id, { callStatus: 'declined', hotelId: callHotelId }).catch(() => {});
-                if (emit) {
-                    emit('decline-call', { callId: data._id, hotelId: callHotelId });
-                }
-                return;
-            }
-
-            setActiveCall({
-                id: data._id,
-                hotelId: data.hotelId || hotelId,
-                contact: {
-                    _id: data.sender?._id,
-                    fullname: data.sender?.fullname || 'Unknown',
-                    profilePicture: data.sender?.profilePicture || null,
-                    role: data.sender?.role || data.sender?.companyRole || '',
-                },
-                status: 'ringing',
-                direction: 'incoming',
-            });
-        });
-
-        const handleCallStatusChange = (data) => {
-            if (!data) return;
-            const incomingId = data._id || data.callId;
-            setActiveCall(prev => {
-                if (!prev) return prev;
-                // Match by id if available, or accept if we have a pending call with no id yet
-                if (prev.id && incomingId && String(prev.id) !== String(incomingId)) return prev;
-                const newStatus = data.callStatus || data.status;
-                if (!newStatus) return prev;
-
-                if (newStatus === 'ended' || newStatus === 'declined' || newStatus === 'missed') {
-                    webrtcManager.cleanup();
-                    pendingOfferRef.current = null;
-                    setTimeout(() => {
-                        setActiveCall(curr => (curr && (!incomingId || String(curr.id) === String(incomingId)) ? null : curr));
-                    }, 1800);
-                    return { ...prev, status: newStatus };
-                }
-
-                const extra = (newStatus === 'answered' && !prev.startTime)
-                    ? { startTime: Date.now(), connectionState: prev.connectionState || 'connecting' }
-                    : {};
-                return { ...prev, status: newStatus, id: incomingId || prev.id, ...extra };
-            });
-        };
-
-        const unsubCallStatus = subscribe('call-status-update', handleCallStatusChange);
-        const unsubCallAnswered = subscribe('call-answered', (data) => handleCallStatusChange({ _id: data?.callId || data?._id, callStatus: 'answered' }));
-        const unsubCallDeclined = subscribe('call-declined', (data) => handleCallStatusChange({ _id: data?.callId || data?._id, callStatus: 'declined' }));
-        const unsubCallEnded = subscribe('call-ended', (data) => handleCallStatusChange({ _id: data?.callId || data?._id, callStatus: 'ended' }));
-
-        // ── WebRTC signaling listeners ─────────────────────
-        const unsubWebrtcOffer = subscribe('webrtc-offer', async (data) => {
-            if (!data?.callId || !data?.offer) return;
-            const currentCall = activeCallRef.current;
-            const effectiveHotelId = currentCall?.hotelId || hotelId;
-
-            // If offer arrives slightly before callee's state is 'answered', buffer it and apply immediately once answered
-            if (currentCall && String(currentCall.id) === String(data.callId) && currentCall.status === 'ringing') {
-                pendingOfferRef.current = data;
-                return;
-            }
-
-            try {
-                webrtcManager.init({
-                    emit,
-                    hotelId: effectiveHotelId,
-                    userId: currentUserId,
-                    onStatusChange: handleWebrtcStatusChange,
-                });
-                await webrtcManager.handleOffer({ ...data, hotelId: effectiveHotelId });
-            } catch (e) {
-                console.error('WebRTC offer handling failed:', e);
-            }
-        });
-
-        const unsubWebrtcAnswer = subscribe('webrtc-answer', async (data) => {
-            try {
-                await webrtcManager.handleAnswer(data);
-            } catch (e) {
-                console.error('WebRTC answer handling failed:', e);
-            }
-        });
-
-        const unsubWebrtcIce = subscribe('webrtc-ice-candidate', async (data) => {
-            try {
-                await webrtcManager.handleIceCandidate(data);
-            } catch (e) {
-                console.error('WebRTC ICE candidate failed:', e);
-            }
-        });
-
         return () => {
             unsubOnline();
             unsubPhoto?.();
@@ -984,81 +650,8 @@ const MessagingPanel = ({
             unsubReadReceipt();
             unsubTyping();
             unsubStopTyping();
-            unsubIncomingCall();
-            unsubCallStatus();
-            unsubCallAnswered();
-            unsubCallDeclined();
-            unsubCallEnded();
-            unsubWebrtcOffer();
-            unsubWebrtcAnswer();
-            unsubWebrtcIce();
         };
-    }, [subscribe, emit, currentUserId, hotelId, handleWebrtcStatusChange]);
-
-    // ── WebRTC: start call when outgoing call transitions to "answered" ──
-    useEffect(() => {
-        if (
-            activeCall?.status === 'answered' &&
-            activeCall?.direction === 'outgoing' &&
-            activeCall?.id &&
-            activeCall?.contact?._id
-        ) {
-            if (webrtcStartedRef.current === activeCall.id) return;
-            webrtcStartedRef.current = activeCall.id;
-
-            const effectiveHotelId = activeCall.hotelId || hotelId;
-            webrtcManager.init({
-                emit,
-                hotelId: effectiveHotelId,
-                userId: currentUserId,
-                onStatusChange: handleWebrtcStatusChange,
-            });
-            webrtcManager.startCall({
-                callId: activeCall.id,
-                peerId: activeCall.contact._id,
-                hotelId: effectiveHotelId,
-            }).catch(e => console.error('WebRTC start failed:', e));
-        }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeCall?.status, activeCall?.direction, activeCall?.id]);
-
-    // Reset the WebRTC guard when the call is fully cleared
-    useEffect(() => {
-        if (!activeCall) {
-            webrtcStartedRef.current = null;
-            pendingOfferRef.current = null;
-            answeringCallRef.current = null;
-        }
-    }, [activeCall]);
-
-    // ── 30-second auto-timeout for unanswered calls ──
-    useEffect(() => {
-        if (activeCall?.status !== 'ringing') return;
-
-        const timeout = setTimeout(() => {
-            setActiveCall(prev => {
-                if (!prev || prev.status !== 'ringing') return prev;
-                webrtcManager.cleanup();
-                const callHotelId = prev.hotelId || hotelId;
-                if (prev.id) {
-                    const newStatus = prev.direction === 'outgoing' ? 'ended' : 'missed';
-                    messagingApi.updateCallStatus(prev.id, { callStatus: newStatus, hotelId: callHotelId }).catch(() => {});
-                    if (emit) {
-                        emit(newStatus === 'ended' ? 'end-call' : 'decline-call', {
-                            callId: prev.id,
-                            hotelId: callHotelId,
-                        });
-                    }
-                    setTimeout(() => setActiveCall(null), 1500);
-                    return { ...prev, status: newStatus };
-                }
-                return null;
-            });
-        }, 30_000);
-
-        return () => clearTimeout(timeout);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeCall?.status, activeCall?.id]);
+    }, [subscribe, emit, currentUserId, hotelId]);
 
     // Send message
     const sendMessage = async () => {
@@ -1152,220 +745,6 @@ const MessagingPanel = ({
                 recipientId,
             });
         }, 2000);
-    };
-
-    const canVoiceCall = useCallback((contact) => {
-        if (!contact?._id || String(contact._id) === String(currentUserId)) return false;
-        if (contact.guestChannel) return false;
-        const contactRole = String(contact.companyRole || contact.role || '').toLowerCase();
-        return contactRole !== 'guest';
-    }, [currentUserId]);
-
-    // Initiate call
-    const handleCall = async (contact) => {
-        if (!contact?._id || !hotelId) return;
-        // Prevent self-call, calling guests (ChatView has no WebRTC receiver), or double calls
-        if (!canVoiceCall(contact)) return;
-        if (activeCallRef.current) return;
-
-        unlockAudio(); // Unlock AudioContext on user gesture so sounds work later
-        cancelledCallPendingRef.current = false;
-
-        // Pre-warm microphone on the user's click gesture so permission prompt
-        // happens immediately and WebRTC offer is instant when callee answers
-        webrtcManager.init({
-            emit,
-            hotelId,
-            userId: currentUserId,
-            onStatusChange: handleWebrtcStatusChange,
-        });
-        webrtcManager.getLocalStream().catch(() => {});
-
-        // Ensure contact has role info for display
-        const callContact = {
-            _id: contact._id,
-            fullname: contact.fullname,
-            profilePicture: contact.profilePicture,
-            role: contact.companyRole || contact.role || '',
-        };
-
-        setActiveCall({
-            id: null,
-            hotelId,
-            contact: callContact,
-            status: 'ringing',
-            direction: 'outgoing',
-        });
-
-        try {
-            const res = await messagingApi.initiateCall({
-                recipientId: contact._id,
-                channel: 'direct',
-                hotelId,
-            });
-            if (res?.success && res.data?._id) {
-                const createdId = res.data._id;
-                const createdHotelId = res.data.hotel ? String(res.data.hotel) : hotelId;
-
-                // Edge Case: Caller clicked Cancel BEFORE the initiateCall HTTP response returned!
-                if (cancelledCallPendingRef.current) {
-                    cancelledCallPendingRef.current = false;
-                    webrtcManager.cleanup();
-                    messagingApi.updateCallStatus(createdId, {
-                        callStatus: 'ended',
-                        callDuration: 0,
-                        hotelId: createdHotelId,
-                    }).catch(() => {});
-                    if (emit) {
-                        emit('end-call', { callId: createdId, hotelId: createdHotelId, duration: 0 });
-                    }
-                    setActiveCall(null);
-                    return;
-                }
-
-                setActiveCall(prev => prev ? { ...prev, id: createdId, hotelId: createdHotelId } : null);
-            } else {
-                webrtcManager.cleanup();
-                setActiveCall(null);
-            }
-        } catch (err) {
-            console.error('Failed to initiate call:', err);
-            webrtcManager.cleanup();
-            setActiveCall(null);
-        }
-    };
-
-    // Answer call + start WebRTC
-    const handleAnswerCall = async () => {
-        if (!activeCall?.id) return;
-        const callId = activeCall.id;
-        const callHotelId = activeCall.hotelId || hotelId;
-        // Re-entry guard: a double-click on Accept must not run this flow twice
-        if (answeringCallRef.current === callId) return;
-        answeringCallRef.current = callId;
-        unlockAudio(); // Unlock AudioContext on user gesture so sounds work later
-
-        // Update local state first so incoming webrtc-offer knows call is answered
-        setActiveCall(prev => prev ? {
-            ...prev,
-            status: 'answered',
-            startTime: Date.now(),
-            connectionState: 'connecting',
-        } : null);
-
-        // Notify the caller FIRST — before touching the microphone. getUserMedia
-        // can block for seconds (permission prompt, slow device) and if it throws
-        // the old ordering silently swallowed the accept signal, leaving the
-        // caller stuck on "Calling..." while the callee sat on "Connecting audio...".
-        // Socket emit and REST are two independent paths: the REST call makes the
-        // SERVER emit call-status-update to both rooms, so either one alone is
-        // enough to move the caller out of "Calling...".
-        if (emit) {
-            emit('answer-call', { callId, hotelId: callHotelId });
-        }
-        messagingApi.updateCallStatus(callId, { callStatus: 'answered', hotelId: callHotelId })
-            .catch(err => console.error('Failed to persist answered call status:', err));
-
-        try {
-            // Pre-initialize WebRTC and pre-acquire local stream on user click gesture
-            webrtcManager.init({
-                emit,
-                hotelId: callHotelId,
-                userId: currentUserId,
-                onStatusChange: handleWebrtcStatusChange,
-            });
-            await webrtcManager.getLocalStream();
-
-            setActiveCall(prev => prev ? {
-                ...prev,
-                usingFallbackMic: webrtcManager.usingFallbackMic,
-                micWarning: webrtcManager.micWarning,
-            } : null);
-
-            // If webrtc-offer already arrived before Answer finished, process it now
-            if (pendingOfferRef.current && String(pendingOfferRef.current.callId) === String(callId)) {
-                const buffered = pendingOfferRef.current;
-                pendingOfferRef.current = null;
-                await webrtcManager.handleOffer({ ...buffered, hotelId: callHotelId });
-            }
-        } catch (err) {
-            // Mic setup failed, but the call is already accepted and the caller
-            // was notified. The callee's webrtc-offer handler acquires its own
-            // stream (with a silent-fallback on failure), so keep the modal up.
-            console.error('Failed to set up audio after answering:', err);
-        }
-    };
-
-    // Retry microphone after permission was granted in browser settings mid-call
-    const handleRetryMic = async () => {
-        const ok = await webrtcManager.retryMicrophone();
-        if (ok) {
-            setActiveCall(prev => prev
-                ? { ...prev, usingFallbackMic: false, micWarning: null }
-                : null);
-        }
-    };
-
-    // Decline call
-    const handleDeclineCall = async () => {
-        if (!activeCall) return;
-        const callId = activeCall.id;
-        const callHotelId = activeCall.hotelId || hotelId;
-
-        webrtcManager.cleanup();
-        pendingOfferRef.current = null;
-
-        if (!callId) {
-            cancelledCallPendingRef.current = true;
-            setActiveCall(null);
-            return;
-        }
-
-        try {
-            setActiveCall(prev => prev ? { ...prev, status: 'declined' } : null);
-            if (emit) {
-                emit('decline-call', { callId, hotelId: callHotelId });
-            }
-            await messagingApi.updateCallStatus(callId, { callStatus: 'declined', hotelId: callHotelId });
-            setTimeout(() => setActiveCall(null), 1500);
-        } catch (err) {
-            console.error('Failed to decline call:', err);
-            setActiveCall(null);
-        }
-    };
-
-    // End call (also handles cancel before REST response)
-    const handleEndCall = async (duration) => {
-        if (!activeCall) return;
-        const callId = activeCall.id;
-        const callHotelId = activeCall.hotelId || hotelId;
-
-        webrtcManager.cleanup();
-        pendingOfferRef.current = null;
-
-        // If no id yet (REST hasn't returned), flag cancellation so handleCall cleans it up on arrival
-        if (!callId) {
-            cancelledCallPendingRef.current = true;
-            setActiveCall(null);
-            return;
-        }
-
-        try {
-            const safeDuration = Number.isFinite(duration) && duration >= 0 ? Math.round(duration) : 0;
-            setActiveCall(prev => prev ? { ...prev, status: 'ended' } : null);
-            if (emit) {
-                emit('end-call', { callId, hotelId: callHotelId, duration: safeDuration });
-            }
-            await messagingApi.updateCallStatus(callId, {
-                callStatus: 'ended',
-                callDuration: safeDuration,
-                hotelId: callHotelId,
-            });
-            setTimeout(() => setActiveCall(null), 1500);
-        } catch (err) {
-            console.error('Failed to end call:', err);
-            setActiveCall(null);
-        }
     };
 
     // Open direct chat
@@ -1682,15 +1061,8 @@ const MessagingPanel = ({
                                     </span>
                                 </div>
                                 <div className="msg-contact-meta">
-                                    {hasMessage ? (
+                                    {hasMessage && (
                                         <span className="msg-contact-time">{formatTime(conv.lastMessage?.createdAt)}</span>
-                                    ) : (
-                                        <Phone
-                                            size={14}
-                                            style={{ color: '#6366f1', cursor: 'pointer', opacity: 0.8 }}
-                                            onClick={(e) => { e.stopPropagation(); handleCall(conv.partner); }}
-                                            title={`Call ${conv.partner?.fullname || 'user'}`}
-                                        />
                                     )}
                                     {conv.unreadCount > 0 && (
                                         <span className="msg-contact-unread">{conv.unreadCount > 99 ? '99+' : conv.unreadCount}</span>
@@ -1818,11 +1190,6 @@ const MessagingPanel = ({
                                         {contact.email || formatRoleLabel(contact.companyRole)}
                                     </span>
                                 </div>
-                                <div className="msg-contact-meta">
-                                    <Phone size={14} style={{ color: '#6366f1', cursor: 'pointer' }}
-                                        onClick={(e) => { e.stopPropagation(); handleCall(contact); }}
-                                    />
-                                </div>
                             </button>
                         ))}
                     </React.Fragment>
@@ -1918,18 +1285,6 @@ const MessagingPanel = ({
                             </span>
                         )}
                     </div>
-
-                    {activeChat?.type === 'direct' && canVoiceCall(activeChat.contact) && (
-                        <div className="msg-chat-actions">
-                            <button
-                                className="msg-chat-action-btn"
-                                onClick={() => handleCall(activeChat.contact)}
-                                title="Voice Call"
-                            >
-                                <Phone size={18} />
-                            </button>
-                        </div>
-                    )}
                 </div>
 
                 {/* Messages */}
@@ -2119,17 +1474,6 @@ const MessagingPanel = ({
                     </>
                 )}
             </div>
-
-            {/* Call Modal */}
-            {activeCall && (
-                <CallModal
-                    call={activeCall}
-                    onAnswer={handleAnswerCall}
-                    onDecline={handleDeclineCall}
-                    onEnd={handleEndCall}
-                    onRetryMic={handleRetryMic}
-                />
-            )}
         </>
     );
 };

@@ -82,8 +82,8 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
       const r = data.refund;
       if (!(r?.amount > 0)) return 'Booking cancelled. Nothing to refund.';
       // The guest paid the hotel directly, so the hotel sends it back (Billing → Refunds to send back).
-      if (r.payer === 'hotel') return `Booking cancelled. Send the guest ${money(r.amount)} back, then mark it in Billing.`;
-      return `Booking cancelled. Refund of ${money(r.amount)} ${r.recorded ? 'will be returned by StayHaven' : 'to be settled with the guest'}.`;
+      if (r.recorded) return `Booking cancelled. Send the guest ${money(r.amount)} back, then mark it in Billing.`;
+      return `Booking cancelled. Settle the ${money(r.amount)} refund with the guest.`;
     });
   };
   const noShow = () => run(async () => {
