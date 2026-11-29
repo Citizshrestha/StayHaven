@@ -162,7 +162,7 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
               )}
               {mode === 'cancel' && (
                 <p className="text-xs text-slate-500 flex gap-1.5"><Info size={14} className="shrink-0 mt-px" />
-                  {paid ? 'Refund follows the policy (full 48h+ before check-in, half 24–48h, none after) unless the hotel is cancelling. If the guest paid the hotel, the hotel sends it back.' : 'Nothing was paid, so there is no refund.'}</p>
+                  {paid ? `Refund follows this booking's rule unless the hotel is cancelling${booking.refundText ? `: ${booking.refundText}` : '.'} If the guest paid the hotel, the hotel sends it back.` : 'Nothing was paid, so there is no refund.'}</p>
               )}
             </div>
           )}

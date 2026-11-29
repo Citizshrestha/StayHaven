@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
-import { Check, ExternalLink, Home, MapPin, Star, X, Clock, ShieldCheck, PawPrint } from 'lucide-react';
+import { Check, ExternalLink, Home, MapPin, Star, X, Clock, ShieldCheck, PawPrint, ScrollText } from 'lucide-react';
 import { toast } from 'react-toastify';
 import HotelImageGallery from './HotelImageGallery';
 import HotelHeader from './HotelHeader';
@@ -12,6 +12,7 @@ import { getHotelById } from '../../../../../core/api/services/hotel.service';
 import { getWishlist, toggleWishlist } from '../../../../../core/api/services/user.service';
 import { fetchHotelReviews, fetchRoomAvailability } from '../../lib/publicHotelApi';
 import { formatRs } from '../../lib/money';
+import { describeRule } from '../../../../../shared/utils/cancellationRule.js';
 import { useMemberDiscount } from '../../lib/useMemberDiscount';
 import { usePageMeta } from '../../lib/pageMeta';
 
@@ -193,6 +194,8 @@ const HotelDetail = () => {
   }, [rooms, selectedRoomId, availability]);
 
   const pricePerNight = selectedRoom?.price ?? hotel?.priceRange?.min ?? 0;
+  const houseRules = String(hotel?.policies?.houseRules || '').split(/\n+/)
+    .map((l) => l.replace(/^[\s•\-*]+/, '').trim()).filter(Boolean);
   const reviewAverage = Number(hotel?.rating ?? 0).toFixed(1);
   const mapsHref = hotel
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
@@ -209,6 +212,7 @@ const HotelDetail = () => {
       key={hotel._id}
       pricePerNight={Number(pricePerNight) || 0}
       taxRate={Number.isFinite(hotel.bookingTaxRate) ? hotel.bookingTaxRate : null}
+      cancellationRule={hotel.policies?.refund || null}
       memberDiscount={memberDiscount}
       hotelName={hotel.name}
       hotelAddress={[hotel.location?.address, hotel.location?.city].filter(Boolean).join(', ')}
@@ -304,7 +308,7 @@ const HotelDetail = () => {
                       {[
                         { icon: Clock, label: 'Check-in', value: hotel.policies?.checkIn },
                         { icon: Clock, label: 'Check-out', value: hotel.policies?.checkOut },
-                        { icon: ShieldCheck, label: 'Cancellation', value: 'Free up to 48h before check-in; 50% refund 24-48h before; none inside 24h' },
+                        { icon: ShieldCheck, label: 'Cancellation', value: hotel.policies?.refundText || describeRule(hotel.policies?.refund) },
                         { icon: PawPrint, label: 'Pets', value: hotel.policies?.petPolicy },
                       ].filter((row) => row.value).map((row) => (
                         <div key={row.label} className="flex items-start gap-3 p-3 bg-white/80 rounded-2xl border border-[#00BFA6]/20">
@@ -316,6 +320,18 @@ const HotelDetail = () => {
                         </div>
                       ))}
                     </dl>
+
+                    {houseRules.length > 0 && (
+                      <div className="mt-3 p-3 bg-white/80 rounded-2xl border border-[#00BFA6]/20 relative z-10 flex items-start gap-3">
+                        <span className="w-8 h-8 rounded-lg bg-[#00BFA6]/10 flex items-center justify-center shrink-0"><ScrollText className="w-4 h-4 text-[#00BFA6]" aria-hidden="true" /></span>
+                        <div className="min-w-0">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-[#546E7A]">House rules</h3>
+                          <ul className="mt-1 space-y-1 text-sm font-semibold text-[#263238] list-disc pl-4 break-words">
+                            {houseRules.map((rule, i) => <li key={i}>{rule}</li>)}
+                          </ul>
+                        </div>
+                      </div>
+                    )}
                   </section>
 
                   {SHOW_ROOM_CHOICE && (

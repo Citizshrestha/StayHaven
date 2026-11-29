@@ -15,7 +15,7 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import { validateStayDates, findReservationConflict, activeReservationFilter } from "../services/bookingAvailability.js";
 import { updateStayCharges } from '../services/bookingCharges.js';
-import { refundFor, paidForBooking } from '../utils/cancellationPolicy.js';
+import { refundFor, paidForBooking, ruleForBooking } from '../utils/cancellationPolicy.js';
 import { isCollectedByStayHaven } from '../services/platformFinance.js';
 
 const OPEN_REFUND = ['requested', 'under_review', 'approved'];
@@ -891,7 +891,7 @@ export const cancelBooking = asyncHandler(async (req, res) => {
   const byHotel = isStaff && !isOwner && req.body?.byHotel === true;
   const paid = paidForBooking(booking);
   const hoursUntilCheckIn = (new Date(booking.checkIn) - new Date()) / (1000 * 60 * 60);
-  const { percentage: refundPercentage, amount: refundAmount, policy: refundPolicy } = refundFor(paid, hoursUntilCheckIn, byHotel);
+  const { percentage: refundPercentage, amount: refundAmount, policy: refundPolicy } = refundFor(paid, hoursUntilCheckIn, byHotel, ruleForBooking(booking));
   const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
   if (isStaff && !isOwner && cleanReason.length < 3) {
     throw Object.assign(new Error('Give a reason for cancelling (at least 3 characters)'), { status: 400 });
@@ -1011,7 +1011,7 @@ export const requestRefund = asyncHandler(async (req, res) => {
   const hoursUntilCheckIn = (checkInDate - now) / (1000 * 60 * 60);
 
   // Same rule as cancelling, on the money actually paid (not the full price).
-  const { percentage: refundPercentage, amount: refundAmount } = refundFor(paidForBooking(booking), hoursUntilCheckIn);
+  const { percentage: refundPercentage, amount: refundAmount } = refundFor(paidForBooking(booking), hoursUntilCheckIn, false, ruleForBooking(booking));
 
   // Add refund request note
   const note = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 300) : 'No reason provided';
