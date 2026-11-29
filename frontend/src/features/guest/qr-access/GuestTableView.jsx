@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { showOrderStatusNotice } from './orderStatusNotice';
 import { useSocket } from '../../../core/context/SocketContext';
 import {
   validateTableToken,
@@ -134,6 +135,7 @@ const GuestTableView = () => {
   // Guests receive `order-status-update` (singular); staff rooms get
   // `order-status-updated`. Both are emitted by finalizeStatusUpdate.
   const handleOrderStatusUpdate = useCallback((data) => {
+    showOrderStatusNotice({ kind: 'table', status: data?.status, orderNumber: data?.orderNumber });
     setOrderPlaced(prev => {
       if (!prev || String(prev._id) !== String(data.orderId)) return prev;
       return { ...prev, status: data.status };
