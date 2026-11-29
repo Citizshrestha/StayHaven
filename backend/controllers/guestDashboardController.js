@@ -30,7 +30,7 @@ import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { uploadToCloudinary } from "../middleware/upload.js";
 import { emitToHotel, emitToUser } from "../config/socket.js";
-import { announceGuestOrder } from "../services/guestOrderAlerts.js";
+import { announceGuestOrder, confirmOrderToGuest } from "../services/guestOrderAlerts.js";
 import { notifyDesk, deskMoney } from "../services/bookingAlerts.js";
 import { announce as announceGuestRequest } from "./roomRequestController.js";
 import { priceMenuLines, sendPricingError } from "../services/orderPricing.js";
@@ -412,6 +412,7 @@ export const placeOrder = asyncHandler(async (req, res) => {
   announceGuestOrder({ hotelId: hotelId.toString(), order, senderId: req.user._id }).catch((err) => {
     Sentry.captureException(err, { tags: { feature: "guest-order-alert" } });
   });
+  confirmOrderToGuest({ order }).catch(() => {});
 
   // Notify the ordering user of status changes
   emitToUser(req.user._id.toString(), "order-placed", {

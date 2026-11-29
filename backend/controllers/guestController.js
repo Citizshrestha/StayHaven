@@ -21,7 +21,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { priceMenuLines, sendPricingError } from "../services/orderPricing.js";
 import { Booking } from "../models/booking.schema.js";
 import { emitToHotelStaff, emitToGuestSession } from "../config/socket.js";
-import { announceGuestOrder, announceTakeawayRequest, announceGuestCancellation } from "../services/guestOrderAlerts.js";
+import { announceGuestOrder, announceTakeawayRequest, announceGuestCancellation, confirmOrderToGuest } from "../services/guestOrderAlerts.js";
 import { notifyDesk } from "../services/bookingAlerts.js";
 import { notifySuperadmins } from "./notificationController.js";
 import {
@@ -607,6 +607,10 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
     totalPrice,
     customerName: partyName,
     customerPhone: cleanPhone || undefined,
+    // A room order is made from the verified guest's phone and charged to
+    // their stay, so link it to their account (if the booking has one): their
+    // portal then lists it and gets the status notices.
+    customerId: roomStay?.user || undefined,
     notes,
     priority,
     status: 'pending',
@@ -670,6 +674,7 @@ export const createGuestOrder = asyncHandler(async (req, res) => {
       announceTakeawayRequest({ hotelId, order }).catch(() => {});
     } else {
       announceGuestOrder({ hotelId, order, extra: { tableNumber, roomNumber } }).catch(() => {});
+      confirmOrderToGuest({ order }).catch(() => {});
     }
 
     // Notify the anonymous QR guest's session room so their tracking
