@@ -63,13 +63,11 @@ const { TableAssignment } = await import("../models/tableAssignment.schema.js");
 const { StockItem } = await import("../models/stockItem.schema.js");
 const { Review } = await import("../models/review.model.js");
 const { Commission } = await import("../models/commission.model.js");
-const { Payout } = await import("../models/payout.model.js");
 const { Refund } = await import("../models/refund.model.js");
 const { PlatformSettings } = await import("../models/platformSettings.model.js");
 const { Notification } = await import("../models/notification.schema.js");
 const { Message } = await import("../models/message.schema.js");
 const { ActivityLog } = await import("../models/activityLog.schema.js");
-const { ShiftHandover } = await import("../models/shiftHandover.schema.js");
 const { default: Feedback } = await import("../models/feedback.schema.js");
 const { HeroBanner } = await import("../models/HeroBanner.model.js");
 const { Destination } = await import("../models/Destination.model.js");
@@ -79,7 +77,6 @@ const { AboutContent } = await import("../models/AboutContent.model.js");
 const { FooterContent } = await import("../models/FooterContent.model.js");
 const { SiteSettings } = await import("../models/SiteSettings.model.js");
 const { FeaturedHotel } = await import("../models/FeaturedHotel.model.js");
-const { NewsletterSubscriber } = await import("../models/newsletterSubscriber.model.js");
 const { LegalDocument, LegalDocumentVersion } = await import("../models/legalDocument.model.js");
 const { FaqItem } = await import("../models/faqItem.model.js");
 const { GuestReminder } = await import("../models/guestReminder.model.js");
@@ -759,19 +756,6 @@ const run = async () => {
     tally("stockItems", D.STOCK.length);
 
     const desk = ctx.staff.receptionist;
-    if (desk.length) {
-      const checkouts = list.filter((b) => b.status === "Checked-Out" && b.outDay === 0).length;
-      await ShiftHandover.create({
-        hotel: ctx.doc._id, company: ctx.company._id, shiftId: `SH-${ctx.def.slug.toUpperCase()}-${crypto.randomBytes(3).toString("hex")}`,
-        closedBy: desk[0]._id, closedByName: desk[0].fullname, shiftStart: dayAt(-1, 22), shiftEnd: dayAt(0, 6), shiftType: "night",
-        stats: { checkInsProcessed: 1, checkOutsProcessed: checkouts, paymentsCollected: 4200, paymentTransactions: 2, guestRequestsHandled: 2, housekeepingCompleted: 0 },
-        notes: "Quiet night. Room heater in one room reported noisy — maintenance informed. Airport taxi booked for a 6 am departure.",
-        pendingTasks: [], unresolvedIncidents: [],
-        cashDrawer: { openingBalance: 15000, closingBalance: 19200, cashReceived: 4200, cashPaidOut: 0, variance: 0 },
-        status: "closed",
-      });
-      tally("shiftHandovers");
-    }
 
     const actor = desk[0] || ctx.staff.hoteladmin[0];
     const logs = [
@@ -844,36 +828,18 @@ const run = async () => {
   const best = await Review.find({ moderationStatus: "approved", rating: 5 }).sort({ createdAt: -1 }).limit(3);
   for (const [i, r] of best.entries()) await Review.updateOne({ _id: r._id }, { $set: { isFeatured: true, featuredOrder: i } });
 
-  // ── Finance: payouts and refunds from the real bookings ──
+  // ── Refunds the hotels send back for cancelled bookings ──
   for (const [key, list] of Object.entries(bookingsByHotel)) {
     const ctx = hotels[key];
-    for (const [offset, status] of [[-60, "completed"], [-30, "completed"], [0, "pending"]]) {
-      const from = dayAt(offset - 30, 0);
-      const to = dayAt(offset, 0);
-      const inPeriod = list.filter((b) => b.paidPaisa > 0 && b.status !== "Cancelled" && b.booking.checkOut >= from && b.booking.checkOut < to);
-      const gross = inPeriod.reduce((s, b) => s + rupees(b.paidPaisa), 0);
-      if (!gross) continue;
-      const commission = Math.round(gross * 0.10);
-      await Payout.create({
-        hotel: ctx.doc._id, period: { from, to }, totalBookings: inPeriod.length,
-        grossRevenue: Math.round(gross), platformCommission: commission, taxes: 0, netPayout: Math.round(gross - commission),
-        currency: "NPR", status, paymentMethod: "bank_transfer",
-        transactionRef: status === "completed" ? ref("PO") : undefined,
-        processedAt: status === "completed" ? dayAt(offset + 3) : undefined,
-        scheduledFor: status === "pending" ? dayAt(5) : undefined,
-        createdBy: superadmin._id,
-      });
-      tally("payouts");
-    }
     // OTA bookings are refunded by the OTA; only direct bookings get a refund record here.
     for (const b of list.filter((x) => x.status === "Cancelled" && x.paidPaisa > 0 && x.guest.user)) {
       const processed = b.booking.paymentStatus === "refunded";
       await Refund.create({
-        booking: b.booking._id, hotel: ctx.doc._id, guest: b.guest.user._id, amount: rupees(b.paidPaisa), currency: "NPR",
+        booking: b.booking._id, hotel: ctx.doc._id, guest: b.guest.user._id, payer: "hotel", amount: rupees(b.paidPaisa), currency: "NPR",
         reason: "guest_request", reasonDetail: b.booking.cancellationReason,
         status: processed ? "processed" : "requested", requestedAt: b.booking.cancelledAt,
         processedAt: processed ? new Date(b.booking.cancelledAt.getTime() + 2 * DAY) : undefined,
-        processedBy: processed ? superadmin._id : undefined,
+        refundMethod: processed ? "bank-transfer" : undefined, refundReference: processed ? ref("RF") : undefined,
       });
       tally("refunds");
     }
@@ -902,17 +868,9 @@ const run = async () => {
   }
   // Figures (hotels, guests, rating) are computed live by GET /content/stats.
   await AboutContent.create({ ...D.ABOUT, status: "published", isActive: true });
-  await FooterContent.create({ ...D.FOOTER, copyrightText: `© ${new Date().getFullYear()} StayHaven`, newsletterEnabled: true, status: "published", isActive: true });
+  await FooterContent.create({ ...D.FOOTER, copyrightText: `© ${new Date().getFullYear()} StayHaven`, status: "published", isActive: true });
   // No trust badges: the home page then shows the live figures instead.
   await SiteSettings.create({ trustBadges: [], secureBooking: true, status: "published", publishedAt: dayAt(-30), isActive: true });
-  for (const [i, email] of D.NEWSLETTER_EMAILS.entries()) {
-    const unsubscribed = i % 6 === 5;
-    await NewsletterSubscriber.create({
-      email, source: i % 3 === 0 ? "home" : "footer", subscribedAt: dayAt(-60 + i * 4),
-      status: unsubscribed ? "unsubscribed" : "subscribed", unsubscribedAt: unsubscribed ? dayAt(-3) : undefined,
-    });
-  }
-  tally("newsletter", D.NEWSLETTER_EMAILS.length);
   for (const [i, x] of approvedHotels.filter((h) => h.def.featured).entries()) {
     await FeaturedHotel.create({ hotelId: x.doc._id, displayOrder: i, status: "published", isActive: true, badge: i === 0 ? "Guest favourite" : undefined });
   }

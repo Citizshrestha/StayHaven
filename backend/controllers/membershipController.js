@@ -3,10 +3,8 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { logAudit } from '../middleware/auditLogger.js';
 import { MembershipPurchase } from '../models/membershipPurchase.schema.js';
-import { CardPaymentAttempt } from '../models/cardPaymentAttempt.schema.js';
 import { PlatformSettings } from '../models/platformSettings.model.js';
 import { initiateMembershipWallet, isWallet } from '../services/walletPaymentService.js';
-import { initiateCardMembership, finalizeCardPayment } from '../services/cardPaymentService.js';
 import {
   getMyMembershipState, getMemberDiscount, getPaymentOptions, submitBankTransfer, describePurchase,
   approveBankPurchase, rejectBankPurchase, cancelMembership, extendMembership, resolveReviewPurchase, listPurchases, purchaseProofImage,
@@ -33,21 +31,11 @@ export const purchase = asyncHandler(async (req, res) => {
   if (isWallet(paymentMethod)) {
     return res.json(await initiateMembershipWallet({ user: req.user, tierId, gateway: paymentMethod, idempotencyKey: req.get('Idempotency-Key') }));
   }
-  if (paymentMethod === 'card') return res.json(await initiateCardMembership({ user: req.user, tierId }));
   if (paymentMethod === 'bank-transfer') {
     const { purchase: created, account } = await submitBankTransfer({ user: req.user, tierId, reference, proofId });
     return res.status(201).json({ success: true, method: 'bank-transfer', purchase: created, account });
   }
   throw new AppError('Choose a payment method', 400);
-});
-
-export const confirmCard = asyncHandler(async (req, res) => {
-  const { paymentIntentId, purchaseId } = req.body || {};
-  if (!mongoose.isValidObjectId(purchaseId)) throw new AppError('Invalid membership purchase', 400);
-  const owned = await CardPaymentAttempt.findOne({ paymentIntentId, user: req.user._id, targetType: 'membership', targetId: purchaseId }).select('_id');
-  if (!owned) throw new AppError('Membership payment not found', 404);
-  const result = await finalizeCardPayment(paymentIntentId, req.user._id);
-  res.json({ success: true, message: 'Membership payment confirmed', alreadyProcessed: !!result.alreadyProcessed });
 });
 
 export const purchaseStatus = asyncHandler(async (req, res) => {

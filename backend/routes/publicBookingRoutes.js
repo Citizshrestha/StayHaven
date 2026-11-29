@@ -1,6 +1,5 @@
 import express from 'express';
 import { createBookingWithPayment, getBookingDetails, generateBookingConfirmationPDF } from '../controllers/publicBookingController.js';
-import { verifyStripeCardPayment } from '../controllers/webhookController.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { sanitizeAll } from '../middleware/sanitization.js';
 import { bookingValidation } from '../middleware/validation.js';
@@ -26,11 +25,6 @@ router.use(sanitizeAll());
 // POST /api/public/bookings/create-with-payment
 router.post('/create-with-payment', protect, csrfProtection, paymentLimiter, bookingValidation.create, (req, res, next) =>
   isWallet(req.body.paymentMethod) ? createWalletBookingHandler(req, res, next) : createBookingWithPayment(req, res, next));
-
-// Verify + finalize a card payment after Stripe confirms it client-side
-// (REQUIRES AUTHENTICATION + CSRF — same trust level as booking creation)
-// POST /api/public/bookings/verify-card-payment
-router.post('/verify-card-payment', protect, csrfProtection, paymentLimiter, verifyStripeCardPayment);
 
 // Get booking details by ID (for confirmation page - PUBLIC)
 // GET /api/public/bookings/:bookingId

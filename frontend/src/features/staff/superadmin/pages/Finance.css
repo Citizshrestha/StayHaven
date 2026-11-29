@@ -481,7 +481,6 @@
 
 .fin-commission { color: #8b5cf6; font-weight: 600; }
 .fin-payout { color: #00bfa6; font-weight: 700; }
-.fin-refund-amt { color: #ef4444; font-weight: 600; }
 
 .fin-table-empty {
   text-align: center;
@@ -930,7 +929,6 @@
 
 .sa-layout.dark .fin-commission { color: #a78bfa; }
 .sa-layout.dark .fin-payout { color: var(--sa-primary-light); }
-.sa-layout.dark .fin-refund-amt { color: #f87171; }
 
 .sa-layout.dark .fin-table-empty {
   color: var(--sa-text-secondary-dark);
@@ -971,10 +969,9 @@
   .btn-primary, .btn-secondary, .btn-seed { min-height: 44px; }
 }
 
-/* A refund the hotel returns itself (the guest paid the hotel). */
 .fin-muted { font-size: 13px; color: var(--sa-text-secondary-dark); }
 
-/* ── Finance: money flows, hotel rates, payouts (added) ── */
+/* ── Finance: money flows and hotel rates ── */
 .fin-kpi-link {
   font: inherit;
   text-align: left;

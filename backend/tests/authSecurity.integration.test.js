@@ -106,9 +106,11 @@ test('signup, reset, sessions, and socket isolation reject privilege bypasses', 
       assert.equal(await canJoinHotel(socket, String(unrelatedHotel._id)), false, 'same company does not override property assignment');
       const fakeAdmin = { authUser: { ...socket.authUser, role: 'admin', companyId: String(user._id) } };
       assert.equal(await canJoinHotel(fakeAdmin, hotelId), false, 'company admin is not platform admin');
+      // Voice calls were removed, so call signaling is never relayed.
       const callRecord = await Message.create({ hotel: fixture.hotel._id, sender: worker._id, recipient: user._id, channel: 'direct', content: 'Call', messageType: 'call_request' });
-      assert.equal(await authorizeSocketPacket(socket, ['webrtc-offer', { hotelId, callId: String(callRecord._id), targetUserId: String(fixture.user._id) }]), false, 'signaling cannot be sent to arbitrary users');
-      assert.equal(await authorizeSocketPacket(socket, ['webrtc-offer', { hotelId, callId: String(callRecord._id), targetUserId: String(user._id) }]), true);
+      for (const event of ['webrtc-offer', 'webrtc-answer', 'webrtc-ice-candidate', 'end-call']) {
+        assert.equal(await authorizeSocketPacket(socket, [event, { hotelId, callId: String(callRecord._id), targetUserId: String(user._id) }]), false, `${event} is not relayed`);
+      }
       await assert.rejects(authenticateSocket({ handshake: { auth: { token: generateRefreshToken(worker._id) } } }));
       await assert.rejects(authenticateSocket({ handshake: { auth: { token: jwt.sign({ id: String(worker._id) }, process.env.JWT_ACCESS_SECRET) } } }));
       await assert.rejects(authenticateSocket({ handshake: { auth: { token: jwt.sign({ id: String(worker._id), type: 'access' }, process.env.JWT_ACCESS_SECRET) } } }));

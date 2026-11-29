@@ -118,10 +118,6 @@ export const payOrder = (orderId, payData, idempotencyKey) =>
     ...(idempotencyKey && { headers: { 'Idempotency-Key': idempotencyKey } }),
   }).then((r) => r.data);
 
-/** Confirm a Stripe payment after the frontend completes it */
-export const confirmPayment = (paymentIntentId, orderId) =>
-  axiosClient.post(`${BASE}/payments/confirm`, { paymentIntentId, orderId }).then((r) => r.data);
-
 /** Verify Khalti payment after redirect back from Khalti portal */
 export const verifyKhaltiPayment = (pidx, orderId) =>
   axiosClient.post(`${BASE}/payments/verify-khalti`, { pidx, orderId }).then((r) => r.data);

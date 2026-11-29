@@ -2,28 +2,26 @@
  * MembershipView.jsx
  *
  * A guest's StayHaven membership: the plan they are on, the plans they can
- * join or renew, and how to pay (eSewa, Khalti, card, or bank transfer to
+ * join or renew, and how to pay (eSewa, Khalti, or bank transfer to
  * StayHaven). Plan prices, discounts and perks all come from the server.
  *
  * Deep link: /guest-dashboard/membership?plan=<id> opens that plan's checkout
  * (the public Membership page links here, via login when needed).
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { loadStripe } from '@stripe/stripe-js';
-import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import {
-  Crown, Wallet, CreditCard, Building2, Check, Clock, CheckCircle2, AlertTriangle, XCircle, Loader2, Lock,
+  Crown, Wallet, Building2, Check, Clock, CheckCircle2, AlertTriangle, XCircle, Loader2,
   RefreshCw, Copy, Percent, CalendarDays, Info, ImagePlus, X,
 } from 'lucide-react';
 import { cn } from '../../../../core/utils/cn';
 import { getMemberships } from '../../../../core/api/services/content.service';
 import { getCheckoutIdempotencyKey, rememberPaymentAttempt, redirectToWalletPayment } from '../../../../core/api/services/publicBooking.service';
 import {
-  getMyMembership, getMembershipPaymentOptions, purchaseMembership, confirmMembershipCard,
+  getMyMembership, getMembershipPaymentOptions, purchaseMembership,
 } from '../../../../core/api/services/membership.service';
 import { uploadPaymentProof, proofProblem } from '../../../../shared/components/payments/directPaymentData';
 import { formatDate, formatMoney, formatMoneyCompact } from '../utils/format';
@@ -32,10 +30,6 @@ import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Sheet from '../components/ui/Sheet';
 import { Skeleton, SkeletonCard } from '../components/ui/Skeleton';
-
-// loadStripe(undefined) throws on import when no key is configured.
-const STRIPE_KEY = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
-const stripePromise = typeof STRIPE_KEY === 'string' && STRIPE_KEY ? loadStripe(STRIPE_KEY) : null;
 
 const TONE = {
   success: 'bg-(--g-success-bg) text-(--g-success-text)',
@@ -60,7 +54,6 @@ const STATUS = {
 const METHODS = [
   { id: 'khalti', name: 'Khalti', icon: Wallet, description: 'Pay with your Khalti wallet', option: 'khalti' },
   { id: 'esewa', name: 'eSewa', icon: Wallet, description: 'Pay with your eSewa wallet', option: 'esewa' },
-  { id: 'card', name: 'Credit / debit card', icon: CreditCard, description: 'Visa, Mastercard and others', option: 'card' },
   { id: 'bank-transfer', name: 'Bank transfer', icon: Building2, description: 'Approved by StayHaven, usually within a day', option: 'bankTransfer' },
 ];
 
@@ -98,60 +91,6 @@ Banner.propTypes = {
 const cycleLabel = (cycle) => (cycle === 'yearly' ? 'year' : 'month');
 
 const errorMessage = (error, fallback) => error?.response?.data?.message || error?.message || fallback;
-
-// ── Card form ────────────────────────────────────────────────────────────────
-
-const CardForm = ({ price, onPaid }) => {
-  const stripe = useStripe();
-  const elements = useElements();
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState('');
-
-  const submit = async (event) => {
-    event.preventDefault();
-    if (!stripe || !elements || submitting) return;
-    setSubmitting(true);
-    setFormError('');
-    try {
-      const { error, paymentIntent } = await stripe.confirmPayment({
-        elements,
-        confirmParams: { return_url: `${window.location.origin}/guest-dashboard/membership` },
-        redirect: 'if_required',
-      });
-      if (error) {
-        setFormError(error.message || 'Card payment failed.');
-        setSubmitting(false);
-        return;
-      }
-      if (paymentIntent?.status !== 'succeeded') {
-        setFormError('The payment was not completed. You have not been charged.');
-        setSubmitting(false);
-        return;
-      }
-      await onPaid(paymentIntent.id);
-    } catch (error) {
-      setFormError(errorMessage(error, 'We could not confirm the payment. Check your membership before paying again.'));
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      <div className="rounded-(--g-radius-md) border border-(--g-border) bg-(--g-surface-sunken) p-4">
-        <p className="flex items-center gap-2 mb-4 g-small text-(--g-text-muted)">
-          <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-          Your card details are encrypted and handled directly by Stripe
-        </p>
-        <PaymentElement options={{ layout: { type: 'tabs', defaultCollapsed: false } }} />
-      </div>
-      {formError && <Banner tone="danger" icon={AlertTriangle} title="Card payment failed" role="alert">{formError}</Banner>}
-      <Button type="submit" className="w-full" icon={Lock} loading={submitting} disabled={!stripe}>
-        {submitting ? 'Processing…' : `Pay ${formatMoney(price)}`}
-      </Button>
-    </form>
-  );
-};
-CardForm.propTypes = { price: PropTypes.number.isRequired, onPaid: PropTypes.func.isRequired };
 
 // ── Checkout sheet ───────────────────────────────────────────────────────────
 
@@ -246,7 +185,6 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
   const [method, setMethod] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [card, setCard] = useState(null); // { clientSecret, purchaseId }
   const [reference, setReference] = useState('');
   const [proof, setProof] = useState({ id: null, uploading: false });
 
@@ -254,7 +192,7 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
   const bank = options?.bankAccount;
 
   const choose = (id) => {
-    if (busy || card) return;
+    if (busy) return;
     setMethod(id);
     setError('');
   };
@@ -269,13 +207,6 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
         const out = await purchaseMembership({ tierId: plan.id, paymentMethod: 'bank-transfer', reference, proofId: proof.id });
         toast.success('Transfer submitted. We will confirm it soon.');
         onDone(out);
-        return;
-      }
-      if (method === 'card') {
-        if (!stripePromise) throw new Error('Card payments are not available right now.');
-        const out = await purchaseMembership({ tierId: plan.id, paymentMethod: 'card' });
-        if (!out?.clientSecret) throw new Error('Card payment could not be started.');
-        setCard({ clientSecret: out.clientSecret, purchaseId: out.purchaseId });
         return;
       }
       const key = await getCheckoutIdempotencyKey('membership', { tierId: plan.id, method });
@@ -293,17 +224,10 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
     setBusy(false);
   };
 
-  const paid = async (paymentIntentId) => {
-    await confirmMembershipCard(paymentIntentId, card.purchaseId);
-    toast.success('Payment confirmed. Welcome to your membership!');
-    onDone({ paid: true });
-  };
-
-  const elementsOptions = useMemo(() => (card ? { clientSecret: card.clientSecret } : undefined), [card]);
   const bankReady = method !== 'bank-transfer' || (reference.trim().length >= 4 && Boolean(proof.id) && !proof.uploading);
 
   return (
-    <Sheet open onClose={onClose} dismissible={!busy || Boolean(card)} title={`${renewing ? 'Renew' : 'Join'} ${plan.name}`}
+    <Sheet open onClose={onClose} dismissible={!busy} title={`${renewing ? 'Renew' : 'Join'} ${plan.name}`}
       description={`${formatMoneyCompact(plan.price)} per ${cycleLabel(plan.billingCycle)}`}>
       <div className="space-y-5">
         <div className="rounded-(--g-radius-md) bg-(--g-primary-tint) text-(--g-primary-text) p-4">
@@ -316,71 +240,64 @@ const CheckoutSheet = ({ plan, renewing, options, onClose, onDone }) => {
           </p>
         </div>
 
-        {card ? (
-          <Elements stripe={stripePromise} options={elementsOptions}>
-            <CardForm price={plan.price} onPaid={paid} />
-          </Elements>
-        ) : (
-          <>
-            {available.length === 0 ? (
-              <Banner tone="warning" icon={AlertTriangle} title="Payments are unavailable right now">
-                No payment method is set up at the moment. Please try again later.
-              </Banner>
-            ) : (
-              <fieldset className="space-y-2">
-                <legend className="g-body-strong mb-2">How would you like to pay?</legend>
-                {available.map((m) => {
-                  const Icon = m.icon;
-                  const selected = method === m.id;
-                  return (
-                    <label key={m.id} className={cn(
-                      'flex items-center gap-3 p-3 min-h-[56px] rounded-(--g-radius-md) border cursor-pointer transition-colors',
-                      selected ? 'border-(--g-primary-fill) bg-(--g-primary-tint)' : 'border-(--g-border) bg-(--g-surface) hover:bg-(--g-surface-sunken)',
-                    )}>
-                      <input type="radio" name="membership-method" className="sr-only" checked={selected} onChange={() => choose(m.id)} />
-                      <Icon className="w-5 h-5 shrink-0 text-(--g-primary-text)" aria-hidden="true" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block g-body-strong">{m.name}</span>
-                        <span className="block g-small text-(--g-text-muted)">{m.description}</span>
-                      </span>
-                      {selected && <Check className="w-5 h-5 text-(--g-primary-text)" aria-hidden="true" />}
-                    </label>
-                  );
-                })}
-              </fieldset>
-            )}
+        <>
+          {available.length === 0 ? (
+            <Banner tone="warning" icon={AlertTriangle} title="Payments are unavailable right now">
+              No payment method is set up at the moment. Please try again later.
+            </Banner>
+          ) : (
+            <fieldset className="space-y-2">
+              <legend className="g-body-strong mb-2">How would you like to pay?</legend>
+              {available.map((m) => {
+                const Icon = m.icon;
+                const selected = method === m.id;
+                return (
+                  <label key={m.id} className={cn(
+                    'flex items-center gap-3 p-3 min-h-[56px] rounded-(--g-radius-md) border cursor-pointer transition-colors',
+                    selected ? 'border-(--g-primary-fill) bg-(--g-primary-tint)' : 'border-(--g-border) bg-(--g-surface) hover:bg-(--g-surface-sunken)',
+                  )}>
+                    <input type="radio" name="membership-method" className="sr-only" checked={selected} onChange={() => choose(m.id)} />
+                    <Icon className="w-5 h-5 shrink-0 text-(--g-primary-text)" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block g-body-strong">{m.name}</span>
+                      <span className="block g-small text-(--g-text-muted)">{m.description}</span>
+                    </span>
+                    {selected && <Check className="w-5 h-5 text-(--g-primary-text)" aria-hidden="true" />}
+                  </label>
+                );
+              })}
+            </fieldset>
+          )}
 
-            {method === 'bank-transfer' && bank && (
-              <div className="space-y-3">
-                <div className="rounded-(--g-radius-md) border border-(--g-border) bg-(--g-surface-sunken) px-4">
-                  <CopyRow label="Account name" value={bank.accountName} />
-                  <CopyRow label="Bank" value={bank.bankName} />
-                  <CopyRow label="Account number" value={bank.accountNumber} />
-                  {bank.branch && <CopyRow label="Branch" value={bank.branch} />}
-                  <CopyRow label="Amount to send" value={formatMoney(plan.price)} />
-                </div>
-                <div>
-                  <label htmlFor="membership-ref" className="g-body-strong block mb-1">Transaction / reference number</label>
-                  <input id="membership-ref" value={reference} maxLength={80} onChange={(e) => setReference(e.target.value.toUpperCase())}
-                    placeholder="From your bank slip or app" autoComplete="off"
-                    className="w-full min-h-[44px] px-3 rounded-(--g-radius-sm) border border-(--g-border-strong) bg-(--g-surface) g-body font-mono" />
-                  <p className="g-small text-(--g-text-muted) mt-1">Send the exact amount first, then enter the number your bank gave you. Your membership starts once we confirm it.</p>
-                </div>
-                <TransferScreenshot value={proof} onChange={setProof} />
+          {method === 'bank-transfer' && bank && (
+            <div className="space-y-3">
+              <div className="rounded-(--g-radius-md) border border-(--g-border) bg-(--g-surface-sunken) px-4">
+                <CopyRow label="Account name" value={bank.accountName} />
+                <CopyRow label="Bank" value={bank.bankName} />
+                <CopyRow label="Account number" value={bank.accountNumber} />
+                {bank.branch && <CopyRow label="Branch" value={bank.branch} />}
+                <CopyRow label="Amount to send" value={formatMoney(plan.price)} />
               </div>
-            )}
+              <div>
+                <label htmlFor="membership-ref" className="g-body-strong block mb-1">Transaction / reference number</label>
+                <input id="membership-ref" value={reference} maxLength={80} onChange={(e) => setReference(e.target.value.toUpperCase())}
+                  placeholder="From your bank slip or app" autoComplete="off"
+                  className="w-full min-h-[44px] px-3 rounded-(--g-radius-sm) border border-(--g-border-strong) bg-(--g-surface) g-body font-mono" />
+                <p className="g-small text-(--g-text-muted) mt-1">Send the exact amount first, then enter the number your bank gave you. Your membership starts once we confirm it.</p>
+              </div>
+              <TransferScreenshot value={proof} onChange={setProof} />
+            </div>
+          )}
 
-            {error && <Banner tone="danger" icon={AlertTriangle} title="Could not continue" role="alert">{error}</Banner>}
+          {error && <Banner tone="danger" icon={AlertTriangle} title="Could not continue" role="alert">{error}</Banner>}
 
-            <Button className="w-full" onClick={start} loading={busy} disabled={!method || !bankReady || available.length === 0}
-              icon={method === 'card' ? CreditCard : method === 'bank-transfer' ? Building2 : Wallet}>
-              {busy ? 'Please wait…'
-                : method === 'bank-transfer' ? (reference.trim().length < 4 ? 'Enter the reference number' : !proof.id ? 'Attach the screenshot to continue' : 'I have sent the money')
-                  : method === 'card' ? 'Continue to card'
-                    : method ? `Pay ${formatMoney(plan.price)} with ${METHODS.find((m) => m.id === method).name}` : 'Choose a payment method'}
-            </Button>
-          </>
-        )}
+          <Button className="w-full" onClick={start} loading={busy} disabled={!method || !bankReady || available.length === 0}
+            icon={method === 'bank-transfer' ? Building2 : Wallet}>
+            {busy ? 'Please wait…'
+              : method === 'bank-transfer' ? (reference.trim().length < 4 ? 'Enter the reference number' : !proof.id ? 'Attach the screenshot to continue' : 'I have sent the money')
+                : method ? `Pay ${formatMoney(plan.price)} with ${METHODS.find((m) => m.id === method).name}` : 'Choose a payment method'}
+          </Button>
+        </>
       </div>
     </Sheet>
   );

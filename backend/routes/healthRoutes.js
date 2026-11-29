@@ -230,7 +230,7 @@ router.get("/security", protect, authorize("superadmin"), async (req, res) => {
         nodeEnv: process.env.NODE_ENV || "development",
         databaseConnected: mongoose.connection.readyState === 1,
         emailConfigured: !!(process.env.EMAIL_USER && process.env.EMAIL_PASS),
-        paymentGatewayConfigured: !!(process.env.STRIPE_SECRET_KEY || process.env.KHALTI_SECRET_KEY),
+        paymentGatewayConfigured: !!(process.env.KHALTI_SECRET_KEY || process.env.ESEWA_SECRET_KEY),
         cloudinaryConfigured: !!(process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY),
         sentryConfigured: !!process.env.SENTRY_DSN,
       },
@@ -248,7 +248,7 @@ router.get("/security", protect, authorize("superadmin"), async (req, res) => {
       if (process.env.CLIENT_URL && process.env.CLIENT_URL.includes("localhost")) {
         securityStatus.recommendations.push("Update CLIENT_URL to production domain (currently contains localhost)");
       }
-      if (!process.env.STRIPE_SECRET_KEY && !process.env.KHALTI_SECRET_KEY) {
+      if (!process.env.KHALTI_SECRET_KEY && !process.env.ESEWA_SECRET_KEY) {
         securityStatus.recommendations.push("Configure payment gateway credentials for production");
       }
     }

@@ -56,8 +56,6 @@ function installKhalti() {
 test('guests pay hotels directly; StayHaven bills commission; hotels return refunds', { timeout: 600000 }, async (t) => {
   await withEphemeralWalletDatabase(async (db) => {
     const khalti = installKhalti();
-    const previousCard = process.env.ALLOW_HOTEL_CARD_PAYMENTS;
-    delete process.env.ALLOW_HOTEL_CARD_PAYMENTS; // the direct-pay default
     try {
       const { walletFixtures } = await import('./helpers/walletFixtures.js');
       const vault = await import('../services/credentialVault.js');
@@ -67,7 +65,6 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
       const walletCtl = await import('../controllers/walletPaymentController.js');
       const pub = await import('../controllers/publicBookingController.js');
       const bookings = await import('../controllers/bookingController.js');
-      const finance = await import('../controllers/finance.controller.js');
       const refunds = await import('../controllers/hotelRefundController.js');
       const scope = await import('../controllers/receptionScope.js');
       const billing = await import('../services/hotelBillingService.js');
@@ -164,7 +161,7 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
         // Not connected: the hotel does not offer Khalti and checkout refuses it.
         const cfg0 = await call(walletCtl.walletConfig, { query: { hotel: String(f.hotel._id) } });
         assert.equal(cfg0.body.data.khalti.enabled, false);
-        assert.equal(cfg0.body.data.stripe.enabled, false);
+        assert.equal(cfg0.body.data.stripe, undefined, 'no card payments');
         await assert.rejects(service.createWalletBooking({ user: f.user, body: { ...f.body, paymentMethod: 'khalti' }, idempotencyKey: randomUUID() }), /does not take Khalti/);
         assert.equal(await Booking.countDocuments(), 0);
 
@@ -243,11 +240,11 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
         assert.equal((await Attempt.findById(res.paymentAttemptId)).status, 'succeeded');
       });
 
-      await t.test('cards are refused for hotel payments unless switched on', async () => {
+      await t.test('cards are not taken: guests pay with Khalti, eSewa or bank transfer', async () => {
         const f = await fresh();
         const r = await call(pub.createBookingWithPayment, { user: f.user, body: { ...f.body, paymentMethod: 'card' } });
-        assert.equal(r.status, 409);
-        assert.match(r.body.message, /Card payments are not available/);
+        assert.equal(r.status, 400);
+        assert.match(r.body.message, /Khalti, eSewa or bank transfer/);
         assert.equal(await Booking.countDocuments(), 0);
       });
 
@@ -507,10 +504,6 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
         const notices = await Notification.find({ title: /Refund to send/ }).lean();
         assert.deepEqual(notices.map((n) => String(n.user)).sort(), [String(f.owner._id), String(f.desk._id)].sort(), 'front desk and owner are told to send it back');
 
-        // StayHaven's finance team can't mark it paid: it never had the money.
-        const sa = await call(finance.updateRefundStatus, { user: f.owner, params: { id: String(refund._id) }, body: { status: 'approved' } });
-        assert.equal(sa.status, 409);
-
         const list = await asDesk(f.desk, refunds.listHotelRefunds, {});
         assert.equal(list.status, 200);
         assert.equal(list.body.summary.toReturnCount, 1);
@@ -539,7 +532,6 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
         assert.equal(theirs.body.data.length, 0);
       });
     } finally {
-      if (previousCard === undefined) delete process.env.ALLOW_HOTEL_CARD_PAYMENTS; else process.env.ALLOW_HOTEL_CARD_PAYMENTS = previousCard;
       khalti.restore();
     }
   });

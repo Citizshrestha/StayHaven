@@ -114,31 +114,6 @@ export const markConversationUnread = async (partnerId, hotelId) => {
 };
 
 /**
- * Initiate a call request
- */
-export const initiateCall = async ({ recipientId, channel, roomNumber, hotelId }) => {
-    const { data } = await axiosClient.post(`${BASE}/messages/call`, {
-        recipientId,
-        channel,
-        roomNumber,
-        hotelId,
-    });
-    return data;
-};
-
-/**
- * Update call status
- */
-export const updateCallStatus = async (callId, { callStatus, callDuration, hotelId }) => {
-    const { data } = await axiosClient.put(`${BASE}/messages/call/${callId}`, {
-        callStatus,
-        callDuration,
-        hotelId,
-    });
-    return data;
-};
-
-/**
  * Get notifications
  */
 export const getNotifications = async ({ limit = 20, unreadOnly = false, type } = {}) => {

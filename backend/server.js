@@ -34,7 +34,6 @@ import superadminRoutes from "./routes/superadminRoutes.js";
 import financeRoutes from "./routes/finance.routes.js";
 import reviewModerationRoutes from "./routes/reviewModeration.routes.js";
 import testimonialsRoutes from "./routes/testimonials.routes.js";
-import newsletterRoutes from "./routes/newsletterRoutes.js";
 import stayEmailRoutes from "./routes/stayEmailRoutes.js";
 import systemConfigRoutes from "./routes/systemConfig.routes.js";
 import contentRoutes from "./routes/content/index.js";
@@ -44,7 +43,6 @@ import membershipRoutes from "./routes/membershipRoutes.js";
 import superadminMembershipRoutes from "./routes/superadminMembershipRoutes.js";
 import superadminHotelBillingRoutes from "./routes/superadminHotelBillingRoutes.js";
 import { startWalletReconciliation } from "./services/walletReconciliation.js";
-import { handleStripeWebhook } from "./controllers/paymentController.js";
 import cookieParser from "cookie-parser";
 import { initCloudinary } from "./config/cloudinary.js";
 import { initSocket } from "./config/socket.js";
@@ -213,21 +211,6 @@ app.use(
         ? { useDefaults: true } // same-origin-only defaults; this API serves ~no HTML
         : false, // Disable CSP in dev (frontend served separately)
   })
-);
-
-// Stripe webhook — MUST be registered with a raw body parser BEFORE the
-// global express.json() wrapper below, and MUST fully handle its own
-// response (never call next() into the rest of the middleware chain).
-// Stripe's signature verification (stripe.webhooks.constructEvent) needs
-// the exact raw request bytes; once express.json() parses the body into
-// an object, that raw form is gone and signature verification either
-// throws or (if the secret check were ever relaxed) would have nothing
-// trustworthy left to verify. Registering it here, ahead of every other
-// body-touching middleware, is the only reliable way to get the raw body.
-app.post(
-  "/api/v1/reception/payments/webhook",
-  express.raw({ type: "application/json" }),
-  handleStripeWebhook
 );
 
 // General API rate limiting (100 req / 15 min per IP)
@@ -408,7 +391,6 @@ app.use("/api/v1/superadmin/system", systemConfigRoutes); // Super Admin system 
 app.use("/api/v1/content", contentRoutes);
 app.use("/api/v1/testimonials", testimonialsRoutes); // Public testimonials endpoint
 app.use("/api/v1/stay-emails", stayEmailRoutes);         // "Stop stay emails" link (public, signed token)
-app.use("/api/v1/newsletter", newsletterRoutes);       // Newsletter sign-up (public) + subscriber list (superadmin)
 
 // ═══════════════════════════════════════════
 // Error Handling Middleware (MUST BE LAST)

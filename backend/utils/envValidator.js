@@ -93,18 +93,6 @@ const REQUIRED_VARS = {
     message: 'CLOUDINARY_API_SECRET must not be empty',
   },
 
-  // Payment Gateways (optional)
-  STRIPE_SECRET_KEY: {
-    required: false,
-    validate: (val) => val.startsWith('sk_'),
-    message: 'STRIPE_SECRET_KEY must start with sk_',
-  },
-  STRIPE_WEBHOOK_SECRET: {
-    required: false,
-    validate: (val) => val.startsWith('whsec_'),
-    message: 'STRIPE_WEBHOOK_SECRET must start with whsec_',
-  },
-
   // Port
   PORT: {
     required: false,
@@ -257,8 +245,6 @@ export const getSanitizedEnvInfo = () => {
     'SMTP_PASS',
     'EMAIL_PASS',
     'CLOUDINARY_API_SECRET',
-    'STRIPE_SECRET_KEY',
-    'STRIPE_WEBHOOK_SECRET',
     'KHALTI_SECRET_KEY',
     'ESEWA_SECRET_KEY',
     'SENTRY_DSN',

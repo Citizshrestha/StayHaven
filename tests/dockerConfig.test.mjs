@@ -82,7 +82,6 @@ test('production compose enforces required secrets and disables sandbox build ov
     'JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?',
     'VITE_API_BASE_URL: ${VITE_API_BASE_URL:?',
     'ALLOW_LOCAL_API_IN_PROD_BUILD: "false"',
-    'ALLOW_TEST_PAYMENT_KEYS_IN_PROD_BUILD: "false"',
   ]) {
     assert.ok(prod.includes(required), `docker-compose.prod.yml must contain: ${required}`);
   }

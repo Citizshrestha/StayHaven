@@ -169,7 +169,7 @@ function SettingsTab() {
       <form className="fin-panel mem-form" onSubmit={submit}>
         <div className="fin-panel-header">
           <h3>How hotels are billed</h3>
-          <p>Paid bookings from the StayHaven website accrue commission on the room price before guest VAT. The hotel receives its bill on the 1st after checkout, including any listing fee and 13% VAT on StayHaven’s charges. Payments collected by StayHaven settle through payouts.</p>
+          <p>Paid bookings from the StayHaven website accrue commission on the room price before guest VAT. The hotel receives its bill on the 1st after checkout, including any listing fee and 13% VAT on StayHaven’s charges.</p>
         </div>
         <div className="mem-grid">
           <label>Monthly listing fee (Rs)<input type="number" min="0" step="0.01" inputMode="decimal" value={form.listingFee} onChange={(e) => setForm((f) => ({ ...f, listingFee: e.target.value }))} required />

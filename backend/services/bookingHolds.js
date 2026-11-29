@@ -1,7 +1,6 @@
 import { Booking } from "../models/booking.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { WalletPaymentAttempt as Attempt } from "../models/walletPaymentAttempt.schema.js";
-import { cancelStripePaymentIntent } from "./paymentGatewayService.js";
 import { createLogger } from "../utils/logger.js";
 
 const logger = createLogger("BookingHolds");
@@ -45,19 +44,13 @@ export async function releaseExpiredHolds({ filter = {}, graceMs = HOLD_SWEEP_GR
     status: "Pending",
     paymentStatus: "unpaid",
     paymentHoldExpiresAt: { $lt: new Date(now.getTime() - graceMs) },
-  }).select("_id paidAmount paymentStatus paymentReference").limit(limit).lean();
+  }).select("_id paidAmount paymentStatus").limit(limit).lean();
   if (!candidates.length) return 0;
 
   const busy = await bookingsWithMoneyInFlight(candidates);
   const release = [];
   for (const booking of candidates) {
     if (busy.has(String(booking._id))) continue;
-    // An unconfirmed card checkout is closed at Stripe first. If Stripe refuses
-    // (for example because the card was charged a moment ago), keep the booking
-    // for the webhook to settle.
-    if (/^pi_/.test(booking.paymentReference || "") && !(await cancelStripePaymentIntent(booking.paymentReference))) {
-      if (process.env.STRIPE_SECRET_KEY) continue;
-    }
     release.push(booking._id);
   }
   if (!release.length) return 0;

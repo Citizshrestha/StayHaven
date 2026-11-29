@@ -3,8 +3,6 @@ import { Link } from 'react-router-dom';
 import SuperAdminLayout from './SuperAdminLayout';
 import { toast } from 'react-toastify';
 import { apiError } from '../utils/apiError';
-import DeleteConfirmModal from '../components/DeleteConfirmModal';
-import FinancePayouts from './FinancePayouts';
 import FinanceRates from './FinanceRates';
 import {
   getFinanceOverview,
@@ -12,34 +10,22 @@ import {
   getRevenueByHotel,
   getRevenueBreakdown,
   getPaymentMethodMix,
-  getRefunds,
-  updateRefundStatus,
   getFinancialReport,
 } from '../../../../core/api/services/finance.service';
 import { formatRs } from '../utils/format';
 import './Finance.css';
 import './Memberships.css';
 
-// Irreversible money steps get a confirmation with the consequence spelled out.
-const CONFIRM_COPY = {
-  'refund:rejected': { title: 'Reject this refund?', confirmText: 'Reject refund', icon: 'block', warning: 'The guest will not be refunded. A rejected refund cannot be reopened; a new request would be needed.' },
-  'refund:processed': { title: 'Mark refund as sent?', confirmText: 'Mark sent', icon: 'task_alt', warning: 'Only do this after the money has gone back to the guest. This cannot be undone.' },
-};
-
 const METHOD_LABELS = {
   khalti: 'Khalti', esewa: 'eSewa', card: 'Card', 'credit-card': 'Card', 'debit-card': 'Card',
   'bank-transfer': 'Bank transfer', cash: 'Cash', online: 'Online', upi: 'UPI',
 };
-const REFUND_STATUS = { requested: 'Requested', under_review: 'Checking', approved: 'Approved', processed: 'Sent', rejected: 'Rejected', chargeback: 'Chargeback' };
 const TABS = [
   { id: 'overview', label: 'Overview' },
-  { id: 'payouts', label: 'Payouts' },
-  { id: 'refunds', label: 'Refunds' },
   { id: 'rates', label: 'Hotel rates' },
   { id: 'reports', label: 'Reports' },
 ];
 const RANGE_WORDS = { '7d': 'last 7 days', '30d': 'last 30 days', '90d': 'last 90 days' };
-const REFUND_PAGE = 15;
 
 // "2026-11-29" (a Nepal calendar day) shown as "29 Nov".
 const shortDay = (key) => {
@@ -62,14 +48,8 @@ const Finance = () => {
   const [revenueByHotel, setRevenueByHotel] = useState([]);
   const [channelBreakdown, setChannelBreakdown] = useState([]);
   const [paymentMethods, setPaymentMethods] = useState([]);
-  const [refunds, setRefunds] = useState([]);
-  const [refundTotal, setRefundTotal] = useState(0);
-  const [refundPage, setRefundPage] = useState(1);
   const [reportData, setReportData] = useState([]);
   const [exporting, setExporting] = useState(false);
-
-  const [busyId, setBusyId] = useState(null); // refund id with a request in flight
-  const [confirmAction, setConfirmAction] = useState(null); // { kind, id, status, name }
 
   const dateParams = useMemo(() => ({ dateRange }), [dateRange]);
 
@@ -95,19 +75,6 @@ const Finance = () => {
     }
   }, [dateParams]);
 
-  const loadRefunds = useCallback(async () => {
-    setLoading(true);
-    try {
-      const result = await getRefunds({ page: refundPage, limit: REFUND_PAGE });
-      setRefunds(result.data || []);
-      setRefundTotal(result.total || 0);
-    } catch (error) {
-      toast.error(apiError(error, 'Failed to load refunds'));
-    } finally {
-      setLoading(false);
-    }
-  }, [refundPage]);
-
   const loadReport = useCallback(async () => {
     setLoading(true);
     try {
@@ -122,31 +89,8 @@ const Finance = () => {
 
   useEffect(() => {
     if (activeTab === 'overview') loadOverview();
-    else if (activeTab === 'refunds') loadRefunds();
     else if (activeTab === 'reports') loadReport();
-  }, [activeTab, loadOverview, loadRefunds, loadReport]);
-
-  // One request per row at a time: a double-click can't send two transitions.
-  const handleUpdateRefundStatus = async (id, status) => {
-    if (busyId) return;
-    setBusyId(id);
-    try {
-      await updateRefundStatus(id, { status });
-      toast.success(status === 'processed' ? 'Refund marked as sent' : status === 'rejected' ? 'Refund rejected' : 'Refund approved');
-      loadRefunds();
-    } catch (error) {
-      toast.error(apiError(error, 'Failed to update refund'));
-      if (error?.response?.status === 409) loadRefunds();
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const runConfirmedAction = async () => {
-    if (!confirmAction) return;
-    await handleUpdateRefundStatus(confirmAction.id, confirmAction.status);
-    setConfirmAction(null);
-  };
+  }, [activeTab, loadOverview, loadReport]);
 
   const exportReport = async () => {
     if (exporting) return;
@@ -173,7 +117,6 @@ const Finance = () => {
   const byDay = revenueSummary?.byDay || [];
   const maxDaily = Math.max(1, ...byDay.map((d) => d.revenue));
   const labelEvery = byDay.length > 31 ? 10 : byDay.length > 7 ? 5 : 1;
-  const refundPages = Math.max(1, Math.ceil(refundTotal / REFUND_PAGE));
   const showsRange = ['overview', 'reports'].includes(activeTab);
 
   return (
@@ -209,10 +152,9 @@ const Finance = () => {
           )}
         </div>
 
-        {activeTab === 'payouts' && <FinancePayouts />}
         {activeTab === 'rates' && <FinanceRates />}
 
-        {loading && ['overview', 'refunds', 'reports'].includes(activeTab) ? (
+        {loading && ['overview', 'reports'].includes(activeTab) ? (
           <div className="fin-loading">
             <div className="fin-spinner" />
             <p>Loading finance data...</p>
@@ -242,22 +184,6 @@ const Finance = () => {
                       <span className="fin-kpi-meta">{plural(kpis.membershipSales.count, 'plan')} sold, {RANGE_WORDS[dateRange]}</span>
                     </div>
                   </Link>
-                  <button type="button" className="fin-kpi-card accent-rose fin-kpi-link" onClick={() => setActiveTab('refunds')}>
-                    <div className="fin-kpi-icon"><span className="material-symbols-outlined">undo</span></div>
-                    <div>
-                      <p className="fin-kpi-label">Refunds StayHaven owes</p>
-                      <h3 className="fin-kpi-value">{formatRs(kpis.outstandingRefunds.amount)}</h3>
-                      <span className="fin-kpi-meta">{kpis.outstandingRefunds.count === 0 ? 'None waiting' : `${plural(kpis.outstandingRefunds.count, 'refund')} waiting`}</span>
-                    </div>
-                  </button>
-                  <button type="button" className="fin-kpi-card accent-amber fin-kpi-link" onClick={() => setActiveTab('payouts')}>
-                    <div className="fin-kpi-icon"><span className="material-symbols-outlined">schedule</span></div>
-                    <div>
-                      <p className="fin-kpi-label">Payouts to hotels</p>
-                      <h3 className="fin-kpi-value">{formatRs(kpis.pendingPayouts.amount)}</h3>
-                      <span className="fin-kpi-meta">{kpis.pendingPayouts.count === 0 ? 'None due: guests pay hotels directly' : `${plural(kpis.pendingPayouts.count, 'payout')} not paid yet`}</span>
-                    </div>
-                  </button>
                   <div className="fin-kpi-card accent-red">
                     <div className="fin-kpi-icon"><span className="material-symbols-outlined">error</span></div>
                     <div>
@@ -418,89 +344,13 @@ const Finance = () => {
               </div>
             )}
 
-            {activeTab === 'refunds' && (
-              <div className="refunds-tab">
-                <div className="fin-panel">
-                  <div className="fin-panel-header">
-                    <h3>Refunds</h3>
-                    <p>Guests paid hotels directly, so hotels return most refunds themselves from their own Billing page. You only handle refunds for older payments StayHaven received.</p>
-                  </div>
-                  {refunds.length === 0 ? (
-                    <p className="fin-table-empty">No refunds yet.</p>
-                  ) : (
-                    <div className="fin-table-wrap">
-                      <table className="fin-table">
-                        <thead>
-                          <tr>
-                            <th>Booking</th>
-                            <th>Hotel</th>
-                            <th>Guest</th>
-                            <th className="fin-num">Amount</th>
-                            <th>Reason</th>
-                            <th>Status</th>
-                            <th>Returned by</th>
-                            <th>Requested</th>
-                            <th>Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {refunds.map((refund) => (
-                            <tr key={refund._id}>
-                              <td data-label="Booking">{refund.booking?.bookingId || '—'}</td>
-                              <td data-label="Hotel">{refund.hotel?.name || '—'}</td>
-                              <td data-label="Guest">{refund.guest?.fullname || '—'}</td>
-                              <td className="fin-num fin-refund-amt" data-label="Amount">{formatRs(refund.amount)}</td>
-                              <td data-label="Reason">{refund.reason?.replaceAll('_', ' ')}</td>
-                              <td data-label="Status"><span className={`status-badge status-${refund.status}`}>{REFUND_STATUS[refund.status] || refund.status}</span></td>
-                              <td data-label="Returned by">{refund.payer === 'hotel' ? 'The hotel' : 'StayHaven'}</td>
-                              <td data-label="Requested">{refund.requestedAt ? new Date(refund.requestedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</td>
-                              <td className="fin-actions" data-label="Actions">
-                                {refund.payer === 'hotel' && ['requested', 'under_review', 'approved'].includes(refund.status) && (
-                                  <span className="fin-muted">Waiting for the hotel</span>
-                                )}
-                                {refund.payer !== 'hotel' && ['requested', 'under_review'].includes(refund.status) && (
-                                  <>
-                                    <button type="button" className="btn-small btn-success" disabled={busyId === refund._id} onClick={() => handleUpdateRefundStatus(refund._id, 'approved')}>
-                                      {busyId === refund._id ? 'Saving…' : 'Approve'}
-                                    </button>
-                                    <button type="button" className="btn-small btn-danger" disabled={busyId === refund._id}
-                                      onClick={() => setConfirmAction({ kind: 'refund', id: refund._id, status: 'rejected', name: `${refund.booking?.bookingId || 'Refund'} · ${formatRs(refund.amount)}` })}>
-                                      Reject
-                                    </button>
-                                  </>
-                                )}
-                                {refund.payer !== 'hotel' && refund.status === 'approved' && (
-                                  <button type="button" className="btn-small btn-primary" disabled={busyId === refund._id}
-                                    onClick={() => setConfirmAction({ kind: 'refund', id: refund._id, status: 'processed', name: `${refund.booking?.bookingId || 'Refund'} · ${formatRs(refund.amount)}` })}>
-                                    Mark sent
-                                  </button>
-                                )}
-                                {['processed', 'rejected', 'chargeback'].includes(refund.status) && '—'}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                  {refundPages > 1 && (
-                    <div className="mem-pager">
-                      <button type="button" className="btn-small btn-secondary" disabled={refundPage <= 1} onClick={() => setRefundPage((p) => p - 1)}>Previous</button>
-                      <span>Page {refundPage} of {refundPages}</span>
-                      <button type="button" className="btn-small btn-secondary" disabled={refundPage >= refundPages} onClick={() => setRefundPage((p) => p + 1)}>Next</button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
             {activeTab === 'reports' && (
               <div className="reports-tab">
                 <div className="fin-panel">
                   <div className="fin-panel-header fin-panel-header-row">
                     <div>
                       <h3>Daily finance report</h3>
-                      <p>Bookings through StayHaven, membership sales and refunds StayHaven sent, by Nepal day, {RANGE_WORDS[dateRange]}</p>
+                      <p>Bookings through StayHaven and membership sales, by Nepal day, {RANGE_WORDS[dateRange]}</p>
                     </div>
                     <div className="reports-actions">
                       <button type="button" className="btn-primary" onClick={exportReport} disabled={exporting || reportData.length === 0}>
@@ -522,7 +372,6 @@ const Finance = () => {
                             <th className="fin-num">Commission</th>
                             <th className="fin-num">VAT</th>
                             <th className="fin-num">Memberships</th>
-                            <th className="fin-num">Refunds sent</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -534,7 +383,6 @@ const Finance = () => {
                               <td className="fin-num fin-commission" data-label="Commission">{formatRs(row.commission)}</td>
                               <td className="fin-num" data-label="VAT">{formatRs(row.taxes)}</td>
                               <td className="fin-num" data-label="Memberships">{formatRs(row.memberships)}</td>
-                              <td className="fin-num fin-refund-amt" data-label="Refunds sent">{formatRs(row.refunds)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -546,7 +394,6 @@ const Finance = () => {
                             <td className="fin-num fin-commission">{formatRs(reportData.reduce((s, r) => s + r.commission, 0))}</td>
                             <td className="fin-num">{formatRs(reportData.reduce((s, r) => s + r.taxes, 0))}</td>
                             <td className="fin-num">{formatRs(reportData.reduce((s, r) => s + r.memberships, 0))}</td>
-                            <td className="fin-num fin-refund-amt">{formatRs(reportData.reduce((s, r) => s + r.refunds, 0))}</td>
                           </tr>
                         </tfoot>
                       </table>
@@ -558,18 +405,6 @@ const Finance = () => {
           </>
         )}
 
-        <DeleteConfirmModal
-          isOpen={!!confirmAction}
-          onClose={() => setConfirmAction(null)}
-          onConfirm={runConfirmedAction}
-          isDeleting={!!busyId}
-          title={CONFIRM_COPY[`${confirmAction?.kind}:${confirmAction?.status}`]?.title}
-          message="Please confirm this money action."
-          itemName={confirmAction?.name}
-          confirmText={CONFIRM_COPY[`${confirmAction?.kind}:${confirmAction?.status}`]?.confirmText}
-          confirmIcon={CONFIRM_COPY[`${confirmAction?.kind}:${confirmAction?.status}`]?.icon}
-          warningText={CONFIRM_COPY[`${confirmAction?.kind}:${confirmAction?.status}`]?.warning}
-        />
       </div>
     </SuperAdminLayout>
   );

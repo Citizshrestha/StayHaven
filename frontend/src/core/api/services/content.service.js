@@ -29,18 +29,6 @@ export const getSiteSettings = () => getContent(CONTENT_TYPES.siteSettings);
 /** Live public figures: hotels, cities, categories, guests, reviews. */
 export const getPublicStats = () => apiClient.get(`${BASE_PATH}/stats`);
 
-export const subscribeToNewsletter = (email, source = 'footer') =>
-  apiClient.post('/api/v1/newsletter/subscribe', { email, source });
-
-export const unsubscribeFromNewsletter = (token) =>
-  apiClient.post('/api/v1/newsletter/unsubscribe', { token });
-
-export const getNewsletterSubscribers = (params = {}) =>
-  apiClient.get('/api/v1/newsletter/subscribers', { params });
-
-export const deleteNewsletterSubscriber = (id) =>
-  apiClient.delete(`/api/v1/newsletter/subscribers/${id}`);
-
 export const getTestimonials = (limit = 10) =>
   apiClient.get('/api/v1/testimonials', { params: { limit } });
 

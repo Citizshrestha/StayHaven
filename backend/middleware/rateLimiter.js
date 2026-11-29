@@ -152,14 +152,14 @@ export const signupLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Newsletter sign-up — a public form, so keep it tight per IP
-export const newsletterLimiter = rateLimit({
+// Public e-mail preference form (the "stop stay e-mails" link) — keep it tight per IP
+export const emailPreferencesLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: isDev ? 200 : 10,
-  store: redisStore("newsletter"),
+  store: redisStore("email-preferences"),
   message: {
     success: false,
-    message: "Too many sign-up attempts. Please try again later.",
+    message: "Too many attempts. Please try again later.",
   },
   standardHeaders: true,
   legacyHeaders: false,

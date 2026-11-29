@@ -27,7 +27,7 @@ import { notifyGuestBooking } from "./bookingAlerts.js";
  * transfer against the hotel's real bank statement and calls
  * approveBankTransfer/rejectBankTransfer here.
  *
- * Mirrors the same atomic-claim architecture used by the Stripe finalizer
+ * Uses the same atomic-claim approach as the wallet payment finalizer
  * (webhookController.js) and the wallet layer (walletPaymentService.js):
  * an `findOneAndUpdate` scoped to the still-pending status is the only way
  * either function can act, so two staff members approving/rejecting the

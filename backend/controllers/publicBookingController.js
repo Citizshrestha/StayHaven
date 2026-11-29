@@ -1,7 +1,6 @@
 import mongoose from "mongoose";
 import crypto from "crypto";
 import { claimProof } from "../services/paymentProof.js";
-import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from "../services/platformFinance.js";
 import { Booking } from "../models/booking.schema.js";
 import { Room } from "../models/room.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
@@ -20,10 +19,6 @@ import { releaseOwnWalletHolds } from "../services/walletPaymentService.js";
 import { pickFreeRoom, hotelHasFreeRoom } from "../services/roomAssignment.js";
 
 const logger = createLogger('PublicBookingController');
-import {
-  createStripePaymentIntent,
-  cancelStripePaymentIntent,
-} from "../services/paymentGatewayService.js";
 
 // Helper function to generate unique booking ID
 const generateBookingId = () => {
@@ -89,10 +84,7 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
       guestEmail,
       guestPhone,
       // Payment details
-      paymentMethod, // 'esewa', 'khalti', 'card', 'bank'
-      // Note: raw card data (number/CVV) is intentionally never accepted
-      // here — card payments are collected client-side via Stripe Elements
-      // and confirmed through verify-card-payment. See the "card" branch.
+      paymentMethod, // 'bank' here; Khalti and eSewa go through the wallet flow
       bankTransferDetails, // For bank transfer
     } = req.body;
 
@@ -140,13 +132,9 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
       throw Object.assign(new Error("Valid email is required"), { status: 400 });
     }
 
-    // Validate payment method
-    if (!["card", "bank", "bank-transfer"].includes(paymentMethod)) {
-      throw Object.assign(new Error("Invalid payment method"), { status: 400 });
-    }
-    // The guest pays the hotel directly; a card would go through StayHaven.
-    if (paymentMethod === "card" && !hotelCardPaymentsAllowed()) {
-      throw Object.assign(new Error(HOTEL_CARD_REFUSAL), { status: 409 });
+    // Validate payment method (Khalti and eSewa are handled by the wallet flow)
+    if (!["bank", "bank-transfer"].includes(paymentMethod)) {
+      throw Object.assign(new Error("Choose Khalti, eSewa or bank transfer"), { status: 400 });
     }
 
     // Validate dates
@@ -179,22 +167,6 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
     const children = guests?.children ?? 0;
     if (!Number.isInteger(adults) || adults < 1 || adults > 10 || !Number.isInteger(children) || children < 0 || children > 8 || adults + children > room.maxGuests) {
       throw Object.assign(new Error('Invalid guest count or room capacity exceeded'), { status: 400 });
-    }
-    // A guest who backs out of the card step ("Change payment method") or reloads and tries
-    // again must not be blocked by their OWN unpaid card hold on the same room. Only unpaid card
-    // checkouts of this guest are released (they carry a Stripe intent and no payment method yet);
-    // a submitted bank transfer or a wallet checkout may already have money in flight and is never touched.
-    const releasedIntents = [];
-    const ownHolds = await Booking.find({
-      user: authenticatedUser._id, room: roomId, status: "Pending", paymentStatus: "unpaid",
-      paymentMethod: { $in: [null, ""] }, paymentReference: /^pi_/,
-      checkIn: { $lt: new Date(checkOut) }, checkOut: { $gt: new Date(checkIn) },
-      paymentHoldExpiresAt: { $gt: new Date() },
-    }).session(session);
-    for (const hold of ownHolds) {
-      hold.paymentHoldExpiresAt = new Date();
-      await hold.save({ session });
-      releasedIntents.push(hold.paymentReference);
     }
     // The server picks the room: the one shown if still free, else another free
     // room at the same price or less. Each is locked in this transaction first.
@@ -241,10 +213,10 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
       },
       totalAmount,
       priceBreakdown,
-      // Every unpaid online booking holds its room only for a limited time. Card checkouts get
-      // 1 hour; manual bank transfers get 48 hours to be verified. Without an expiry a single
-      // account could keep a room off the market forever with an unverified transfer.
-      paymentHoldExpiresAt: new Date(Date.now() + (paymentMethod === "card" ? 60 : 48 * 60) * 60 * 1000),
+      // Every unpaid online booking holds its room only for a limited time: a bank transfer
+      // gets 48 hours to be verified. Without an expiry a single account could keep a room
+      // off the market forever with an unverified transfer.
+      paymentHoldExpiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
       currency: "NPR",
       status: "Pending", // Will be updated to Confirmed after payment
       paymentStatus: "unpaid",
@@ -257,46 +229,62 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
     // ============================================
     // 6. PROCESS PAYMENT
     // ============================================
-    let paymentResult = null;
     let transactionId = null;
 
     try {
-      if (paymentMethod === "card") {
-        // Card payment via Stripe Elements — the browser collects the card
-        // number/CVV directly into Stripe's iframe and never sends it to
-        // this server (PCI-DSS scope stays with Stripe, not us). We only
-        // create a PaymentIntent here; the booking stays "Pending"/"unpaid"
-        // until the charge is actually confirmed and verified server-side
-        // via POST /api/v1/public/bookings/verify-card-payment (or the
-        // Stripe webhook as a backup) — see webhookController.js
-        // finalizeStripeBookingPayment, which re-checks the PaymentIntent
-        // with Stripe's API before ever marking a booking paid.
-        paymentResult = await createStripePaymentIntent({
-          amount: totalAmount,
-          currency: "npr",
-          // Cards only: the checkout confirms in-page (3-D Secure opens in Stripe's overlay), so
-          // redirect-based methods that would leave the page can never be offered.
-          cardOnly: true,
-          metadata: {
-            bookingId: booking._id.toString(),
-            bookingRef: booking.bookingId,
-            hotelName: hotel.name,
+      // Bank transfer - requires manual verification
+      const bankFields = ["accountName", "accountNumber", "bankName", "transactionId"];
+      if (
+        !bankTransferDetails ||
+        bankFields.some((f) => typeof bankTransferDetails[f] !== "string" || !bankTransferDetails[f].trim() || bankTransferDetails[f].length > 100)
+      ) {
+        throw Object.assign(new Error("Bank transfer details are required"), { status: 400 });
+      }
+
+      transactionId = `BANK-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+      // Screenshot of the payment (required), shown to reception.
+      const proof = await claimProof({ proofId: bankTransferDetails.proofId, userId: req.user._id, session });
+
+      // Store bank transfer details in payment reference
+      booking.paymentMethod = "bank-transfer";
+      booking.paymentReference = JSON.stringify({
+        transactionId: bankTransferDetails.transactionId,
+        accountName: bankTransferDetails.accountName,
+        accountNumber: bankTransferDetails.accountNumber,
+        bankName: bankTransferDetails.bankName,
+      });
+      await booking.save({ session });
+
+      // Create payment transaction record (pending verification)
+      await PaymentTransaction.create(
+        [
+          {
+            transactionId,
+            hotel: hotelId,
+            company: hotel.company,
+            booking: booking._id,
+            amount: totalAmount,
+            currency: "NPR",
+            method: "bank-transfer",
+            type: "capture",
+            reference: bankTransferDetails.transactionId,
+            ...(proof ? { proof } : {}),
+            status: "pending", // Requires manual verification
+            processedAt: new Date(),
           },
-        });
+        ],
+        { session }
+      );
 
-        booking.paymentReference = paymentResult.paymentIntentId;
-        await booking.save({ session });
+      await session.commitTransaction();
+      // The front desk has a transfer to check and a booking to expect.
+      announceNewBooking(booking._id, { stage: "awaiting_transfer" }).catch(() => {});
 
-        await session.commitTransaction();
-        // Superseded checkouts can no longer be paid. Best effort, never blocks the new one.
-        releasedIntents.forEach((id) => { cancelStripePaymentIntent(id); });
-
-        return res.status(200).json({
-          success: true,
-          message: "Booking created. Confirm your card to complete payment.",
-          requiresClientConfirmation: true,
-          clientSecret: paymentResult.clientSecret,
-          simulated: !!paymentResult.simulated,
+      return res.status(200).json({
+        success: true,
+        message: "Booking created. Bank transfer details submitted for verification.",
+        requiresVerification: true,
+        data: {
           booking: {
             _id: booking._id,
             bookingId: booking.bookingId,
@@ -311,84 +299,14 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
             roomType: room.roomName || room.title,
             guests: booking.guests,
           },
-        });
-      } else if (paymentMethod === "bank" || paymentMethod === "bank-transfer") {
-        // Bank transfer - requires manual verification
-        const bankFields = ["accountName", "accountNumber", "bankName", "transactionId"];
-        if (
-          !bankTransferDetails ||
-          bankFields.some((f) => typeof bankTransferDetails[f] !== "string" || !bankTransferDetails[f].trim() || bankTransferDetails[f].length > 100)
-        ) {
-          throw Object.assign(new Error("Bank transfer details are required"), { status: 400 });
-        }
-
-        transactionId = `BANK-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
-        // Screenshot of the payment (required), shown to reception.
-        const proof = await claimProof({ proofId: bankTransferDetails.proofId, userId: req.user._id, session });
-
-        // Store bank transfer details in payment reference
-        booking.paymentMethod = "bank-transfer";
-        booking.paymentReference = JSON.stringify({
-          transactionId: bankTransferDetails.transactionId,
-          accountName: bankTransferDetails.accountName,
-          accountNumber: bankTransferDetails.accountNumber,
-          bankName: bankTransferDetails.bankName,
-        });
-        await booking.save({ session });
-
-        // Create payment transaction record (pending verification)
-        await PaymentTransaction.create(
-          [
-            {
-              transactionId,
-              hotel: hotelId,
-              company: hotel.company,
-              booking: booking._id,
-              amount: totalAmount,
-              currency: "NPR",
-              method: "bank-transfer",
-              type: "capture",
-              reference: bankTransferDetails.transactionId,
-              ...(proof ? { proof } : {}),
-              status: "pending", // Requires manual verification
-              processedAt: new Date(),
-            },
-          ],
-          { session }
-        );
-
-        await session.commitTransaction();
-        // The front desk has a transfer to check and a booking to expect.
-        announceNewBooking(booking._id, { stage: "awaiting_transfer" }).catch(() => {});
-
-        return res.status(200).json({
-          success: true,
-          message: "Booking created. Bank transfer details submitted for verification.",
-          requiresVerification: true,
-          data: {
-            booking: {
-              _id: booking._id,
-              bookingId: booking.bookingId,
-              confirmationCode: booking.confirmationCode,
-              status: booking.status,
-              paymentStatus: booking.paymentStatus,
-              totalAmount: booking.totalAmount,
-              checkIn: booking.checkIn,
-              checkOut: booking.checkOut,
-              hotelName: hotel.name,
-              hotelAddress: hotel.location?.address,
-              roomType: room.roomName || room.title,
-              guests: booking.guests,
-            },
-            transaction: {
-              transactionId,
-              amount: totalAmount,
-              method: "bank-transfer",
-              status: "pending",
-            },
+          transaction: {
+            transactionId,
+            amount: totalAmount,
+            method: "bank-transfer",
+            status: "pending",
           },
-        });
-      }
+        },
+      });
     } catch (paymentError) {
       logger.error("Payment processing error", { message: paymentError?.message, code: paymentError?.code });
       // Only abort if transaction is still active
@@ -402,9 +320,6 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
       // Validation errors raised on purpose carry their own status and a user-safe message.
       const own = Number.isInteger(paymentError?.status) ? paymentError.status : paymentError?.statusCode;
       if (Number.isInteger(own) && own >= 400 && own < 500) throw Object.assign(paymentError, { status: own });
-      if (/not configured/i.test(paymentError?.message || "")) {
-        throw Object.assign(new Error("Card payments are currently unavailable. Please choose another payment method."), { status: 503 });
-      }
       // Anything else (gateway SDK, driver) can contain provider details; never echo it to the browser.
       throw Object.assign(new Error("Payment could not be started. Please try again or choose another payment method."), { status: 502 });
     }
