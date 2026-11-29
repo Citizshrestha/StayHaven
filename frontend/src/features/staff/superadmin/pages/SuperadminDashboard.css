@@ -132,6 +132,15 @@
   background-color: rgba(245, 158, 11, 0.1);
 }
 
+.sad-stat-note {
+  margin: 0.125rem 0 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--sa-text-secondary-light);
+}
+.sa-layout.dark .sad-stat-note {
+  color: var(--sa-text-secondary-dark);
+}
+
 .sad-stat-desc {
   color: var(--sa-text-secondary-light);
 }

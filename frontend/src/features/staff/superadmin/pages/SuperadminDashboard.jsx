@@ -82,27 +82,31 @@ const SuperadminDashboard = () => {
       // Process metrics
       if (metricsRes.success) {
         const metricsData = metricsRes.data;
-        const versus = metricsData.revenue.hasPrevious === false
-          ? `No paid bookings in the ${PERIOD_WORDS[timeFilter]}`
-          : `vs. ${PERIOD_WORDS[timeFilter]}`;
-        const rate = metricsData.commission.effectiveRate;
+        const versusOf = (m, nothing) => (m.hasPrevious === false
+          ? `${nothing} in the ${PERIOD_WORDS[timeFilter]}`
+          : `vs. ${PERIOD_WORDS[timeFilter]}`);
+        const rate = metricsData.commission.effectiveRate ?? metricsData.commission.platformRate;
+        const paidCount = metricsData.revenue.bookings ?? 0;
         setSeries(metricsData.series || []);
         setStats([
           {
-            label: 'Total Revenue',
-            value: formatNPR(metricsData.revenue.value),
-            ...changeOf(metricsData.revenue),
-            desc: versus,
+            // StayHaven's own income: the commission on website & app bookings.
+            label: 'StayHaven Earnings',
+            note: `Our ${rate}% commission`,
+            value: formatNPR(metricsData.commission.value),
+            ...changeOf(metricsData.commission),
+            desc: versusOf(metricsData.commission, 'No commission'),
             icon: 'payments',
             gradient: 'linear-gradient(135deg, #06B6D4 0%, #0D9488 100%)'
           },
           {
-            label: 'Commission Earned',
-            value: formatNPR(metricsData.commission.value),
-            ...changeOf(metricsData.commission),
-            // The rate actually charged on these bookings (hotel rates can differ from the platform rate).
-            desc: rate == null ? `${metricsData.commission.platformRate}% platform rate` : `${rate}% of room charges`,
-            icon: 'percent',
+            // Money guests paid hotels for bookings made through StayHaven.
+            label: 'Booking Value',
+            note: `Paid to hotels · ${paidCount} ${paidCount === 1 ? 'booking' : 'bookings'}`,
+            value: formatNPR(metricsData.revenue.value),
+            ...changeOf(metricsData.revenue),
+            desc: versusOf(metricsData.revenue, 'No paid bookings'),
+            icon: 'event_available',
             gradient: 'linear-gradient(135deg, #3B82F6 0%, #8B5CF6 100%)'
           },
           {
@@ -199,6 +203,7 @@ const SuperadminDashboard = () => {
                 <div className="sad-stat-info">
                   <p className="sad-stat-label">{stat.label}</p>
                   <h3 className="sad-stat-value">{stat.value}</h3>
+                  {stat.note && <p className="sad-stat-note">{stat.note}</p>}
                   <div className="sad-stat-footer">
                     <span className={`sad-stat-trend ${stat.trendUp === true ? 'positive' : stat.trendUp === false ? 'negative' : 'neutral'}`}>
                       <span className="material-symbols-outlined text-sm">
@@ -221,8 +226,8 @@ const SuperadminDashboard = () => {
           <div className="sad-card sad-chart-panel">
             <div className="sad-card-header">
               <div>
-                <h3 className="sad-card-title">Sales Analytics</h3>
-                <p className="sad-card-subtitle">Paid bookings by the day they were made (Nepal time)</p>
+                <h3 className="sad-card-title">Bookings Through StayHaven</h3>
+                <p className="sad-card-subtitle">Paid website &amp; app bookings by day (Nepal time). Walk-ins and bookings made at reception aren&apos;t counted.</p>
               </div>
               <div className="sad-filters">
                 {['24h', '7d', '30d', '90d'].map((f) => (
@@ -239,18 +244,18 @@ const SuperadminDashboard = () => {
 
             <div className="sad-chart-stats">
               <div className="sad-c-stat">
-                <span className="sad-c-value">{loading ? '-' : stats[0]?.value || 'Rs. 0'}</span>
-                <span className="sad-c-label">Booking revenue</span>
-              </div>
-              <div className="sad-c-stat">
-                <span className={`sad-c-value ${loading || stats[0]?.trendUp == null ? '' : stats[0].trendUp ? 'positive' : 'negative'}`}>
-                  {loading ? '-' : stats[0]?.trendUp == null ? '—' : stats[0].trend}
-                </span>
-                <span className="sad-c-label">Growth rate</span>
-              </div>
-              <div className="sad-c-stat">
                 <span className="sad-c-value">{loading ? '-' : stats[1]?.value || 'Rs. 0'}</span>
-                <span className="sad-c-label">Platform fee</span>
+                <span className="sad-c-label">Booking value (paid to hotels)</span>
+              </div>
+              <div className="sad-c-stat">
+                <span className={`sad-c-value ${loading || stats[1]?.trendUp == null ? '' : stats[1].trendUp ? 'positive' : 'negative'}`}>
+                  {loading ? '-' : stats[1]?.trendUp == null ? '—' : stats[1].trend}
+                </span>
+                <span className="sad-c-label">Booking growth</span>
+              </div>
+              <div className="sad-c-stat">
+                <span className="sad-c-value">{loading ? '-' : stats[0]?.value || 'Rs. 0'}</span>
+                <span className="sad-c-label">StayHaven earnings</span>
               </div>
             </div>
 
@@ -385,7 +390,7 @@ const SuperadminDashboard = () => {
                         <td data-label="Total" className="num">
                           <div className="sad-cell-text">
                             <p className="sad-cell-main">{b.amount}</p>
-                            <p className="sad-cell-sub">{b.commission} fee</p>
+                            <p className="sad-cell-sub">{b.commission} commission</p>
                           </div>
                         </td>
                         <td data-label="Status" className="status">
