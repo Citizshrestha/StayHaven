@@ -617,8 +617,8 @@ ModifyBookingSheet.propTypes = {
 // Cancel booking
 // ─────────────────────────────────────────
 
-// Local estimate only, with the server's own rule (backend/utils/cancellationPolicy.js,
-// sent with the pages summary) and on the money actually paid, as the server
+// Local estimate only, with the booking's own rule (backend/utils/cancellationPolicy.js,
+// sent with the booking) and on the money actually paid, as the server
 // does. The `refund` in the cancel response is authoritative and is shown afterwards.
 const estimateRefund = (booking, rule) => {
   const { fullRefundHours: full = 48, partRefundHours: part = 24, partRefundPercent: pct = 50 } = rule || {};
@@ -626,12 +626,14 @@ const estimateRefund = (booking, rule) => {
     : booking.paymentStatus === 'partial' ? Math.max(0, Number(booking.paidAmount) || 0) : 0;
   const hours = hoursUntil(booking.checkIn);
   if (paid <= 0) return { amount: 0, percentage: 0, policy: 'Nothing has been paid, so there is nothing to refund' };
-  const percentage = hours >= full ? 100 : hours >= part ? pct : 0;
+  const partWindow = pct > 0 && part < full;
+  const percentage = hours >= full ? 100 : partWindow && hours >= part ? pct : 0;
+  const cutoff = partWindow ? part : full;
   const policy = hours >= full
     ? `Full refund (${full}+ hours before check-in)`
-    : hours >= part
+    : partWindow && hours >= part
       ? `${pct}% refund (${part}–${full} hours before check-in)`
-      : `No refund (less than ${part} hours before check-in)`;
+      : cutoff > 0 ? `No refund (less than ${cutoff} hours before check-in)` : 'No refund (after check-in time)';
   return { amount: Math.round(paid * percentage) / 100, percentage, policy };
 };
 
@@ -641,7 +643,8 @@ const CancelBookingSheet = ({ booking, onClose, onDone }) => {
   const [submitError, setSubmitError] = useState('');
   const [result, setResult] = useState(null); // server refund after success
   const { summary } = usePagesSummary();
-  const rule = summary?.policy;
+  // The rule this booking was made under (sent with it), else the default.
+  const rule = booking.cancellationRule || summary?.policy;
   const estimate = useMemo(() => estimateRefund(booking, rule), [booking, rule]);
 
   const handleSubmit = async (e) => {

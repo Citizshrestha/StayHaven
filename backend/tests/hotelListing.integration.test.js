@@ -62,6 +62,60 @@ test('hotel listing and photos', { timeout: 300000 }, async (t) => {
 
     const save = (user, id, body) => call(listing.updateHotelListing, { user, params: { id: String(id) }, body });
 
+    await scenario('each hotel sets its cancellation rule and house rules; a booking keeps the rule it was made under', async ({ lake, admin }) => {
+      const { Booking } = await import('../models/booking.schema.js');
+      const { refundFor, ruleForBooking, describeRule } = await import('../utils/cancellationPolicy.js');
+      const policies = (extra) => ({ checkIn: '2:00 PM', checkOut: '12:00 PM', petPolicy: '', ...extra });
+      const book = () => Booking.create({
+        hotel: lake._id, company: lake.company, room: new mongoose.Types.ObjectId(),
+        checkIn: new Date(Date.now() + 10 * 86400000), checkOut: new Date(Date.now() + 11 * 86400000),
+        totalAmount: 1000, guests: { adults: 1 }, guestInfo: { name: 'Guest', email: 'g@sh.test', phone: '9800000002' },
+      });
+
+      // A hotel that never set a rule: the StayHaven default, and the old smoking line as house rules.
+      const read = await call(listing.getHotelListing, { user: admin, params: { id: String(lake._id) } });
+      assert.deepEqual(read.body.data.policies.refund, { fullRefundHours: 48, partRefundHours: 24, partRefundPercent: 50 });
+      assert.match(read.body.data.policies.houseRules, /^Smoking is prohibited/);
+      const before = await book();
+      assert.deepEqual(before.toObject().cancellationRule, { fullRefundHours: 48, partRefundHours: 24, partRefundPercent: 50 });
+
+      const bad = await save(admin, lake._id, { policies: policies({ refund: { fullRefundHours: '', partRefundHours: 30, partRefundPercent: 150 }, houseRules: 'x'.repeat(1001) }) });
+      assert.equal(bad.status, 400);
+      for (const f of ['policies.refund.fullRefundHours', 'policies.refund.partRefundPercent', 'policies.houseRules']) assert.ok(bad.body.errors[f], `error for ${f}`);
+      const inverted = await save(admin, lake._id, { policies: policies({ refund: { fullRefundHours: 24, partRefundHours: 48, partRefundPercent: 50 } }) });
+      assert.ok(inverted.body.errors['policies.refund.partRefundHours']);
+
+      const ok = await save(admin, lake._id, { policies: policies({
+        refund: { fullRefundHours: '72', partRefundHours: '24', partRefundPercent: '30' },
+        houseRules: 'No smoking in rooms\n\nQuiet hours after 10 PM',
+      }) });
+      assert.equal(ok.status, 200, ok.body.message);
+      const saved = await Hotel.findById(lake._id).lean();
+      assert.deepEqual(saved.policies.refund, { fullRefundHours: 72, partRefundHours: 24, partRefundPercent: 30 });
+      assert.equal(saved.policies.houseRules, 'No smoking in rooms\n\nQuiet hours after 10 PM');
+      assert.equal(saved.policies.cancellationPolicy, describeRule(saved.policies.refund), 'the old text field follows the numbers');
+      assert.equal((await save(admin, lake._id, { policies: policies({ refund: { fullRefundHours: 72, partRefundHours: 24, partRefundPercent: 30 }, houseRules: 'No smoking in rooms\n\nQuiet hours after 10 PM' }) })).body.message, 'No changes to save');
+
+      // New bookings take the new rule; the earlier one keeps 48/24/50.
+      const after = await book();
+      assert.deepEqual(after.toObject().cancellationRule, { fullRefundHours: 72, partRefundHours: 24, partRefundPercent: 30 });
+      assert.equal(refundFor(1000, 50, false, ruleForBooking(after)).amount, 300);
+      assert.equal(refundFor(1000, 50, false, ruleForBooking(before)).amount, 1000);
+      assert.equal(refundFor(1000, 10, false, ruleForBooking(after)).amount, 0);
+
+      // Public page shows the rule and house rules.
+      const pub = await call(hotels.getHotelById, { params: { id: String(lake._id) } });
+      assert.equal(pub.body.hotel.policies.refundText, 'Full refund if cancelled at least 72 hours before check-in; 30% refund between 24 and 72 hours before; no refund after that.');
+      assert.equal(pub.body.hotel.policies.houseRules, 'No smoking in rooms\n\nQuiet hours after 10 PM');
+
+      // No part refund at all.
+      await save(admin, lake._id, { policies: policies({ refund: { fullRefundHours: 24, partRefundHours: 24, partRefundPercent: 0 }, houseRules: '' }) });
+      const strict = await book();
+      assert.equal(refundFor(1000, 12, false, ruleForBooking(strict)).amount, 0);
+      assert.equal(describeRule(ruleForBooking(strict)), 'Full refund if cancelled at least 24 hours before check-in; no refund after that.');
+      assert.equal((await Hotel.findById(lake._id).lean()).policies.houseRules, '', 'a hotel can clear its house rules');
+    });
+
     await scenario('owners and assigned hotel admins can read and edit; others get 404', async ({ lake, other, owner, admin, stranger, superadmin }) => {
       const read = await call(listing.getHotelListing, { user: admin, params: { id: String(lake._id) } });
       assert.equal(read.status, 200);

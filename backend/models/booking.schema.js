@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { normalizeRule, ruleForHotel } from "../utils/cancellationPolicy.js";
 import { randomUUID } from "node:crypto";
 
 const bookingSchema = new mongoose.Schema({
@@ -93,6 +94,16 @@ const bookingSchema = new mongoose.Schema({
     discountPaisa: Number,
     discountPercent: Number,
   },
+  // The hotel's cancellation rule when this booking was made, so a later
+  // change to the hotel's rule never changes this guest's refund.
+  cancellationRule: {
+    type: new mongoose.Schema({
+      fullRefundHours: Number,
+      partRefundHours: Number,
+      partRefundPercent: Number,
+    }, { _id: false }),
+    default: undefined,
+  },
   confirmationCode: {
     type: String,
     unique: true,
@@ -149,6 +160,14 @@ bookingSchema.pre("save", async function (next) {
   if (!this.bookingId) {
     // Globally unique across properties, concurrent requests and transaction retries.
     this.bookingId = `#BK-${randomUUID().toUpperCase()}`;
+  }
+  if (this.isNew && this.hotel && !normalizeRule(this.cancellationRule)) {
+    try {
+      const hotel = await mongoose.model("Hotel").findById(this.hotel).select("policies.refund").session(this.$session() || null).lean();
+      this.cancellationRule = ruleForHotel(hotel);
+    } catch {
+      this.cancellationRule = ruleForHotel(null);
+    }
   }
   if (this.checkIn && this.checkOut) {
     this.durationNights = Math.max(1, Math.ceil((this.checkOut - this.checkIn) / (1000 * 60 * 60 * 24)));

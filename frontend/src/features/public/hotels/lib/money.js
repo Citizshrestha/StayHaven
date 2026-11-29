@@ -1,3 +1,4 @@
+import { DEFAULT_RULE, hasPartRefund, normalizeRule } from '../../../../shared/utils/cancellationRule.js';
 // Money + stay maths for the public booking flow.
 //
 // The server is the source of truth for what a guest is charged
@@ -55,18 +56,24 @@ export const quoteStay = (pricePerNight, nights, taxRatePercent, discountPercent
 };
 
 /**
- * What cancelling would cost, from the same tiers the server applies in cancelBooking():
+ * What cancelling would cost under the hotel's rule (the same tiers the server
+ * applies in cancelBooking()). Without a rule, the StayHaven default:
  * 100% back 48h+ before check-in, 50% back 24-48h before, nothing inside 24h.
  */
-export const cancellationNote = (checkIn, now = new Date()) => {
-  if (!checkIn) return 'Free cancellation up to 48 hours before check-in';
+export const cancellationNote = (checkIn, now = new Date(), rule = DEFAULT_RULE) => {
+  const r = normalizeRule(rule) || DEFAULT_RULE;
+  const { fullRefundHours: full, partRefundHours: part, partRefundPercent: pct } = r;
+  const general = full === 0 ? 'Free cancellation until check-in' : `Free cancellation up to ${full} hours before check-in`;
+  if (!checkIn) return general;
   const start = new Date(checkIn);
-  if (Number.isNaN(start.getTime())) return 'Free cancellation up to 48 hours before check-in';
+  if (Number.isNaN(start.getTime())) return general;
   const hours = (start - now) / (60 * 60 * 1000);
-  if (hours >= 48) {
-    const until = new Date(start.getTime() - 48 * 60 * 60 * 1000);
+  if (hours >= full) {
+    const until = new Date(start.getTime() - full * 60 * 60 * 1000);
     return `Free cancellation until ${until.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
   }
-  if (hours >= 24) return '50% refund if cancelled now (24-48 hours before check-in)';
-  return 'Not refundable inside 24 hours of check-in';
+  if (hasPartRefund(r) && hours >= part) {
+    return `${pct}% refund if cancelled now (${part}-${full} hours before check-in)`;
+  }
+  return `Not refundable inside ${hasPartRefund(r) ? part : full} hours of check-in`;
 };

@@ -1,5 +1,8 @@
 import mongoose from "mongoose";
 
+// Shown until a hotel writes its own (it can change or clear them).
+export const DEFAULT_HOUSE_RULES = "Smoking is prohibited inside guest rooms.\nGuests are responsible for personal belongings and any damage to property.";
+
 const hotelSchema = new mongoose.Schema({
   name: {
     type: String,
@@ -114,6 +117,19 @@ const hotelSchema = new mongoose.Schema({
     petPolicy: {
       type: String,
       default: "Pets not allowed",
+    },
+    // Refund on cancellation (utils/cancellationPolicy.js). Unset = the
+    // StayHaven default (48 h full, 24–48 h 50%).
+    refund: {
+      fullRefundHours: { type: Number, min: 0, max: 720 },
+      partRefundHours: { type: Number, min: 0, max: 720 },
+      partRefundPercent: { type: Number, min: 0, max: 100 },
+    },
+    // The hotel's own rules for guests (smoking, quiet hours, visitors...).
+    houseRules: {
+      type: String,
+      maxlength: 1000,
+      default: DEFAULT_HOUSE_RULES,
     },
   },
   contact: {

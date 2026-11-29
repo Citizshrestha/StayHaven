@@ -12,6 +12,12 @@
 
 .hl-grid { display: grid; gap: 14px; }
 .hl-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hl-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hl-refund { border: 1px solid var(--ha-border, #e2e8f0); border-radius: 12px; padding: 14px 16px 16px; margin: 4px 0 0; min-width: 0; }
+.hl-refund__title { font-weight: 600; font-size: 0.95rem; padding: 0 6px; margin-left: -6px; color: var(--ha-text, inherit); }
+.hl-refund__preview { margin: 12px 0 0; font-size: 0.875rem; color: var(--ha-text-muted, #64748b); }
+.hl-refund__preview strong { color: var(--ha-text, #0f172a); font-weight: 600; }
+.hl-refund__note { margin: 6px 0 0; font-size: 0.8125rem; color: var(--ha-text-muted, #64748b); }
 
 .hl-stars { display: flex; gap: 2px; }
 .hl-star {
@@ -53,7 +59,7 @@
 .hl-savebar__actions { display: flex; gap: 8px; }
 
 @media (max-width: 640px) {
-  .hl-grid--2 { grid-template-columns: minmax(0, 1fr); }
+  .hl-grid--2, .hl-grid--3 { grid-template-columns: minmax(0, 1fr); }
   .hl-savebar { bottom: 8px; }
   .hl-savebar__actions { width: 100%; }
   .hl-savebar__actions .ha-btn { flex: 1; }

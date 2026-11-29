@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { describeRule, ruleForBooking } from "../utils/cancellationPolicy.js";
 import { ensureBookingGuest, refreshGuestTotals, syncHotelGuests, fillGuestPhotos } from "../services/guestRecords.js";
 import { assertCheckoutAllowed, stayBalance, BALANCE_OVERRIDE_ROLES } from "../services/stayCheckout.js";
 import { effectiveRole } from "../utils/roles.js";
@@ -895,8 +896,14 @@ export const getReservations = async (req, res) => {
       lean: true,
     });
 
+    // Older bookings have no copy of the cancellation rule; they follow their hotel's.
+    const hotelIds = [...new Set(result.items.map((b) => String(b.hotel)))];
+    const hotelRules = new Map((await Hotel.find({ _id: { $in: hotelIds } }).select("policies.refund").lean())
+      .map((h) => [String(h._id), h]));
+
     const formatted = result.items.map((b) => ({
       _id: b._id,
+      refundText: describeRule(ruleForBooking(b, hotelRules.get(String(b.hotel)))),
       id: b.bookingId || `#BK-${b._id.toString().slice(-4)}`,
       numericId: parseInt((b.bookingId || "").replace("#BK-", "")) || 0,
       guest: {
