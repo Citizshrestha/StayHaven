@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { showOrderStatusNotice } from './orderStatusNotice';
 import { X, Star, CheckCircle2 } from 'lucide-react';
 import { useSocket } from '../../../core/context/SocketContext';
 import { getGuestMenu, createGuestOrder, getGuestOrderStatus } from '../../../core/api/services/guestQr.service';
@@ -114,6 +115,7 @@ export default function GuestCounterView() {
   const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const lastStep = useRef(null);
+  const cancelledHere = useRef(false);
 
   // Open the counter QR, and pick up an order placed earlier on this phone.
   useEffect(() => {
@@ -240,6 +242,14 @@ export default function GuestCounterView() {
     if (order.status === 'cancelled' && lastStep.current && lastStep.current !== 'cancelled') {
       navigator.vibrate?.(300);
     }
+    const nowStep = order.status === 'cancelled' ? 'cancelled' : step;
+    if (lastStep.current && lastStep.current !== nowStep && nowStep !== 'ready' && !(nowStep === 'cancelled' && cancelledHere.current)) {
+      showOrderStatusNotice({
+        kind: order.pickupMode === 'eatHere' ? 'eatHere' : 'takeaway',
+        status: nowStep,
+        orderNumber: order.orderNumber,
+      });
+    }
     lastStep.current = order.status === 'cancelled' ? 'cancelled' : step;
   }, [order, step]);
 
@@ -336,11 +346,13 @@ export default function GuestCounterView() {
   const cancel = async () => {
     if (!order) return;
     setCancelling(true);
+    cancelledHere.current = true;
     try {
       await cancelCounterOrder(order._id, guestSessionId);
       await refreshOrder();
       toast.info('Order cancelled');
     } catch (err) {
+      cancelledHere.current = false;
       toast.error(err?.message || 'Could not cancel. Please ask at the counter.');
       refreshOrder();
     } finally {

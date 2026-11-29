@@ -21,6 +21,7 @@ import { Hotel } from "../models/hotel.schema.js";
 import { MenuItem } from "../models/menuItem.schema.js";
 import { User } from "../models/user.schema.js";
 import { Role } from "../models/role.schema.js";
+import { announceToKitchen } from "../services/guestOrderAlerts.js";
 import { emitToHotel, emitToHotelStaff, emitToWaiters, emitToUser, emitToGuestSession } from "../config/socket.js";
 import { sendEmail, generateBillEmailHTML, generateBillTextMessage } from "../services/notificationService.js";
 import { createNotificationInternal } from "./notificationController.js";
@@ -94,6 +95,9 @@ const ORDER_TYPES = ["dineIn", "takeaway", "roomService"];
 // Order milestones a registered guest gets a saved notification for.
 const GUEST_NOTIFY_STATUSES = {
   confirmed: { title: "confirmed", message: "The kitchen has accepted your order." },
+  // The kitchen usually goes straight from "pending" to "preparing", so this
+  // is the guest's first sign the order was picked up.
+  preparing: { title: "is being prepared", message: "The kitchen has started cooking your order." },
   ready: { title: "is on its way", message: "Your order is ready and being brought to you." },
   delivered: { title: "delivered", message: "Enjoy your meal! It has been added to your bill." },
   cancelled: { title: "cancelled", message: "Your order was cancelled. Contact the front desk if this is unexpected." },
@@ -351,10 +355,16 @@ export const createOrder = asyncHandler(async (req, res) => {
   // Create persistent notifications in database for all staff in this hotel
   try {
     // Get all staff users for this hotel (excluding the creator)
+    const NEW_ORDER_ROLES = ['waiter', 'chief', 'kitchen', 'receptionist', 'manager'];
+    const newOrderRoles = await Role.find({ name: { $in: NEW_ORDER_ROLES } }).select('_id').lean();
     const hotelStaff = await User.find({
       assignedProperties: hotelId,
       _id: { $ne: req.user._id }, // Exclude the order creator
-      companyRole: { $in: ['waiter', 'chief', 'kitchen', 'receptionist', 'manager'] }
+      isActive: { $ne: false },
+      $or: [
+        { companyRole: { $in: NEW_ORDER_ROLES } },
+        { role: { $in: newOrderRoles.map((r) => r._id) } },
+      ],
     }).select('_id');
 
     // Format location for notification message
@@ -1635,6 +1645,8 @@ export const confirmTakeawayOrder = asyncHandler(async (req, res) => {
   } catch {
     // Real-time delivery is best-effort; the order is saved.
   }
+
+  announceToKitchen({ hotelId, order, senderId: req.user._id, title: `New takeaway order #${order.orderNumber}` }).catch(() => {});
 
   res.json({ success: true, message: `Pickup #${order.orderNumber} sent to the kitchen`, order: counterOrderView(order, hotelDoc), sessionId: tab._id });
 });
