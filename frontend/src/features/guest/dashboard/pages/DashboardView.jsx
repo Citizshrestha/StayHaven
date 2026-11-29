@@ -439,16 +439,23 @@ const DashboardView = () => {
             <ul className="mt-4 divide-y divide-(--g-border)">
               {dueInvoices.slice(0, 3).map((inv) => (
                 <li key={inv._id} className="flex items-center justify-between gap-3 py-2.5">
-                  <span className="g-small text-(--g-text-muted) truncate" title={inv.invoiceId || undefined}>{inv.orderType === 'room-service' ? `Room ${inv.roomNumber} room service` : shortRef(inv.invoiceId) || 'Invoice'}</span>
+                  <span className="g-small text-(--g-text-muted) truncate" title={inv.invoiceId || undefined}>{inv.orderType === 'room-service' ? `Room ${inv.roomNumber} room service` : inv.orderType === 'stay-due' || inv.orderType === 'booking' ? (inv.roomNumber ? `Room ${inv.roomNumber} stay` : 'Room stay') : shortRef(inv.invoiceId) || 'Invoice'}</span>
                   <Money amount={inv.balance} size="sm" className="text-(--g-text)" />
                 </li>
               ))}
             </ul>
           )}
-          <div className="grid grid-cols-2 gap-2 mt-4">
-            <Button variant="secondary" onClick={() => navigate('/guest-dashboard/billing')}>View Bill</Button>
-            <Button icon={CreditCard} onClick={() => navigate('/guest-dashboard/billing?status=pending')}>Pay Now</Button>
-          </div>
+          {dueInvoices.some((inv) => inv.payable !== false) ? (
+            <div className="grid grid-cols-2 gap-2 mt-4">
+              <Button variant="secondary" onClick={() => navigate('/guest-dashboard/billing')}>View Bill</Button>
+              <Button icon={CreditCard} onClick={() => navigate('/guest-dashboard/billing?status=pending')}>Pay Now</Button>
+            </div>
+          ) : (
+            <>
+              <p className="g-small text-(--g-text-muted) mt-3">Pay at the front desk. Once the hotel sends your bill, you can pay it here.</p>
+              <Button variant="secondary" className="w-full mt-3" onClick={() => navigate('/guest-dashboard/billing')}>View Bill</Button>
+            </>
+          )}
         </>
       ) : (
         <>

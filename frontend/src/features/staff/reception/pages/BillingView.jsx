@@ -28,6 +28,7 @@ import './BillingView.css';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import RefundsToReturn from './RefundsToReturn';
 import BankTransferReview from './BankTransferReview';
+import StaysDue from './StaysDue';
 import { bookingRef } from '../../../../core/utils/bookingRef';
 import { getActiveProperty } from '../../../../core/utils/authSession';
 
@@ -41,6 +42,8 @@ const BillingView = () => {
     const [selectedInvoice, setSelectedInvoice] = useState(null);
     const [revenueTrend, setRevenueTrend] = useState(null);
     const [loadError, setLoadError] = useState('');
+    // Every stay that still owes (room + room service), from the Money due list.
+    const [due, setDue] = useState({ total: 0, count: 0, loaded: false });
 
     // Get hotel info for invoice branding
     const hotelInfo = useMemo(() => {
@@ -129,7 +132,9 @@ const BillingView = () => {
     const stats = useMemo(() => ({
         totalRevenue: invoices.reduce((s, i) => s + i.paid, 0),
         pending: invoices.filter(i => i.status === 'pending').reduce((s, i) => s + i.charges.total, 0),
-        overdue: invoices.filter(i => i.status === 'overdue').reduce((s, i) => s + i.charges.total, 0),
+        // What overdue invoices still owe (not their full totals).
+        overdue: invoices.filter(i => i.status === 'overdue').reduce((s, i) => s + (Number(i.balance) || 0), 0),
+        overdueCount: invoices.filter(i => i.status === 'overdue').length,
         invoiceCount: invoices.length,
         paidCount: invoices.filter(i => i.status === 'paid').length,
         pendingCount: invoices.filter(i => i.status === 'pending').length,
@@ -194,31 +199,35 @@ const BillingView = () => {
                     </div>
                     <div className="bl-stat-info">
                         <span className="bl-stat-number">{formatCurrency(stats.totalRevenue)}</span>
-                        <span className="bl-stat-label">Total Revenue</span>
+                        <span className="bl-stat-label">Collected on invoices</span>
+                        {revenueTrend !== null && (
+                        <span className={`bl-stat-trend ${Number(revenueTrend) >= 0 ? 'up' : 'down'}`} title="Compared with last month">
+                            {Number(revenueTrend) >= 0 ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
+                            {Number(revenueTrend) >= 0 ? '+' : ''}{revenueTrend}% vs last month
+                        </span>
+                        )}
                     </div>
-                    {revenueTrend !== null && (
-                    <div className={`bl-stat-trend ${Number(revenueTrend) >= 0 ? 'up' : 'down'}`}>
-                        {Number(revenueTrend) >= 0 ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-                        <span>{Number(revenueTrend) >= 0 ? '+' : ''}{revenueTrend}%</span>
-                    </div>
-                    )}
                 </div>
-                <div className="bl-stat-card bl-pending-rev">
+                <button
+                    type="button"
+                    className={`bl-stat-card bl-pending-rev ${due.total > 0 ? 'bl-has-due' : ''}`}
+                    onClick={() => document.getElementById('stays-due-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                >
                     <div className="bl-stat-icon-wrap pending">
                         <Clock size={22} />
                     </div>
                     <div className="bl-stat-info">
-                        <span className="bl-stat-number">{formatCurrency(stats.pending)}</span>
-                        <span className="bl-stat-label">Pending ({stats.pendingCount})</span>
+                        <span className="bl-stat-number" style={due.total > 0 ? { color: '#dc2626' } : undefined}>{due.loaded ? formatCurrency(due.total) : '…'}</span>
+                        <span className="bl-stat-label">Money due{due.loaded ? ` (${due.count} stay${due.count === 1 ? '' : 's'})` : ''}</span>
                     </div>
-                </div>
+                </button>
                 <div className="bl-stat-card bl-overdue-rev">
                     <div className="bl-stat-icon-wrap overdue">
                         <AlertCircle size={22} />
                     </div>
                     <div className="bl-stat-info">
                         <span className="bl-stat-number">{formatCurrency(stats.overdue)}</span>
-                        <span className="bl-stat-label">Overdue</span>
+                        <span className="bl-stat-label">Overdue invoices ({stats.overdueCount})</span>
                     </div>
                 </div>
                 <div className="bl-stat-card bl-total-inv">
@@ -227,13 +236,14 @@ const BillingView = () => {
                     </div>
                     <div className="bl-stat-info">
                         <span className="bl-stat-number">{stats.invoiceCount}</span>
-                        <span className="bl-stat-label">Total Invoices</span>
+                        <span className="bl-stat-label">Invoices ({stats.paidCount} paid)</span>
                     </div>
                 </div>
             </div>
 
             <RefundsToReturn />
 
+            <StaysDue onChanged={loadInvoices} onLoaded={(rows) => setDue({ total: rows.reduce((sum, r) => sum + r.total, 0), count: rows.length, loaded: true })} />
             <BankTransferReview onSettled={loadInvoices} />
 
             {/* Filter Bar */}

@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 import { describeRule, ruleForBooking } from "../utils/cancellationPolicy.js";
+import { sendStayBill, recordDeskPayment } from "../services/stayBill.js";
+import { notifyGuestBooking } from "../services/bookingAlerts.js";
 import { ensureBookingGuest, refreshGuestTotals, syncHotelGuests, fillGuestPhotos } from "../services/guestRecords.js";
 import { assertCheckoutAllowed, stayBalance, BALANCE_OVERRIDE_ROLES } from "../services/stayCheckout.js";
 import { effectiveRole } from "../utils/roles.js";
@@ -403,6 +405,22 @@ export const getRevenueSplit = async (req, res) => {
   }
 };
 
+// The time to show for an arrival or departure. Online bookings store a date
+// only (midnight UTC, which read as 05:45 in Nepal), so those show the hotel's
+// own check-in / check-out time; a walk-in's real time is shown as it is.
+const hotelTimes = async (hotelIds) => {
+  const ids = [...new Set(hotelIds.map(String))];
+  const hotels = await Hotel.find({ _id: { $in: ids } }).select("policies.checkIn policies.checkOut").lean();
+  return new Map(hotels.map((h) => [String(h._id), h.policies || {}]));
+};
+const stayTime = (date, timezone, policyTime, fallback) => {
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return policyTime || fallback;
+  const dateOnly = d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0;
+  if (dateOnly) return policyTime || fallback;
+  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: timezone });
+};
+
 export const getTodayArrivals = async (req, res) => {
   try {
     const { filter, timezone } = getCtx(req);
@@ -422,6 +440,7 @@ export const getTodayArrivals = async (req, res) => {
       .sort({ checkIn: 1 })
       .lean();
 
+    const policies = await hotelTimes(arrivals.map((b) => b.hotel));
     const formatted = arrivals.map((b) => ({
       _id: b._id,
       bookingId: b.bookingId || b.confirmationCode || b._id.toString().slice(-8),
@@ -437,7 +456,7 @@ export const getTodayArrivals = async (req, res) => {
         type: b.room?.type || b.room?.roomName || "",
         number: b.room?.roomNumber || "",
       },
-      expectedTime: b.expectedArrivalTime || new Date(b.checkIn).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: timezone }),
+      expectedTime: b.expectedArrivalTime || stayTime(b.checkIn, timezone, policies.get(String(b.hotel))?.checkIn, "2:00 PM"),
       nights: b.durationNights || Math.ceil((b.checkOut - b.checkIn) / (1000 * 60 * 60 * 24)),
       // Checked out the same day: already handled, like a checked-in arrival.
       status: b.status === "Confirmed" ? "expected" : "checked-in",
@@ -481,6 +500,7 @@ export const getTodayDepartures = async (req, res) => {
       b.status === "Checked-In" ? stayBalance(b) : Promise.resolve({ room: 0, roomService: 0, total: 0, kitchenOrders: 0 })
     )));
 
+    const policies = await hotelTimes(departures.map((b) => b.hotel));
     const formatted = departures.map((b, i) => ({
       _id: b._id,
       bookingId: b.bookingId || b.confirmationCode || b._id.toString().slice(-8),
@@ -496,7 +516,7 @@ export const getTodayDepartures = async (req, res) => {
         type: b.room?.type || b.room?.roomName || "",
         number: b.room?.roomNumber || "",
       },
-      checkOutTime: new Date(b.checkOut).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: timezone }),
+      checkOutTime: stayTime(b.checkOut, timezone, policies.get(String(b.hotel))?.checkOut, "12:00 PM"),
       stayDuration: b.durationNights || Math.ceil((b.checkOut - b.checkIn) / (1000 * 60 * 60 * 24)),
       status: b.status === "Checked-Out" ? "checked-out" : "in-room",
       balance: balances[i].total,
@@ -623,6 +643,7 @@ export const performCheckIn = async (req, res) => {
         roomNumber: booking.room?.roomNumber || null,
       });
     }
+    await notifyGuestBooking(booking._id, { outcome: "checked_in" });
 
     res.json({ success: true, message: "Check-in successful", data: booking });
   } catch (err) {
@@ -645,6 +666,114 @@ export const getStayBalance = async (req, res) => {
   } catch (err) {
     console.error("[reception] stay balance failed:", err?.message);
     res.status(500).json({ success: false, message: "Could not load the balance for this stay" });
+  }
+};
+
+// POST /bookings/:bookingId/send-bill — sends the guest their stay's bill:
+// in their guest app (bell + Billing, payable there) and/or by email.
+export const sendBookingBill = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    if (!isId(bookingId)) return notFound(res, "Booking");
+    const raw = req.body?.channels;
+    const channels = (Array.isArray(raw) ? raw : ["app"]).filter((c) => c === "app" || c === "email");
+    if (channels.length === 0) return res.status(400).json({ success: false, message: "Choose the app, email, or both." });
+    const { userId, userName } = getCtx(req);
+    const result = await sendStayBill({ bookingId, scope: (hotel) => inScope(req, hotel), channels, senderId: userId });
+    const where = result.sentTo.map((c) => (c === "app" ? "the guest's app" : "email")).join(" and ");
+    await logActivity({
+      hotel: getReceptionScope(req).hotel,
+      company: getReceptionScope(req).company,
+      entityType: "invoice",
+      entityId: bookingId,
+      action: "stay-bill-sent",
+      description: `Bill of Rs ${result.balance.total.toFixed(2)} sent to ${where}`,
+      icon: "Receipt",
+      color: "#0d9488",
+      actor: userId,
+      actorName: userName,
+    }).catch(() => {});
+    res.json({
+      success: true,
+      message: `Bill for Rs ${result.balance.total.toFixed(2)} sent to ${where}.`,
+      data: { sentTo: result.sentTo, invoiceId: result.invoice?.invoiceId || null, balance: result.balance },
+    });
+  } catch (err) {
+    const status = Number.isInteger(err.statusCode) ? err.statusCode : Number.isInteger(err.status) ? err.status : 500;
+    if (status >= 500) console.error("[reception] send bill failed:", err?.message);
+    res.status(status).json({ success: false, message: status >= 500 && status !== 502 ? "Could not send the bill. Try again." : err.message });
+  }
+};
+
+// GET /billing/stays-due — stays in house (or checked out within 30 days)
+// that still owe for the room or room service, for the Billing screen.
+export const getStaysDue = async (req, res) => {
+  try {
+    const since = new Date(Date.now() - 30 * 86400000);
+    const bookings = await Booking.find({
+      ...scopeFilter(req),
+      $or: [
+        { status: "Checked-In" },
+        { status: "Checked-Out", paymentStatus: { $ne: "paid" }, checkOut: { $gte: since } },
+      ],
+    }).populate("room", "roomNumber type roomName").select("bookingId status room guestInfo user checkIn checkOut totalAmount paidAmount paymentStatus hotel company specialRequests")
+      .sort({ checkOut: 1 }).limit(200).lean();
+    const rows = [];
+    for (const b of bookings) {
+      const balance = await stayBalance(b);
+      if (balance.total <= 0) continue;
+      rows.push({
+        _id: b._id,
+        bookingRef: b.bookingId,
+        status: b.status,
+        guestName: b.guestInfo?.name || "Guest",
+        email: b.guestInfo?.email || null,
+        phone: b.guestInfo?.phone || null,
+        hasAccount: Boolean(b.user),
+        roomNumber: b.room?.roomNumber || null,
+        checkIn: b.checkIn,
+        checkOut: b.checkOut,
+        walkIn: /^Walk-in/i.test(b.specialRequests || ""),
+        room: balance.room,
+        roomService: balance.roomService,
+        total: balance.total,
+      });
+    }
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    console.error("[reception] stays due failed:", err?.message);
+    res.status(500).json({ success: false, message: "Could not load the stays with money due" });
+  }
+};
+
+// POST /bookings/:bookingId/payments — money the guest paid at the desk for
+// the room (cash, card, eSewa, Khalti, bank transfer).
+export const recordBookingPayment = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    if (!isId(bookingId)) return notFound(res, "Booking");
+    const { amount, method, reference } = req.body || {};
+    const result = await recordDeskPayment({
+      bookingId, scope: (hotel) => inScope(req, hotel), amount: Number(amount), method, reference, staff: req.user,
+    });
+    const { userId, userName } = getCtx(req);
+    await logActivity({
+      hotel: result.invoice.hotel, company: result.invoice.company,
+      entityType: "payment", entityId: result.transaction.transactionId || String(result.transaction._id),
+      action: "desk-payment",
+      description: `Rs ${Number(result.transaction.amount).toFixed(2)} received by ${result.transaction.method} for booking ${result.invoice.bookingRef || bookingId}`,
+      icon: "CreditCard", color: "#10b981", actor: userId, actorName: userName,
+    }).catch(() => {});
+    emitToHotel(String(result.invoice.hotel), "payment-update", { type: "confirmed", bookingId, invoiceId: String(result.invoice._id) });
+    res.json({
+      success: true,
+      message: result.fullyPaid ? "Payment recorded. The room is fully paid." : `Payment recorded. Rs ${result.roomBalance.toFixed(2)} still due for the room.`,
+      data: { roomBalance: result.roomBalance, fullyPaid: result.fullyPaid, invoiceId: result.invoice.invoiceId },
+    });
+  } catch (err) {
+    const status = Number.isInteger(err.statusCode) ? err.statusCode : Number.isInteger(err.status) ? err.status : 500;
+    if (status >= 500) console.error("[reception] desk payment failed:", err?.message);
+    res.status(status).json({ success: false, message: status >= 500 ? "Could not record the payment. Try again." : err.message });
   }
 };
 
@@ -712,6 +841,9 @@ export const performCheckOut = async (req, res) => {
     emitToHotel(booking.hotel.toString(), "booking-update", { type: "checkout", booking });
     emitToHotel(booking.hotel.toString(), "room-update", { roomId: booking.room?._id, status: "cleaning" });
     if (booking.room) syncRoomCardsSoon({ roomIds: [booking.room._id], reason: "checkout", timezone: getCtx(req).timezone });
+
+    if (booking.user) emitToUser(booking.user.toString(), "stay-status-changed", { bookingId: String(booking._id), status: "Checked-Out" });
+    await notifyGuestBooking(booking._id, { outcome: "checked_out" });
 
     res.json({ success: true, message: "Check-out successful", data: booking });
   } catch (err) {
@@ -2429,6 +2561,7 @@ export const syncOperations = async (req, res) => {
                   status: "Checked-In",
                 });
               }
+              await notifyGuestBooking(booking._id, { outcome: "checked_in" });
               result = { bookingId: booking._id, status: "Checked-In" };
             } else {
               result = { skipped: true, reason: booking ? `Booking is ${booking.status}` : "Booking not found" };

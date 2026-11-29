@@ -49,6 +49,8 @@ if (typeof window !== 'undefined' && !window.__stayhavenInstallHooked) {
 }
 
 const InstallAppPrompt = () => {
+    // Hidden while a dialog is open, so it never covers a dialog's buttons on a phone.
+    const dialogOpen = useDialogOpen();
     const [installEvent, setInstallEvent] = useState(() => earlyCapturedEvent);
     const [installed, setInstalled] = useState(alreadyInstalled);
     const [dismissed, setDismissed] = useState(
@@ -128,7 +130,7 @@ const InstallAppPrompt = () => {
         };
     }, []);
 
-    if (installed || dismissed) return null;
+    if (installed || dismissed || dialogOpen) return null;
     if (!installEvent && !manualMode) return null;
 
     const handleInstall = async () => {
@@ -271,6 +273,19 @@ function earlyCapturedConsumed(e) {
     if (consumedEvents.has(e)) return true;
     consumedEvents.add(e);
     return false;
+}
+
+const DIALOG_SELECTOR = '[aria-modal="true"], [role="dialog"]';
+function useDialogOpen() {
+    const [open, setOpen] = useState(() => typeof document !== 'undefined' && !!document.querySelector(DIALOG_SELECTOR));
+    useEffect(() => {
+        const check = () => setOpen(!!document.querySelector(DIALOG_SELECTOR));
+        const observer = new MutationObserver(check);
+        observer.observe(document.body, { childList: true, subtree: true });
+        check();
+        return () => observer.disconnect();
+    }, []);
+    return open;
 }
 
 export default InstallAppPrompt;

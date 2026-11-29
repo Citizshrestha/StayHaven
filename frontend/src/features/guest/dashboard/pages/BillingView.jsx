@@ -52,7 +52,7 @@ const INVOICE_LIST_ID = 'invoice-list';
 // A bill with a bank transfer awaiting the hotel's check is not offered for
 // payment again (the server refuses it too), so nobody pays twice.
 const isPayable = (invoice) =>
-  invoice.status !== 'paid' && invoice.status !== 'refunded' && (invoice.balance ?? 0) > 0 && invoice.bankTransferPending !== true;
+  invoice.payable !== false && invoice.status !== 'paid' && invoice.status !== 'refunded' && (invoice.balance ?? 0) > 0 && invoice.bankTransferPending !== true;
 
 const BillingView = () => {
   const { subscribe, isConnected } = useSocket();
@@ -299,6 +299,7 @@ AmountCell.propTypes = { label: PropTypes.string.isRequired, amount: PropTypes.n
 
 const SOURCE = {
   booking: { icon: BedDouble, tone: 'g-tone-sky', label: 'Room stay' },
+  'stay-due': { icon: BedDouble, tone: 'g-tone-sky', label: 'Room stay' },
   'room-service': { icon: UtensilsCrossed, tone: 'g-tone-orange', label: 'Room service' },
   'food-service': { icon: UtensilsCrossed, tone: 'g-tone-orange', label: 'Food service' },
 };
@@ -306,7 +307,7 @@ const SOURCE = {
 // What the bill is for, in the guest's words: "Room 1 stay · 26–27 Nov".
 const invoiceTitle = (invoice) => {
   if (invoice.orderType === 'room-service') return `Room ${invoice.roomNumber} · room service`;
-  if (invoice.orderType === 'booking') {
+  if (invoice.orderType === 'booking' || invoice.orderType === 'stay-due') {
     const stay = invoice.roomNumber ? `Room ${invoice.roomNumber} stay` : 'Room stay';
     const dates = formatStayRange(invoice.checkIn, invoice.checkOut);
     return dates ? `${stay} · ${dates}` : stay;
@@ -360,9 +361,16 @@ const InvoiceCard = ({ invoice, onPay }) => {
         </p>
       )}
 
+      {invoice.orderType === 'stay-due' && (
+        <p className="mt-3 g-small rounded-(--g-radius-sm) bg-(--g-info-bg) text-(--g-info-text) px-3 py-2 flex items-start gap-2">
+          <Building2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          Pay at the front desk. Once the hotel sends you this bill, you can also pay it here.
+        </p>
+      )}
+
       <div className="mt-4 pt-4 border-t border-(--g-border) flex items-center justify-between gap-3">
         <span className="g-small text-(--g-text-muted) guestNum">
-          {invoice.dueDate ? `Due ${formatDate(invoice.dueDate)}` : isRoomService && invoice.status !== 'paid' ? 'Settle before check-out' : `Issued ${formatDate(invoice.issuedAt)}`}
+          {invoice.dueDate ? `Due ${formatDate(invoice.dueDate)}` : (isRoomService || invoice.orderType === 'stay-due') && invoice.status !== 'paid' ? 'Settle before check-out' : `Issued ${formatDate(invoice.issuedAt)}`}
         </span>
         {payable && (
           <Button icon={CreditCard} onClick={onPay} aria-label={`Pay ${title}`}>

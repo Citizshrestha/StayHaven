@@ -7,6 +7,7 @@ import { Invoice } from "../models/invoice.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { ActivityLog } from "../models/activityLog.schema.js";
 import { emitToHotel } from "../config/socket.js";
+import { notifyGuestBooking } from "../services/bookingAlerts.js";
 import { getReceptionScope, scopeFilter, dayRange } from "./receptionScope.js";
 import { escapeHtml } from "../utils/html.js";
 import { assertCheckoutAllowed } from "../services/stayCheckout.js";
@@ -142,6 +143,9 @@ export const bulkCheckIn = async (req, res) => {
         }
       }
     });
+
+    // Tell each guest in the app (after the commit).
+    for (const r of results.success) await notifyGuestBooking(r.bookingId, { outcome: "checked_in" });
 
     // Log bulk activity
     if (results.success.length > 0) {
@@ -288,6 +292,8 @@ export const bulkCheckOut = async (req, res) => {
     });
 
     await refreshGuestTotals(checkedOutGuests).catch(() => {});
+
+    for (const r of results.success) await notifyGuestBooking(r.bookingId, { outcome: "checked_out" });
 
     // Log bulk activity
     if (results.success.length > 0) {
