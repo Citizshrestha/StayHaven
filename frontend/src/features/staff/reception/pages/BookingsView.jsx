@@ -157,6 +157,7 @@ const BookingsView = () => {
             specialRequests: b.specialRequests || '',
             cancellationReason: b.cancellationReason || '',
             cancelledAt: b.cancelledAt || null,
+            refundText: b.refundText || '',
             source: b.source || 'web',
           };
         });

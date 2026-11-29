@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { Hotel } from '../models/hotel.schema.js';
+import { Hotel, DEFAULT_HOUSE_RULES } from '../models/hotel.schema.js';
 import cloudinary from '../config/cloudinary.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { logAudit } from '../middleware/auditLogger.js';
@@ -7,6 +7,7 @@ import { isAllowedImageBuffer, uploadToCloudinary } from '../middleware/upload.j
 import { hotelWriteFilter } from './hotelController.js';
 import { notifySuperadmins } from './notificationController.js';
 import { notifyHotelTeam } from '../services/hotelTeamNotice.js';
+import { RULE_LIMITS, describeRule, ruleForHotel } from '../utils/cancellationPolicy.js';
 import {
   PHOTO_MAX_BYTES,
   PHOTOS_MAX,
@@ -75,8 +76,9 @@ export const listingView = (h) => ({
   policies: {
     checkIn: h.policies?.checkIn || '',
     checkOut: h.policies?.checkOut || '',
-    cancellationPolicy: h.policies?.cancellationPolicy || '',
     petPolicy: h.policies?.petPolicy || '',
+    refund: ruleForHotel(h),
+    houseRules: h.policies?.houseRules ?? DEFAULT_HOUSE_RULES,
   },
   contact: {
     phone: h.contact?.phone || '',
@@ -114,7 +116,7 @@ const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
  * changes holds the cleaned value of every group sent, errors maps a field
  * path (e.g. "location.city") to a message for the form.
  */
-export const readListing = (body) => {
+export const readListing = (body, hotel = null) => {
   const changes = {};
   const errors = {};
   const src = isObject(body) ? body : {};
@@ -183,14 +185,30 @@ export const readListing = (body) => {
     const p = isObject(src.policies) ? src.policies : {};
     const checkIn = cleanLine(p.checkIn ?? '') ?? '';
     const checkOut = cleanLine(p.checkOut ?? '') ?? '';
-    const cancellationPolicy = cleanBlock(p.cancellationPolicy ?? '') ?? '';
     const petPolicy = cleanLine(p.petPolicy ?? '') ?? '';
+    const houseRules = cleanBlock(p.houseRules ?? '') ?? '';
     if (!checkIn || checkIn.length > 30) errors['policies.checkIn'] = 'Enter the check-in time, e.g. 2:00 PM';
     if (!checkOut || checkOut.length > 30) errors['policies.checkOut'] = 'Enter the check-out time, e.g. 12:00 PM';
-    if (cancellationPolicy.length > 600) errors['policies.cancellationPolicy'] = 'Keep the cancellation policy under 600 characters';
     if (petPolicy.length > 200) errors['policies.petPolicy'] = 'Keep the pet policy under 200 characters';
+    if (houseRules.length > 1000) errors['policies.houseRules'] = 'Keep the house rules under 1,000 characters';
+
+    // Refund rule: whole numbers. Left out = keep the hotel's current rule.
+    const r = isObject(p.refund) ? p.refund : null;
+    let refund = ruleForHotel(hotel);
+    if (r) {
+      const num = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
+      const full = num(r.fullRefundHours);
+      const part = num(r.partRefundHours);
+      const pct = num(r.partRefundPercent);
+      const { maxHours } = RULE_LIMITS;
+      if (!Number.isInteger(full) || full < 0 || full > maxHours) errors['policies.refund.fullRefundHours'] = `Enter whole hours from 0 to ${maxHours}`;
+      if (!Number.isInteger(pct) || pct < 0 || pct > 100) errors['policies.refund.partRefundPercent'] = 'Enter a percentage from 0 to 100';
+      if (!Number.isInteger(part) || part < 0 || part > maxHours) errors['policies.refund.partRefundHours'] = `Enter whole hours from 0 to ${maxHours}`;
+      else if (Number.isInteger(full) && part > full) errors['policies.refund.partRefundHours'] = 'This can’t be more than the full-refund hours';
+      refund = { fullRefundHours: full, partRefundHours: part, partRefundPercent: pct };
+    }
     if (!Object.keys(errors).some((k) => k.startsWith('policies.'))) {
-      changes.policies = { checkIn, checkOut, cancellationPolicy, petPolicy };
+      changes.policies = { checkIn, checkOut, petPolicy, refund, houseRules };
     }
   }
 
@@ -243,7 +261,7 @@ export const updateHotelListing = asyncHandler(async (req, res) => {
   const hotel = await findEditableHotel(req);
   if (!hotel) return notFound(res);
 
-  const { changes, errors } = readListing(req.body);
+  const { changes, errors } = readListing(req.body, hotel);
   if (Object.keys(errors).length) {
     return res.status(400).json({ success: false, message: Object.values(errors)[0], errors });
   }
@@ -263,6 +281,10 @@ export const updateHotelListing = asyncHandler(async (req, res) => {
       hotel.set('location.address', changes.location.address);
       hotel.set('location.city', changes.location.city);
       hotel.set('location.country', changes.location.country);
+    } else if (key === 'policies') {
+      // The old free-text field follows the numbers, so anything still
+      // reading it says what the system actually refunds.
+      hotel.set('policies', { ...changes.policies, cancellationPolicy: describeRule(changes.policies.refund) });
     } else {
       hotel.set(key, changes[key]);
     }

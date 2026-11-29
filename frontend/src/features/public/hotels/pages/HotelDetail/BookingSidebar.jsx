@@ -55,6 +55,7 @@ Stepper.propTypes = {
 const BookingSidebar = ({
   pricePerNight, hotelName, hotelAddress, hotelImage, hotelId, roomId, roomName,
   maxGuests = 2, soldOut = false, onDatesChange, onRoomsChanged, taxRate = null, memberDiscount = null,
+  cancellationRule = null,
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -306,7 +307,7 @@ const BookingSidebar = ({
           <div className="mt-4 space-y-2 text-center">
             <div className="flex items-center justify-center gap-2 text-[#00A896]">
               <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="text-[13px] font-semibold">{cancellationNote(datesValid ? checkIn : '')}</span>
+              <span className="text-[13px] font-semibold">{cancellationNote(datesValid ? checkIn : '', new Date(), cancellationRule || undefined)}</span>
             </div>
             <div className="flex items-center justify-center gap-2 text-[#00A896]">
               <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -392,6 +393,7 @@ const BookingSidebar = ({
 };
 
 BookingSidebar.propTypes = {
+  cancellationRule: PropTypes.object,
   pricePerNight: PropTypes.number.isRequired,
   taxRate: PropTypes.number,
   memberDiscount: PropTypes.shape({ percent: PropTypes.number, tierName: PropTypes.string }),

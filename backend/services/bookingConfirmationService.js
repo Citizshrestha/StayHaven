@@ -3,7 +3,8 @@ import { applyPlugin } from 'jspdf-autotable';
 import QRCode from 'qrcode';
 import { Booking } from '../models/booking.schema.js';
 import { Company } from '../models/company.schema.js';
-import { CANCELLATION_POLICY } from '../utils/cancellationPolicy.js';
+import { describeRule, ruleForBooking } from '../utils/cancellationPolicy.js';
+import { DEFAULT_HOUSE_RULES } from '../models/hotel.schema.js';
 import { DEFAULT_TIMEZONE } from '../controllers/receptionScope.js';
 import { escapeHtml } from '../utils/html.js';
 import { createLogger } from '../utils/logger.js';
@@ -352,29 +353,44 @@ export async function buildBookingConfirmationPdf(bookingOrId) {
   doc.setFontSize(10.5);
   doc.setFont(undefined, 'bold');
   doc.setTextColor(...darkText);
-  doc.text('Check-In & Cancellation Policy', 18, yPos);
+  doc.text('Check-In, Cancellation & House Rules', 18, yPos);
 
   yPos += 5.5;
   doc.setFontSize(8.5);
   doc.setFont(undefined, 'normal');
   doc.setTextColor(...mutedText);
 
-  const { fullRefundHours, partRefundHours, partRefundPercent } = CANCELLATION_POLICY;
+  // The hotel's own rules (Hotel Listing → Policies); the refund line is the
+  // rule this booking was made under, the one its refund will follow.
+  const houseRules = String(booking.hotel?.policies?.houseRules ?? DEFAULT_HOUSE_RULES)
+    .split(/\n+/).map((l) => l.replace(/^[\s•\-*]+/, '').trim()).filter(Boolean);
+  const petPolicy = String(booking.hotel?.policies?.petPolicy || '').trim();
   const notes = [
     `• Check-in from ${checkInPolicy}  |  Check-out by ${checkOutPolicy} (early check-in / late check-out subject to availability).`,
     '• Quick check-in: Present the QR code at the top right along with a valid government-issued photo ID at reception.',
-    `• Cancellation: Full refund if cancelled ${fullRefundHours}+ hours before check-in; ${partRefundPercent}% refund between ${partRefundHours}–${fullRefundHours} hours.`,
-    '• Smoking is prohibited inside guest rooms. Guests are responsible for personal belongings and any damage to property.',
+    `• Cancellation: ${describeRule(ruleForBooking(booking))}`,
+    ...houseRules.map((l) => `• ${l}`),
+    ...(petPolicy ? [`• Pets: ${petPolicy}`] : []),
     contactParts.length
       ? `• Need help? Contact ${hotelName} directly (${contactParts.join(' · ')}).`
       : `• Need help? Contact ${hotelName} reception directly.`,
   ];
 
-  notes.forEach((line) => {
+  // Everything stays on one page: if a hotel wrote long rules, the contact
+  // line is kept and the rules that don't fit are left for the hotel's page.
+  const lastLine = doc.splitTextToSize(notes.at(-1), 174);
+  const limit = 276 - 4 - lastLine.length * 4.2;
+  for (const line of notes.slice(0, -1)) {
     const wrapped = doc.splitTextToSize(line, 174);
+    if (yPos + wrapped.length * 4.2 > limit) {
+      doc.text(`• More house rules are on ${hotelName}'s page on StayHaven.`, 18, yPos);
+      yPos += 5.4;
+      break;
+    }
     doc.text(wrapped, 18, yPos);
     yPos += wrapped.length * 4.2 + 1.2;
-  });
+  }
+  doc.text(lastLine, 18, yPos);
 
   // ── Footer (always anchored at bottom of page 1) ──
   const footerY = 276;
@@ -450,6 +466,7 @@ export async function sendBookingConfirmationEmail(bookingOrId, { messageId } = 
     ['Check-out', checkOutLabel],
     ['Stay', `${nights} night${nights === 1 ? '' : 's'} · ${formatGuestCount(booking.guests)}`],
     ['Room Type', roomType],
+    ['Cancellation', describeRule(ruleForBooking(booking))],
   ];
 
   const receiptRows = [];
