@@ -110,6 +110,7 @@ export async function announceNewBooking(bookingOrId, { stage = "paid" } = {}) {
     } catch {
       /* the stored notifications are what matter */
     }
+    if (!awaiting) await notifyGuestBooking(booking._id, { outcome: "confirmed" });
     return { sent: recipients.length };
   } catch {
     // Never let an alert failure undo or delay a booking.
@@ -168,3 +169,65 @@ export async function notifyDesk(hotelId, { type, title, message, priority = "me
 }
 
 export const deskMoney = money;
+
+const GUEST_NOTICES = {
+  confirmed: { type: "booking_confirmed", priority: "high" },
+  transfer_rejected: { type: "payment_failed", priority: "high" },
+};
+
+/**
+ * Tells the guest who made a booking what happened to it: confirmed (paid
+ * online, or the front desk verified their bank transfer) or their bank
+ * transfer was rejected. Goes to their bell and live to any open guest
+ * portal. One notice per booking and outcome. Best-effort; never throws.
+ */
+export async function notifyGuestBooking(bookingOrId, { outcome = "confirmed", reason } = {}) {
+  try {
+    const kind = GUEST_NOTICES[outcome];
+    if (!kind) return { sent: 0 };
+    const booking = await Booking.findById(bookingOrId?._id || bookingOrId)
+      .select("hotel company room user guestInfo checkIn checkOut totalAmount paidAmount bookingId confirmationCode durationNights")
+      .populate("room", "roomNumber roomName")
+      .lean();
+    if (!booking) return { sent: 0 };
+
+    let userId = booking.user;
+    const email = String(booking.guestInfo?.email || "").trim().toLowerCase();
+    if (!userId && email) userId = (await User.findOne({ email }).select("_id").lean())?._id;
+    if (!userId) return { sent: 0 }; // guest booked without an account: the email covers it
+
+    const stage = `guest_${outcome}`;
+    const bookingKey = String(booking._id);
+    if (await Notification.exists({ user: userId, "payload.bookingId": bookingKey, "payload.stage": stage })) {
+      return { sent: 0, duplicate: true };
+    }
+
+    const hotel = await Hotel.findById(booking.hotel).select("name company").lean();
+    const company = await Company.findById(hotel?.company || booking.company).select("settings.timezone").lean().catch(() => null);
+    const tz = company?.settings?.timezone || DEFAULT_TZ;
+    const hotelName = hotel?.name || "the hotel";
+    const ref = booking.confirmationCode || booking.bookingId || "";
+    const nights = Math.max(1, Number(booking.durationNights) || Math.round((new Date(booking.checkOut) - new Date(booking.checkIn)) / 86400000));
+    const stay = `${dayLabel(booking.checkIn, tz)} – ${dayLabel(booking.checkOut, tz)} · ${nights} night${nights === 1 ? "" : "s"}`;
+
+    const title = outcome === "confirmed"
+      ? `Booking confirmed at ${hotelName}`
+      : `Bank transfer not accepted at ${hotelName}`;
+    const message = outcome === "confirmed"
+      ? `${stay}. Payment of ${money(booking.paidAmount || booking.totalAmount)} received.${ref ? ` Booking ${ref}.` : ""}`
+      : `The hotel couldn't verify your transfer for ${stay}${ref ? ` (booking ${ref})` : ""}.${reason ? ` Reason: ${String(reason).trim()}.` : ""} Pay again or contact the hotel.`;
+
+    await createNotificationInternal({
+      userId,
+      type: kind.type,
+      priority: kind.priority,
+      title: title.slice(0, 100),
+      message: message.slice(0, 500),
+      actionUrl: "/guest-dashboard/bookings",
+      payload: { bookingId: bookingKey, bookingRef: ref, stage },
+    });
+    return { sent: 1 };
+  } catch {
+    return { sent: 0, failed: true };
+  }
+}
