@@ -7,7 +7,7 @@
 [![MongoDB](https://img.shields.io/badge/MongoDB-7%2B-47A248.svg)](https://www.mongodb.com/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg)](https://www.docker.com/)
 
-> Full-stack multi-property hospitality platform covering hotel discovery and room booking, QR-code dining and takeaway ordering, role-based staff operations, real-time Socket.IO & WebRTC communication, memberships, and platform-wide administration. Built with Nepal payment gateways (**Khalti**, **eSewa**, **Bank Transfer**, and direct payment QRs), with optional **Stripe** support (currently disabled).
+> Full-stack multi-property hospitality platform covering hotel discovery and room booking, QR-code dining and takeaway ordering, role-based staff operations, real-time Socket.IO messaging, memberships, and platform-wide administration. Built with Nepal payment methods: **Khalti**, **eSewa**, **Bank Transfer** and direct payment QRs. Guests pay each hotel directly.
 
 ---
 
@@ -20,19 +20,19 @@
   - **Table QR (`/guest/table/:token`)** — Scan at a restaurant table to order food/drinks, request the bill, or call a waiter.
   - **Room QR (`/guest/room/:token`)** — Scan in-room for room service orders and housekeeping/maintenance requests.
   - **Counter QR (`/guest/counter/:token`)** — Scan at the counter for takeaway orders with built-in payment helpers.
-- **PWA & Public Content** — Installable Progressive Web App (`manifest.webmanifest`, offline fallback service worker, update prompt), CMS-driven Home/About/Destinations/Offers/Memberships pages, FAQ, Privacy & Terms legal pages, Contact Us & Feedback forms, newsletter signup, and signed stay-email opt-out preferences.
+- **PWA & Public Content** — Installable Progressive Web App (`manifest.webmanifest`, offline fallback service worker, update prompt), CMS-driven Home/About/Destinations/Offers/Memberships pages, FAQ, Privacy & Terms legal pages, a Contact Us form, and signed stay-email opt-out preferences.
 
 ### Staff & Property Operations
-- **Hotel Owner & Hotel Admin (`/hoteladmin-dashboard`)** — Unified dashboard shell for rooms, restaurant menus, table/room QR codes, hotel listing & photo manager, hotel branding/logo settings, direct payment settings (bank account & QR codes), stock/inventory, staff invitations & management, monthly StayHaven bills, analytics, and a guided welcome screen for new Hotel Owners.
-- **Reception (`/reception-dashboard`)** — Check-in (with room assignment), check-out, walk-in reservations, invoices, counter/front-desk payments, bank transfer verification, restaurant tabs & takeaway requests, automated guest arrival/checkout emails, shift handovers, reports, and staff invitations (waiter, kitchen, housekeeping, maintenance).
+- **Hotel Owner & Hotel Admin (`/hoteladmin-dashboard`)** — Unified dashboard shell for rooms, restaurant menus, table/room QR codes, hotel listing (name, logo, photos and page details in one place), direct payment settings (bank account & QR codes), stock/inventory, staff invitations & management, monthly StayHaven bills, analytics, and a guided welcome screen for new Hotel Owners.
+- **Reception (`/reception-dashboard`)** — Check-in (with room assignment), check-out, walk-in reservations, invoices, counter/front-desk payments, bank transfer verification, restaurant tabs & takeaway requests, automated guest arrival/checkout emails, reports, and staff invitations (waiter, kitchen, housekeeping, maintenance).
 - **Waiter (`/waiter-dashboard`)** — Shift table/room assignments, live dine-in/room-service/takeaway order tracking, table billing, and waiter call notifications.
 - **Kitchen (`chief`, `/kitchen-dashboard`)** — Live KOT/BOT order queue with `All` and stage tabs, prep status updates, and audio alerts.
 - **Housekeeping & Maintenance (`/housekeeping-dashboard`, `/maintenance-dashboard`)** — Mobile-first field dashboards for room cleaning tasks and preventive/reactive maintenance schedules.
-- **Super Admin (`/superadmindashboard`)** — Cross-hotel dashboard covering User Management (create Guest/Hotel Owner accounts, restore deleted users, view user hotels, permanent delete), Hotel Management (approve/reject, hide/show toggle, listing & logo editor), CMS Content Management, Finance (commissions, payouts, refunds), Member Management, Monthly Hotel Billing, Messages Inbox (Contact Us & Feedback with replies), Review Moderation, and System Configuration (maintenance mode, tax settings, audit logs).
+- **Super Admin (`/superadmindashboard`)** — Cross-hotel dashboard covering User Management (create Guest/Hotel Owner accounts, restore deleted users, view user hotels, permanent delete), Hotel Management (approve/reject, hide/show toggle, listing & logo editor), CMS Content Management, Finance (commissions, hotel rates, reports), Member Management, Monthly Hotel Billing, Messages Inbox (Contact Us with replies), Review Moderation, and System Configuration (maintenance mode, tax settings, audit logs).
 
 ### Payments, Real-Time & Security
-- **Payments** — Khalti, eSewa (with background wallet reconciliation), Bank Transfer verification, Cash/Card counter settlement, hotel-specific direct payment QRs, and optional Stripe integration (Elements + raw-body signature-verified webhooks; currently disabled).
-- **Real-Time & Voice** — Socket.IO rooms scoped per user, hotel, role, and anonymous QR guest session; live staff & guest online presence; private DMs and hotel broadcast messaging; WebRTC peer-to-peer voice calls (with optional TURN server configuration).
+- **Payments** — Khalti, eSewa (with background wallet reconciliation), Bank Transfer verification, Cash/Card counter settlement, and hotel-specific direct payment QRs. Guests pay the hotel directly; hotels return refunds themselves. Online card payments are not offered.
+- **Real-Time** — Socket.IO rooms scoped per user, hotel, role, and anonymous QR guest session; live staff & guest online presence; private DMs, hotel broadcast messaging and waiter calls.
 - **Security** — Separate guest and staff auth flows (JWT access/refresh rotation in `httpOnly` cookies, Google OAuth, OTP signup/reset, staff invite onboarding), double-submit CSRF protection, Helmet headers, strict CORS allow-list, global NoSQL operator sanitization, Redis-backed or in-memory rate limiting (`express-rate-limit` v8), audit logging, and fail-fast environment & production build validators.
 
 ---
@@ -43,7 +43,7 @@
 |---|---|
 | **Frontend** | React 19, Vite 7, Tailwind CSS 4, React Router 7, Axios, Socket.IO Client, Framer Motion, GSAP, Lucide Icons, React Toastify |
 | **Backend** | Node.js (22 / 24), Express 5, Mongoose 8, MongoDB 7+, Socket.IO 4, JWT, bcryptjs, Multer, Express Validator, Helmet, Express Rate Limit |
-| **Integrations** | Cloudinary (images), Google OAuth, Brevo API / SMTP (Nodemailer), Khalti, eSewa, Stripe (optional, currently disabled), Redis 7 (optional rate-limit store), Sentry (optional error tracking) |
+| **Integrations** | Cloudinary (images), Google OAuth, Brevo API / SMTP (Nodemailer), Khalti, eSewa, Redis 7 (optional rate-limit store), Sentry (optional error tracking) |
 | **Containerization & Hosting** | Docker & Docker Compose (Nginx 1.27 + Node 22 + MongoDB 7 + Redis 7), Vercel (frontend), Render (backend) |
 
 ---
@@ -91,7 +91,7 @@ StayHaven/
 │   ├── src/
 │   │   ├── app/                  # App.jsx root router & lazy route boundaries
 │   │   ├── core/                 # API clients, auth/socket/order/notification contexts, hooks, utils
-│   │   ├── shared/               # Reusable UI, layouts, dining/payment/messaging/WebRTC modules
+│   │   ├── shared/               # Reusable UI, layouts, dining/payment/messaging modules
 │   │   └── features/             # public/, guest/ (portal & QR), staff/ (6 role dashboards)
 │   └── tests/                    # Frontend unit/contract tests (8 suites)
 │
@@ -118,7 +118,7 @@ docker compose exec backend npm run seed
 - **Backend API (direct):** http://localhost:3000/api/v1
 - **Health Check:** http://localhost:8080/health/ready
 
-To enable optional integrations (Cloudinary, Brevo SMTP/API, Google OAuth, Stripe/Khalti/eSewa):
+To enable optional integrations (Cloudinary, Brevo SMTP/API, Google OAuth, Khalti/eSewa):
 
 ```bash
 cp .env.example.docker .env.docker
@@ -170,11 +170,11 @@ Minimum required variables to boot locally:
 | `FRONTEND_URL` | `backend/.env` | Primary frontend origin used for links in emails and QR codes |
 | `VITE_API_BASE_URL` | `frontend/.env` | `http://localhost:3000` (origin only — no trailing slash, no `/api` suffix) |
 
-Optional integrations (`CLOUDINARY_*`, `BREVO_API_KEY` / `SMTP_*`, `GOOGLE_CLIENT_ID`, `STRIPE_*`, `KHALTI_*`, `ESEWA_*`, `REDIS_URL`, `SENTRY_DSN`, `SUPERADMIN_EMAIL`/`SUPERADMIN_PASSWORD`, `VITE_TURN_*`) remain cleanly inactive until configured.
+Optional integrations (`CLOUDINARY_*`, `BREVO_API_KEY` / `SMTP_*`, `GOOGLE_CLIENT_ID`, `KHALTI_*`, `ESEWA_*`, `REDIS_URL`, `SENTRY_DSN`, `SUPERADMIN_EMAIL`/`SUPERADMIN_PASSWORD`) remain cleanly inactive until configured.
 
 > ⚠️ **Vite loads env files from `frontend/`, not the repo root.** `vite.config.js` sets `envDir: './frontend'`. Any `VITE_*` variable placed in a root `.env` is ignored.
 >
-> ⚠️ **All `VITE_*` variables are embedded into public browser bundles.** Never place secret keys (`STRIPE_SECRET_KEY`, `KHALTI_SECRET_KEY`, `ESEWA_SECRET_KEY`, `JWT_*`, etc.) in `frontend/.env`.
+> ⚠️ **All `VITE_*` variables are embedded into public browser bundles.** Never place secret keys (`KHALTI_SECRET_KEY`, `ESEWA_SECRET_KEY`, `JWT_*`, etc.) in `frontend/.env`.
 
 #### 3. Start the dev servers
 
@@ -234,14 +234,14 @@ Application routes are mounted under `/api/v1` (authoritative list in [backend/s
 | `/api/v1/guest/portal` | Authenticated guest dashboard APIs |
 | `/api/v1/memberships` | Guest StayHaven membership purchase and status |
 | `/api/v1/staff`, `/api/v1/staff/dining` | Staff dashboards, invites, tasks, restaurant tabs, billing, and receipts |
-| `/api/v1/reception` | Reception check-in/out, invoices, payments, reminders, shift handovers, reports |
-| `/api/v1/payments`, `/api/v1/webhooks` | Wallet/card payment flows (Khalti, eSewa, optional Stripe) and gateway webhooks |
-| `/api/v1/feedback`, `/api/v1/testimonials` | Feedback submission and public testimonials |
+| `/api/v1/reception` | Reception check-in/out, invoices, payments, reminders, reports |
+| `/api/v1/payments`, `/api/v1/webhooks` | Wallet payment flows (Khalti, eSewa) and gateway callbacks |
+| `/api/v1/feedback`, `/api/v1/testimonials` | Contact Us messages and public testimonials |
 | `/api/v1/content` | CMS content (hero banners, destinations, offers, memberships, about, footer, legal, FAQ, site settings) |
-| `/api/v1/stay-emails`, `/api/v1/newsletter` | Signed stay-email unsubscribe preferences and newsletter subscriptions |
+| `/api/v1/stay-emails` | Signed stay-email unsubscribe preferences |
 | `/api/v1/superadmin` | Superadmin users, hotels, analytics, and platform administration |
-| `/api/v1/superadmin/messages` | Contact Us & Feedback inbox and replies |
-| `/api/v1/superadmin/finance` | Commissions, payouts, and refunds |
+| `/api/v1/superadmin/messages` | Contact Us inbox and replies |
+| `/api/v1/superadmin/finance` | Commissions, hotel commission rates and reports |
 | `/api/v1/superadmin/reviews` | Review moderation |
 | `/api/v1/superadmin/memberships` | Membership plans, subscribers, and bank-transfer approval |
 | `/api/v1/superadmin/hotel-bills` | Monthly StayHaven billing to hotels |
@@ -297,10 +297,9 @@ Build from the repository root using [vercel.json](vercel.json) (`npm ci`, `npm 
 
 `config/productionBuild.mjs` **fails fast** during `npm run build` if:
 - `VITE_API_BASE_URL` is missing, plain `http://`, or points to `localhost`
-- `VITE_STRIPE_PUBLISHABLE_KEY` is a test key (`pk_test_...`)
 - Any `VITE_*` variable looks like a server secret
 
-Override only for non-customer sandbox builds with `ALLOW_LOCAL_API_IN_PROD_BUILD=true` or `ALLOW_TEST_PAYMENT_KEYS_IN_PROD_BUILD=true`.
+Override only for non-customer sandbox builds with `ALLOW_LOCAL_API_IN_PROD_BUILD=true`.
 
 ### 3. Backend on Render (or Any Container Host)
 

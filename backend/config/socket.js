@@ -12,7 +12,6 @@
 
 import { Server } from "socket.io";
 import { authenticateSocket, authorizeSocketPacket, canJoinHotel } from "./socketSecurity.js";
-import { Message } from "../models/message.schema.js";
 import { createLogger } from "../utils/logger.js";
 
 const logger = createLogger('Socket');
@@ -293,69 +292,6 @@ export const initSocket = (httpServer) => {
       }
     });
 
-    // Helper: emit call event directly to the call's two participants (with hotel fallback)
-    const emitToCallParticipants = ( { callSenderId, callRecipientId, hotelId }, event, payload) => {
-      const targets = [
-        callSenderId ? `user-${callSenderId}` : null,
-        callRecipientId ? `user-${callRecipientId}` : null,
-      ].filter(Boolean);
-      if (targets.length > 0) {
-        io.to(targets).emit(event, payload);
-      } else if (hotelId) {
-        io.to(`hotel-${hotelId}`).emit(event, payload);
-      }
-    };
-
-    // Call management – relay status directly to both participants so they stay in sync
-    socket.on("answer-call", (data) => {
-      const { callId } = data;
-      emitToCallParticipants(data, "call-status-update", { _id: callId, callStatus: "answered" });
-      emitToCallParticipants(data, "call-answered", { callId });
-    });
-
-    socket.on("decline-call", (data) => {
-      const { callId } = data;
-      emitToCallParticipants(data, "call-status-update", { _id: callId, callStatus: "declined" });
-      emitToCallParticipants(data, "call-declined", { callId });
-    });
-
-    socket.on("end-call", (data) => {
-      const { callId, duration } = data;
-      emitToCallParticipants(data, "call-status-update", { _id: callId, callStatus: "ended", callDuration: duration || 0 });
-      emitToCallParticipants(data, "call-ended", { callId, duration: duration || 0 });
-    });
-
-    // ── WebRTC signaling relay ───────────────────────────────────────
-    // These events relay SDP offers/answers and ICE candidates between
-    // two peers to establish a direct audio connection.
-
-    socket.on("webrtc-offer", ({ callId, offer, targetUserId }) => {
-      const fromUserId = socket.userId || null;
-      io.to(`user-${targetUserId}`).emit("webrtc-offer", {
-        callId,
-        offer,
-        fromUserId,
-      });
-    });
-
-    socket.on("webrtc-answer", ({ callId, answer, targetUserId }) => {
-      const fromUserId = socket.userId || null;
-      io.to(`user-${targetUserId}`).emit("webrtc-answer", {
-        callId,
-        answer,
-        fromUserId,
-      });
-    });
-
-    socket.on("webrtc-ice-candidate", ({ callId, candidate, targetUserId }) => {
-      const fromUserId = socket.userId || null;
-      io.to(`user-${targetUserId}`).emit("webrtc-ice-candidate", {
-        callId,
-        candidate,
-        fromUserId,
-      });
-    });
-
     // Handle disconnection
     socket.on("disconnect", async (reason) => {
       logger.debug(`Client disconnected: ${socket.id}`, { reason });
@@ -377,38 +313,6 @@ export const initSocket = (httpServer) => {
               userId: socket.userId,
             });
             logger.debug(`User ${socket.userId} went offline`, { hotelId: socket.hotelId });
-          }
-
-          // Auto-terminate any ringing or answered calls involving this disconnected user
-          // so the other participant isn't left stuck on "Calling..." or a dead call.
-          try {
-            const activeCalls = await Message.find({
-              messageType: "call_request",
-              callStatus: { $in: ["ringing", "answered"] },
-              $or: [{ sender: socket.userId }, { recipient: socket.userId }],
-            });
-            for (const call of activeCalls) {
-              const nextStatus = call.callStatus === "ringing" ? "missed" : "ended";
-              call.callStatus = nextStatus;
-              await call.save();
-              const targets = [
-                call.sender ? `user-${call.sender}` : null,
-                call.recipient ? `user-${call.recipient}` : null,
-              ].filter(Boolean);
-              if (targets.length > 0) {
-                io.to(targets).emit("call-status-update", {
-                  _id: call._id,
-                  callStatus: nextStatus,
-                  reason: "peer_disconnected",
-                });
-                io.to(targets).emit("call-ended", {
-                  callId: call._id,
-                  reason: "peer_disconnected",
-                });
-              }
-            }
-          } catch (err) {
-            logger.warn("Failed to clean up active calls on disconnect", { error: err?.message });
           }
         }
       }

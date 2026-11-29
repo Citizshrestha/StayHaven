@@ -72,8 +72,6 @@ import {
   sendMessage,
   getMessages,
   markMessagesRead,
-  initiateCall,
-  updateCallStatus,
   getContacts,
   getConversations,
   deleteConversation,
@@ -433,12 +431,6 @@ router.post("/messages/conversations/:partnerId/unmute", protect, writeOperation
 
 // Mark conversation as unread
 router.post("/messages/conversations/:partnerId/mark-unread", protect, writeOperationLimiter, markConversationUnread);
-
-// Initiate a call
-router.post("/messages/call", protect, writeOperationLimiter, initiateCall);
-
-// Update call status
-router.put("/messages/call/:callId", protect, writeOperationLimiter, updateCallStatus);
 
 // Edit a message (within 15 minutes)
 router.put("/messages/:messageId", protect, writeOperationLimiter, editMessage);

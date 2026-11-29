@@ -9,7 +9,7 @@
  * Removed:
  *  - the hotels, and every record of theirs: anything with a `hotel` or `hotelId`
  *    field (rooms, tables, menus, bookings, invoices, payments, orders, reviews,
- *    payouts, refunds, hotel bills, featured slots, hotel commission rates,
+ *    refunds, hotel bills, featured slots, hotel commission rates,
  *    messages, staff tasks and so on, found from the models so none is missed);
  *  - transfer screenshots of those payments, and notifications about those
  *    hotels, their bookings, orders or invoices;

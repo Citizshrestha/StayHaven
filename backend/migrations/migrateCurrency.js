@@ -15,7 +15,6 @@ import mongoose from "mongoose";
 import { Booking } from "../models/booking.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { Refund } from "../models/refund.model.js";
-import { Payout } from "../models/payout.model.js";
 import { PlatformSettings } from "../models/platformSettings.model.js";
 
 dotenv.config({ quiet: true });
@@ -27,7 +26,7 @@ const notNpr = { $or: [{ currency: { $exists: false } }, { currency: null }, { c
 const run = async () => {
   if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI is not set");
   await mongoose.connect(process.env.MONGODB_URI);
-  for (const [name, model] of [["bookings", Booking], ["payment transactions", PaymentTransaction], ["refunds", Refund], ["payouts", Payout], ["platform settings", PlatformSettings]]) {
+  for (const [name, model] of [["bookings", Booking], ["payment transactions", PaymentTransaction], ["refunds", Refund], ["platform settings", PlatformSettings]]) {
     const count = await model.countDocuments(notNpr);
     log(`${name}: ${count} record(s) to relabel as NPR`);
     // updateMany skips validators and timestamps on purpose: only the label changes.

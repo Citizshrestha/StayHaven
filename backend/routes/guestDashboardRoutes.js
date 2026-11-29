@@ -17,7 +17,6 @@ import { csrfProtection } from "../middleware/csrf.js";
 import { upload } from "../middleware/upload.js";
 import { payWalletTargetHandler } from "../controllers/walletPaymentController.js";
 import { isWallet } from "../services/walletPaymentService.js";
-import { initiateCardTargetHandler, confirmCardTargetHandler } from "../controllers/cardPaymentController.js";
 import { submitGuestReview, getMyReviews } from "../controllers/reviewModeration.controller.js";
 import { getMyEmailPreferences, setMyEmailPreferences } from "../controllers/guestReminderController.js";
 import {
@@ -99,8 +98,7 @@ router.post("/orders/:id/cancel", cancelOrder);
 
 router.get("/invoices", getUserInvoices);
 router.post("/orders/:id/pay", csrfProtection, paymentLimiter, (req, res, next) =>
-  isWallet(req.body.paymentMethod) ? payWalletTargetHandler(req, res, next) : req.body.paymentMethod === 'card' ? initiateCardTargetHandler(req, res, next) : payOrder(req, res, next));
-router.post("/payments/confirm", csrfProtection, paymentLimiter, confirmCardTargetHandler);
+  isWallet(req.body.paymentMethod) ? payWalletTargetHandler(req, res, next) : payOrder(req, res, next));
 router.post("/payments/verify-khalti", csrfProtection, verifyKhaltiCallback);
 router.post("/payments/verify-esewa", csrfProtection, verifyEsewaPaymentCallback);
 router.get("/payments/config", getPaymentConfig);

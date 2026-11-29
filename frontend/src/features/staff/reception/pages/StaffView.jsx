@@ -71,11 +71,9 @@ const StaffView = ({ onMessageStaff }) => {
                         department: dept,
                         email: s.email || '',
                         phone: s.phone || '',
-                        shift: s.shift || null,
                         status: s.status || 'on-duty',
                         joinDate: s.joinDate ? new Date(s.joinDate) : null,
                         tasksCompleted: s.tasksCompleted ?? 0,
-                        shiftsThisMonth: s.shiftsThisMonth ?? 0,
                     };
                 });
                 setStaff(mapped);
@@ -165,15 +163,6 @@ const StaffView = ({ onMessageStaff }) => {
         } finally {
             setReportLoading(false);
         }
-    };
-
-    const getShiftBadge = (shift) => {
-        const colors = {
-            'Morning': '#3b82f6',
-            'Afternoon': '#f59e0b',
-            'Night': '#6366f1',
-        };
-        return colors[shift] || '#94a3b8';
     };
 
     return (
@@ -313,7 +302,7 @@ const StaffView = ({ onMessageStaff }) => {
                         return (
                             <div key={member.id} className={`sv-staff-card ${member.status}`}>
                                 <div className="sv-card-header">
-                                    <div className="sv-staff-avatar" style={{ '--avatar-color': getShiftBadge(member.shift) }}>
+                                    <div className="sv-staff-avatar" style={{ '--avatar-color': '#94a3b8' }}>
                                         {member.initials}
                                         <span className="sv-status-dot" style={{ background: statusConfig.color }}></span>
                                     </div>
@@ -332,11 +321,6 @@ const StaffView = ({ onMessageStaff }) => {
                                         <Briefcase size={14} />
                                         <span>{member.department}</span>
                                     </div>
-                                    <div className="sv-info-row">
-                                        <Clock size={14} />
-                                        <span>{member.shift ? `Last shift: ${member.shift}` : 'No shift handed over this month'}</span>
-                                        <span className="sv-shift-dot" style={{ background: getShiftBadge(member.shift) }}></span>
-                                    </div>
 
                                 </div>
 
@@ -344,10 +328,6 @@ const StaffView = ({ onMessageStaff }) => {
                                     <div className="sv-mini-stat">
                                         <span className="sv-mini-stat-value">{member.tasksCompleted}</span>
                                         <span className="sv-mini-stat-label">Tasks this month</span>
-                                    </div>
-                                    <div className="sv-mini-stat">
-                                        <span className="sv-mini-stat-value">{member.shiftsThisMonth}</span>
-                                        <span className="sv-mini-stat-label">Shifts this month</span>
                                     </div>
                                 </div>
 

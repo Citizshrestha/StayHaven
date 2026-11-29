@@ -3,7 +3,6 @@ import { Membership } from '../models/Membership.model.js';
 import { MembershipPurchase as Purchase } from '../models/membershipPurchase.schema.js';
 import { PlatformSettings } from '../models/platformSettings.model.js';
 import { WalletPaymentAttempt } from '../models/walletPaymentAttempt.schema.js';
-import { CardPaymentAttempt } from '../models/cardPaymentAttempt.schema.js';
 import { User } from '../models/user.schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { toPaisa } from '../utils/paymentMoney.js';
@@ -19,7 +18,6 @@ const DAY = 86400000;
 const OPEN_STATUSES = ['pending_payment', 'awaiting_verification'];
 // A purchase held for review can still be activated once a person confirms the money arrived.
 const ACTIVATABLE = [...OPEN_STATUSES, 'review'];
-const CARD_ATTEMPT_LIFETIME = 60 * 60 * 1000;
 
 const same = (a, b) => String(a?._id || a) === String(b?._id || b);
 const dateLabel = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kathmandu' });
@@ -115,7 +113,6 @@ export async function getPaymentOptions({ includeBank = false } = {}) {
   return {
     khalti: gateways.khalti.enabled,
     esewa: gateways.esewa.enabled,
-    card: gateways.stripe.enabled,
     bankTransfer: Boolean(account),
     ...(includeBank && account ? { bankAccount: account } : {}),
   };
@@ -151,20 +148,13 @@ async function clearStaleOpenPurchase(user, session) {
   if (open.status === 'review') throw new AppError(needsReview, 409);
   if (open.paymentAttempt) {
     const wallet = await WalletPaymentAttempt.findById(open.paymentAttempt).select('status expiresAt').session(session);
-    if (wallet) {
-      if (wallet.status === 'review') throw new AppError(needsReview, 409);
-      busy = ['initiated', 'pending'].includes(wallet.status) && wallet.expiresAt > now;
-    } else {
-      const card = await CardPaymentAttempt.findById(open.paymentAttempt).select('status createdAt').session(session);
-      if (card?.status === 'review') throw new AppError(needsReview, 409);
-      busy = Boolean(card) && ['initiated', 'pending'].includes(card.status) && now - card.createdAt < CARD_ATTEMPT_LIFETIME;
-    }
+    if (wallet?.status === 'review') throw new AppError(needsReview, 409);
+    busy = Boolean(wallet) && ['initiated', 'pending'].includes(wallet.status) && wallet.expiresAt > now;
   }
   if (busy) throw new AppError('A membership payment is already in progress. Finish it, or wait a few minutes and check its status.', 409);
   await Purchase.updateOne({ _id: open._id, status: 'pending_payment' }, { $set: { status: 'cancelled', cancelReason: 'Replaced by a new purchase' }, $unset: { openKey: 1 } }, { session });
   if (open.paymentAttempt) {
     await WalletPaymentAttempt.updateOne({ _id: open.paymentAttempt, status: { $in: ['initiated', 'pending'] } }, { $set: { status: 'expired' }, $unset: { activeTarget: 1 } }, { session });
-    await CardPaymentAttempt.updateOne({ _id: open.paymentAttempt, status: { $in: ['initiated', 'pending'] } }, { $unset: { activeTarget: 1 } }, { session });
   }
 }
 

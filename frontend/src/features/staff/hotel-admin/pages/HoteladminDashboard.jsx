@@ -26,7 +26,6 @@ import NotificationsManagement from './NotificationsManagement';
 import PaymentSettings from './PaymentSettings';
 import StayHavenBills from './StayHavenBills';
 import MaintenanceManagement from './MaintenanceManagement';
-import HotelSettings from './HotelSettings';
 import HotelListing from './HotelListing';
 import { getManagedHotels } from '../../../../core/api/services/hotelBranding.service';
 import { FIELD_STAFF_ENABLED } from '../../../../core/config/features';
@@ -47,15 +46,15 @@ const SECTION_TITLES = {
   'stayhaven-bills': 'StayHaven Bills',
   guests: 'Guests',
   notifications: 'Notifications',
-  settings: 'Hotel Settings',
 };
 
 // Owner / hoteladmin only sections (backend enforces authorize('owner', 'hoteladmin')).
 const OWNER_ADMIN_SECTIONS = new Set(['payments', 'stayhaven-bills', 'stock']);
 
-// Old addresses that moved: "Loyalty Points" became "Guests".
-// "Reports & Analytics" became the Dashboard.
-const RENAMED = { loyalty: 'guests', reports: 'dashboard' };
+// Old addresses that moved: "Loyalty Points" became "Guests",
+// "Reports & Analytics" became the Dashboard, and Hotel Settings (name and
+// logo) is now part of Hotel Listing.
+const RENAMED = { loyalty: 'guests', reports: 'dashboard', settings: 'listing' };
 const sectionFromHash = (hash) => {
   const id = String(hash || '').replace('#', '');
   return RENAMED[id] || id;
@@ -87,7 +86,7 @@ const HoteladminDashboard = () => {
     updateUser({ activeProperty: property });
     setActiveProperty(property);
   }, [activeHotel, activeId, updateUser]);
-  // Hotel Settings saved a new name or logo: show it in the sidebar right away.
+  // Hotel Listing saved a new name or logo: show it in the sidebar right away.
   const onHotelChanged = useCallback((changed) => {
     setWorkspace((w) => ({ ...w, hotels: w.hotels.map((h) => (String(h._id) === String(changed._id) ? { ...h, ...changed } : h)) }));
     if (changed.name) updateUser({ activeProperty: { _id: changed._id, name: changed.name } });
@@ -258,9 +257,7 @@ const HoteladminDashboard = () => {
           />
         );
       case 'listing':
-        return <div className="ha-page"><HotelListing key={activeHotel?._id || 'none'} hotel={activeHotel} loaded={workspace.loaded} /></div>;
-      case 'settings':
-        return <div className="ha-page"><HotelSettings hotel={activeHotel} loaded={workspace.loaded} onChanged={onHotelChanged} /></div>;
+        return <div className="ha-page"><HotelListing key={activeHotel?._id || 'none'} hotel={activeHotel} loaded={workspace.loaded} onChanged={onHotelChanged} /></div>;
       default:
         return <ReportsAnalytics onStats={onDashboardStats} />;
     }

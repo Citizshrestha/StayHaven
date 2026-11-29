@@ -212,7 +212,7 @@ const sanitizePayload = (Model, body = {}) => {
     }
   });
 
-  ["isPopular", "isActive", "secureBooking", "newsletterEnabled"].forEach((key) => {
+  ["isPopular", "isActive", "secureBooking"].forEach((key) => {
     if (key in payload && payload[key] !== undefined) payload[key] = Boolean(payload[key]);
   });
 

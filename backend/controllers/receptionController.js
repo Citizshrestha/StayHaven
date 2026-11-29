@@ -17,7 +17,6 @@ import { Order } from "../models/order.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
 import { OperationQueue } from "../models/operationQueue.schema.js";
-import { ShiftHandover } from "../models/shiftHandover.schema.js";
 import { emitToHotel, emitToUser, isStaffOnline } from "../config/socket.js";
 import { MaintenanceSchedule } from "../models/maintenanceSchedule.schema.js";
 import { notifyRequestDevice } from "./roomRequestController.js";
@@ -1899,12 +1898,11 @@ export const getStaffList = async (req, res) => {
       .populate("role", "name")
       .lean();
 
-    // Work done this month (hotel time): rooms cleaned, repairs finished and
-    // shifts handed over. All three are recorded by the existing screens.
+    // Work done this month (hotel time): rooms cleaned and repairs finished.
     const ids = staff.map((s) => s._id);
     const since = monthStart(timezone);
     const hotelMatch = hotelFilter.hotel;
-    const [cleaned, repaired, shifts] = ids.length ? await Promise.all([
+    const [cleaned, repaired] = ids.length ? await Promise.all([
       HousekeepingTask.aggregate([
         // Who cleaned it (older cards only recorded the assignee).
         { $match: { hotel: hotelMatch, status: { $in: ["clean", "inspected"] }, completedAt: { $gte: since }, $or: [{ completedBy: { $in: ids } }, { completedBy: null, assignedTo: { $in: ids } }] } },
@@ -1914,21 +1912,14 @@ export const getStaffList = async (req, res) => {
         { $match: { hotel: hotelMatch, completedBy: { $in: ids }, status: "completed", completedAt: { $gte: since } } },
         { $group: { _id: "$completedBy", n: { $sum: 1 } } },
       ]),
-      ShiftHandover.aggregate([
-        { $match: { hotel: hotelMatch, closedBy: { $in: ids }, shiftEnd: { $gte: since } } },
-        { $sort: { shiftEnd: -1 } },
-        { $group: { _id: "$closedBy", n: { $sum: 1 }, last: { $first: "$shiftType" } } },
-      ]),
-    ]) : [[], [], []];
+    ]) : [[], []];
     const byId = (rows) => new Map(rows.map((r) => [String(r._id), r]));
     const cleanedBy = byId(cleaned);
     const repairedBy = byId(repaired);
-    const shiftsBy = byId(shifts);
 
     const formatted = staff.map((s) => {
       const key = String(s._id);
       const role = s.companyRole || s.role?.name || "staff";
-      const shift = shiftsBy.get(key);
       const name = s.fullname || s.username || "Unknown";
       let status = "off-duty";
       if (s.isActive === false || s.accountStatus === "deactivated") status = "on-leave";
@@ -1942,12 +1933,9 @@ export const getStaffList = async (req, res) => {
         department: getDepartment(role),
         email: s.email,
         phone: s.contact || "",
-        // Last shift type they handed over this month, if any.
-        shift: shift?.last ? shift.last.charAt(0).toUpperCase() + shift.last.slice(1) : null,
         status,
         joinDate: s.createdAt,
         tasksCompleted: (cleanedBy.get(key)?.n || 0) + (repairedBy.get(key)?.n || 0),
-        shiftsThisMonth: shift?.n || 0,
         profilePicture: s.profilePicture,
       };
     });
@@ -2628,173 +2616,6 @@ export const getPendingOperations = async (req, res) => {
       .limit(100).lean();
 
     res.json({ success: true, data: ops, count: ops.length });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
-
-/* ═══════════════════════════════════════
-   SHIFT HANDOVER WORKFLOW
-   ═══════════════════════════════════════ */
-
-export const closeShift = async (req, res) => {
-  try {
-    const { shiftType, shiftStart, notes, pendingTasks, unresolvedIncidents, cashDrawer } = req.body;
-    const { hotel, company, userId, userName } = getCtx(req);
-
-    if (!shiftType) return res.status(400).json({ success: false, message: "shiftType is required" });
-    if (!hotel) return res.status(400).json({ success: false, message: "Select a hotel first." });
-
-    const parsedStart = shiftStart ? new Date(shiftStart) : null;
-    const start = parsedStart && !Number.isNaN(parsedStart.getTime()) ? parsedStart : new Date(Date.now() - 8 * 60 * 60 * 1000);
-    const end = new Date();
-
-    // Auto-aggregate stats for this shift window
-    const bookingFilter = scopeFilter(req);
-    const [checkIns, checkOuts, paymentTxns, guestReqs, hkTasks] = await Promise.all([
-      Booking.countDocuments({ ...bookingFilter, status: "Checked-In", updatedAt: { $gte: start, $lte: end } }),
-      Booking.countDocuments({ ...bookingFilter, status: "Checked-Out", updatedAt: { $gte: start, $lte: end } }),
-      PaymentTransaction.aggregate([
-        { $match: { ...bookingFilter, status: "captured", createdAt: { $gte: start, $lte: end } } },
-        { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } },
-      ]),
-      GuestRequest.countDocuments({ ...bookingFilter, status: "resolved", updatedAt: { $gte: start, $lte: end } }),
-      HousekeepingTask.countDocuments({ ...bookingFilter, status: { $in: ["clean", "inspected"] }, updatedAt: { $gte: start, $lte: end } }),
-    ]);
-
-    const handover = await ShiftHandover.create({
-      hotel, company,
-      closedBy: userId, closedByName: userName,
-      shiftStart: start, shiftEnd: end, shiftType,
-      stats: {
-        checkInsProcessed: checkIns,
-        checkOutsProcessed: checkOuts,
-        paymentsCollected: paymentTxns[0]?.total || 0,
-        paymentTransactions: paymentTxns[0]?.count || 0,
-        guestRequestsHandled: guestReqs,
-        housekeepingCompleted: hkTasks,
-      },
-      notes: notes || "",
-      pendingTasks: pendingTasks || [],
-      unresolvedIncidents: unresolvedIncidents || [],
-      cashDrawer: cashDrawer || {},
-      status: "closed",
-    });
-
-    await logActivity({
-      hotel, company,
-      entityType: "shift", entityId: handover.shiftId,
-      action: "shift-closed",
-      description: `<strong>${userName}</strong> closed ${shiftType} shift (${handover.shiftId})`,
-      icon: "ClipboardList", color: "#8b5cf6", actor: userId, actorName: userName,
-      metadata: { shiftId: handover.shiftId, stats: handover.stats },
-    });
-
-    emitToHotel(hotel?.toString(), "shift-closed", { shiftId: handover.shiftId, closedBy: userName, shiftType });
-
-    res.status(201).json({ success: true, message: "Shift closed successfully", data: handover });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
-
-export const getCurrentShiftSummary = async (req, res) => {
-  try {
-    const { filter: bookingFilter } = getCtx(req);
-
-    // Approximate shift start: beginning of last 8-hour window
-    const shiftStart = new Date(Date.now() - 8 * 60 * 60 * 1000);
-
-    const [checkIns, checkOuts, paymentTxns, pendingRequests, pendingOps] = await Promise.all([
-      Booking.countDocuments({ ...bookingFilter, status: "Checked-In", updatedAt: { $gte: shiftStart } }),
-      Booking.countDocuments({ ...bookingFilter, status: "Checked-Out", updatedAt: { $gte: shiftStart } }),
-      PaymentTransaction.aggregate([
-        { $match: { ...bookingFilter, status: "captured", createdAt: { $gte: shiftStart } } },
-        { $group: { _id: null, total: { $sum: "$amount" }, count: { $sum: 1 } } },
-      ]),
-      GuestRequest.countDocuments({ ...bookingFilter, status: { $in: ["open", "assigned"] } }),
-      OperationQueue.countDocuments({ ...bookingFilter, status: "queued" }),
-    ]);
-
-    res.json({
-      success: true,
-      data: {
-        shiftStart,
-        checkInsProcessed: checkIns,
-        checkOutsProcessed: checkOuts,
-        paymentsCollected: paymentTxns[0]?.total || 0,
-        paymentTransactions: paymentTxns[0]?.count || 0,
-        pendingGuestRequests: pendingRequests,
-        pendingQueuedOperations: pendingOps,
-      },
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
-
-export const getShiftHistory = async (req, res) => {
-  try {
-    const { filter } = getCtx(req);
-    const page = clampInt(req.query.page, 1, 1, 100000);
-    const limit = clampInt(req.query.limit, 20, 1, MAX_PAGE_SIZE);
-
-    const skip = (page - 1) * limit;
-    const [shifts, total] = await Promise.all([
-      ShiftHandover.find(filter).sort({ shiftEnd: -1 }).skip(skip).limit(limit).lean(),
-      ShiftHandover.countDocuments(filter),
-    ]);
-
-    res.json({
-      success: true,
-      data: shifts,
-      pagination: { page, limit, total, pages: Math.ceil(total / limit) },
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
-
-export const getShiftById = async (req, res) => {
-  try {
-    if (!isId(req.params.id)) return notFound(res, "Shift record");
-    const shift = await ShiftHandover.findOne({ _id: req.params.id, ...scopeFilter(req) })
-      .populate("closedBy", "fullname profilePicture")
-      .populate("acknowledgedBy", "fullname profilePicture")
-      .lean();
-    if (!shift) return res.status(404).json({ success: false, message: "Shift record not found" });
-    res.json({ success: true, data: shift });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
-
-export const acknowledgeShift = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { userId, userName } = getCtx(req);
-
-    const shift = await findScoped(ShiftHandover, req, id);
-    if (!shift) return notFound(res, "Shift record");
-    if (shift.status === "acknowledged") {
-      return res.status(409).json({ success: false, message: "Shift already acknowledged" });
-    }
-
-    shift.acknowledgedBy = userId;
-    shift.acknowledgedByName = userName;
-    shift.acknowledgedAt = new Date();
-    shift.status = "acknowledged";
-    await shift.save();
-
-    await logActivity({
-      hotel: shift.hotel, company: shift.company,
-      entityType: "shift", entityId: shift.shiftId,
-      action: "shift-acknowledged",
-      description: `<strong>${userName}</strong> acknowledged shift handover ${shift.shiftId}`,
-      icon: "CheckCircle", color: "#10b981", actor: userId, actorName: userName,
-    });
-
-    res.json({ success: true, message: "Shift acknowledged", data: shift });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

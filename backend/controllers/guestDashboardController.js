@@ -9,15 +9,11 @@
 import { ruleForBooking } from "../utils/cancellationPolicy.js";
 import mongoose from "mongoose";
 import { claimProof } from "../services/paymentProof.js";
-import { HOTEL_CARD_REFUSAL, hotelCardPaymentsAllowed } from '../services/platformFinance.js';
 import { activeReservationFilter } from "../services/bookingAvailability.js";
 import { userTotalSpent, shareGuestPhoto } from "../services/guestRecords.js";
 import { openStayTab, recalculateSession, liveTotals, guestRoomTabFilter, findGuestRoomTab, ensureSessionsForOrphanOrders } from "../services/diningSessionService.js";
 import { Booking } from "../models/booking.schema.js";
-import {
-  createStripePaymentIntent,
-  getPaymentGatewayConfig,
-} from "../services/paymentGatewayService.js";
+import { getPaymentGatewayConfig } from "../services/paymentGatewayService.js";
 import { Order, Counter } from "../models/order.schema.js";
 import { DiningSession } from "../models/diningSession.schema.js";
 import { MenuItem } from "../models/menuItem.schema.js";
@@ -721,16 +717,14 @@ export const getUserInvoices = asyncHandler(async (req, res) => {
 export const payOrder = asyncHandler(async (req, res) => {
   const { id: targetId } = req.params;
   // NOTE: amount is intentionally NOT taken from the client — always derived
-  // server-side from the order total / invoice balance. Card number/expiry/
-  // CVV are never accepted here either — see processCardPayment below.
+  // server-side from the order total / invoice balance.
   const { paymentMethod = "bank" } = req.body;
 
-  // Validate payment method
-  const validMethods = ['card', 'bank']; // Wallet routes use the durable attempt service.
-  if (!validMethods.includes(paymentMethod)) {
+  // Khalti and eSewa use the wallet routes; this one takes bank transfers.
+  if (paymentMethod !== 'bank') {
     return res.status(400).json({
       success: false,
-      message: `Invalid payment method. Use: ${validMethods.join(', ')}`,
+      message: 'Pay with Khalti, eSewa or bank transfer',
     });
   }
 
@@ -741,7 +735,6 @@ export const payOrder = asyncHandler(async (req, res) => {
   });
 
   let paymentAmount = order?.totalPrice;
-  let paymentMetadata = {};
   let roomTab = null;
   let bookingIds = [];
 
@@ -771,16 +764,6 @@ export const payOrder = asyncHandler(async (req, res) => {
       });
     }
 
-    paymentMetadata = {
-      orderId: order._id.toString(),
-      orderNumber: order.orderNumber?.toString() || "",
-      customerId: req.user._id.toString(),
-      customerName: req.user.fullname || req.user.name || "Guest",
-      customerEmail: req.user.email || "guest@example.com",
-      customerPhone: req.user.phone || req.user.phoneNumber || "9800000000",
-      targetType: "order",
-      paymentMethod,
-    };
   } else {
     // Fallback: support invoice payment from billing page
     const userBookings = await Booking.find({ user: req.user._id }).select("_id").lean();
@@ -808,13 +791,6 @@ export const payOrder = asyncHandler(async (req, res) => {
         return res.status(409).json({ success: false, message: "Nothing is due on this room-service bill" });
       }
       paymentAmount = totals.balance;
-      paymentMetadata = {
-        tabId: roomTab._id.toString(),
-        customerId: req.user._id.toString(),
-        customerName: req.user.fullname || req.user.name || "Guest",
-        targetType: "tab",
-        paymentMethod,
-      };
     }
   }
   if (!order && !roomTab) {
@@ -831,17 +807,6 @@ export const payOrder = asyncHandler(async (req, res) => {
     }
 
     paymentAmount = invoice.balance;
-    paymentMetadata = {
-      invoiceId: invoice._id.toString(),
-      invoiceNumber: invoice.invoiceId?.toString() || "",
-      bookingId: invoice.booking?._id?.toString?.() || "",
-      customerId: req.user._id.toString(),
-      customerName: req.user.fullname || req.user.name || "Guest",
-      customerEmail: req.user.email || "guest@example.com",
-      customerPhone: req.user.phone || req.user.phoneNumber || "9800000000",
-      targetType: "invoice",
-      paymentMethod,
-    };
   }
 
   if (!paymentAmount || paymentAmount <= 0) {
@@ -864,15 +829,7 @@ export const payOrder = asyncHandler(async (req, res) => {
     let paymentResult;
     let bankProof = null;
 
-    if (paymentMethod === 'card' && !hotelCardPaymentsAllowed()) {
-      return res.status(409).json({ success: false, message: HOTEL_CARD_REFUSAL });
-    }
-    if (paymentMethod === 'card') {
-      // Card number/expiry/CVV are never collected here — the frontend
-      // renders Stripe's own Elements iframe and only ever sends us the
-      // resulting PaymentIntent id (verified in confirmOrderPayment below).
-      paymentResult = await processCardPayment(paymentAmount, paymentMetadata);
-    } else if (paymentMethod === 'bank') {
+    if (paymentMethod === 'bank') {
       // Validate bank transfer details
       const bankDetails = req.body.bankTransferDetails;
       const bankFields = ["accountName", "accountNumber", "bankName", "transactionId"];
@@ -913,7 +870,7 @@ export const payOrder = asyncHandler(async (req, res) => {
     }
 
     // If payment failed at gateway level, return error
-    if (!paymentResult.success && !paymentResult.requiresRedirect && !paymentResult.requiresClientConfirmation) {
+    if (!paymentResult.success && !paymentResult.requiresRedirect) {
       return res.status(400).json({
         success: false,
         message: paymentResult.message || "Payment processing failed",
@@ -935,20 +892,6 @@ export const payOrder = asyncHandler(async (req, res) => {
         expiresAt: paymentResult.expiresAt || null,
         message: paymentResult.message,
         method: paymentResult.method,
-      });
-    }
-
-    // For Stripe card payments that need client-side confirmation
-    if (paymentResult.requiresClientConfirmation) {
-      return res.json({
-        success: true,
-        requiresClientConfirmation: true,
-        clientSecret: paymentResult.clientSecret,
-        paymentIntentId: paymentResult.paymentIntentId,
-        transactionId: paymentResult.transactionId,
-        method: paymentResult.method,
-        last4: paymentResult.last4,
-        message: paymentResult.message,
       });
     }
 
@@ -1254,54 +1197,6 @@ export const payOrder = asyncHandler(async (req, res) => {
 
 
 /**
- * Process card payment via Stripe Payment Intents.
- * Returns a client_secret so the frontend can confirm payment using Stripe.js.
- */
-async function processCardPayment(amount, metadata) {
-  try {
-    const result = await createStripePaymentIntent({
-      amount,
-      currency: "npr",
-      metadata: {
-        orderId: metadata.orderId || "",
-        invoiceId: metadata.invoiceId || "",
-        customerEmail: metadata.customerEmail || "",
-        paymentMethod: "card",
-      },
-    });
-
-    if (result.simulated) {
-      // Dev fallback (no Stripe key configured) — auto-complete so the
-      // flow is still testable end-to-end without real credentials.
-      return {
-        success: true,
-        transactionId: `CARD-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-        message: "Card payment processed (dev mode)",
-        method: "card",
-      };
-    }
-
-    // Real Stripe: hand the clientSecret to the frontend, which renders
-    // Stripe's own Elements iframe — card details never reach our server.
-    return {
-      success: true,
-      requiresClientConfirmation: true,
-      clientSecret: result.clientSecret,
-      paymentIntentId: result.paymentIntentId,
-      transactionId: result.paymentIntentId,
-      message: "Card payment intent created",
-      method: "card",
-    };
-  } catch (error) {
-    console.error("Card payment error:", error);
-    return {
-      success: false,
-      message: error.message || "Card payment processing failed",
-    };
-  }
-}
-
-/**
  * Process bank transfer payment.
  * Creates a pending payment transaction that requires manual verification.
  */
@@ -1347,11 +1242,6 @@ async function processBankTransferPayment(amount, bankDetails) {
     };
   }
 }
-
-// ──────────────────────────────────────────────────────────────────────
-// POST /api/guest/portal/payments/confirm
-// Stripe webhook callback handler for order payments
-// ──────────────────────────────────────────────────────────────────────
 
 // ──────────────────────────────────────────────────────────────────────
 // POST /api/guest/portal/payments/verify-khalti

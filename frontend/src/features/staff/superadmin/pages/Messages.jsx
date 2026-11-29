@@ -181,7 +181,7 @@ const MessageCard = ({ message, busy, onStatus, onDelete, onAnswered }) => {
   );
 };
 
-/** Superadmin → Messages: what visitors sent through the Contact us and Feedback forms. */
+/** Superadmin → Messages: what visitors sent through Contact us (and the old Feedback form). */
 const Messages = () => {
   const [items, setItems] = useState([]);
   const [summary, setSummary] = useState(normalizeSummary());
@@ -292,7 +292,7 @@ const Messages = () => {
       <div className="msg-page">
         <div className="msg-head">
           <p className="msg-summary">
-            <strong>{summary.fresh}</strong> new · {summary.contact} from Contact us · {summary.forms} from the Feedback form
+            <strong>{summary.fresh}</strong> new · {summary.contact} from Contact us{summary.forms > 0 ? ` · ${summary.forms} from the old Feedback form` : ''}
           </p>
           <button type="button" className="msg-btn" onClick={load} disabled={loading}>Refresh</button>
         </div>
@@ -327,7 +327,7 @@ const Messages = () => {
         ) : items.length === 0 ? (
           <div className="msg-state">
             <h2>{filtered ? 'No matching messages' : 'No messages yet'}</h2>
-            <p>{filtered ? 'Try a different search or filter.' : 'Messages sent from the Contact us and Feedback pages will appear here.'}</p>
+            <p>{filtered ? 'Try a different search or filter.' : 'Messages sent from the Contact us page will appear here.'}</p>
           </div>
         ) : (
           <>

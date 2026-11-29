@@ -51,7 +51,6 @@ const PERIOD_WORDS = { '24h': 'previous 24 hours', '7d': 'previous 7 days', '30d
 const PENDING_ICONS = {
   hotel: 'corporate_fare',
   review: 'reviews',
-  payout: 'account_balance_wallet',
   'hotel-bill': 'receipt_long',
   'hotel-bill-overdue': 'schedule',
   membership: 'workspace_premium',

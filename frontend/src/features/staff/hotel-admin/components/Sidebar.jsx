@@ -15,7 +15,6 @@ import {
   UtensilsCrossed,
   Wallet,
   Receipt,
-  Settings,
   Wrench,
   X,
   Images,
@@ -171,7 +170,6 @@ const Sidebar = ({
         <hr className={styles.divider} />
 
         <NavItem {...nav} id="notifications" label="Notifications" Icon={Bell} iconClass="iconNotifications" badge={unreadCount} badgeClass="badgeRed" />
-        <NavItem {...nav} id="settings" label="Hotel Settings" Icon={Settings} iconClass="iconReports" />
       </nav>
 
       {/* ── Footer — Profile + Theme toggle + Logout ── */}

@@ -325,7 +325,6 @@ export const getRolesPermissions = async (req, res) => {
           "bookings.cancel",
           "bookings.refund",
           "finance.view",
-          "finance.manage_payouts",
           "finance.manage_commissions",
           "reviews.view",
           "reviews.moderate",

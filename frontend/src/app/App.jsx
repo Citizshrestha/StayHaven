@@ -83,7 +83,6 @@ const Destination = lazy(() => import("../features/public/landing/pages/Destinat
 const OffersPage = lazy(() => import("../features/public/landing/pages/OffersPage"));
 const MembershipPage = lazy(() => import("../features/public/landing/pages/MembershipPage"));
 const ContactUs = lazy(() => import("../features/public/landing/pages/Contactus"));
-const Feedback = lazy(() => import("../features/public/landing/pages/Feedback"));
 
 // ============================================
 // FEATURES - Public Hotels & Booking
@@ -275,7 +274,7 @@ const App = () => {
                       <Route path="/memberships" element={<MembershipPage />} />
                       <Route path="/membership" element={<MembershipPage />} />
                       <Route path="/destinations" element={<Destination />} />
-                      <Route path="/feedback" element={<Feedback />} />
+                      <Route path="/feedback" element={<Navigate to="/contactus" replace />} />
                       <Route path="/contactus" element={<ContactUs />} />
                       <Route path="/faq" element={<FaqPage />} />
                       <Route path="/help" element={<Navigate to="/faq" replace />} />

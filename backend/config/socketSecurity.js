@@ -1,7 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { User } from '../models/user.schema.js';
 import { Hotel } from '../models/hotel.schema.js';
-import { Message } from '../models/message.schema.js';
 import { getAccessTokenSecret } from '../utils/tokenUtils.js';
 import { effectiveRole } from '../utils/roles.js';
 import { isAccessTokenRevoked } from '../utils/tokenRevocation.js';
@@ -61,7 +60,7 @@ export async function authorizeSocketPacket(socket, packet) {
   if (event === 'get-online-users') {
     return Boolean(data?.hotelId) && canJoinHotel(socket, data.hotelId);
   }
-  const relays = new Set(['typing', 'stop-typing', 'acknowledge-call', 'answer-call', 'decline-call', 'end-call', 'webrtc-offer', 'webrtc-answer', 'webrtc-ice-candidate']);
+  const relays = new Set(['typing', 'stop-typing', 'acknowledge-call']);
   if (!relays.has(event)) return false;
   Object.assign(data, { userId: auth.userId, fullname: auth.fullname, waiterId: auth.userId, waiterName: auth.fullname });
   if (event === 'typing' || event === 'stop-typing') {
@@ -73,22 +72,8 @@ export async function authorizeSocketPacket(socket, packet) {
     return Boolean(recipient && recipient.isActive !== false && !recipient.isDeleted &&
       String(recipient.company) === auth.companyId);
   }
+  // A waiter answering a guest's "call waiter" request.
   if (!isId(data.callId)) return false;
-  if (event === 'acknowledge-call') {
-    if (!(await canJoinHotel(socket, data.hotelId))) return false;
-    return ['waiter', 'manager', 'owner', 'hoteladmin', 'superadmin'].includes(auth.role);
-  }
-  // Authorize direct voice call & WebRTC events by call participant membership
-  // rather than strict hotelId equality (staff may have multiple properties or
-  // different active hotelIds within the same company).
-  const call = await Message.findOne({ _id: data.callId, messageType: 'call_request', isDeleted: false });
-  if (!call) return false;
-  const participants = [String(call.sender), call.recipient ? String(call.recipient) : null].filter(Boolean);
-  if (!participants.includes(auth.userId)) return false;
-  data.callSenderId = String(call.sender);
-  data.callRecipientId = call.recipient ? String(call.recipient) : null;
-  if (!data.hotelId && call.hotel) data.hotelId = String(call.hotel);
-  if (event.startsWith('webrtc-')) return isId(data.targetUserId) && data.targetUserId !== auth.userId && participants.includes(data.targetUserId);
-  if (event === 'end-call' && data.duration !== undefined && (!Number.isFinite(data.duration) || data.duration < 0)) return false;
-  return true;
+  if (!(await canJoinHotel(socket, data.hotelId))) return false;
+  return ['waiter', 'manager', 'owner', 'hoteladmin', 'superadmin'].includes(auth.role);
 }

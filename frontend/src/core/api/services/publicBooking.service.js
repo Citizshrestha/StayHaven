@@ -212,25 +212,6 @@ export const createBookingWithPayment = async (bookingData, idempotencyKey) => {
 };
 
 /**
- * Verify a card payment after Stripe confirms it client-side, and finalize
- * the booking server-side (server re-checks the charge with Stripe before
- * marking anything paid — see Backend webhookController.finalizeStripeBookingPayment).
- */
-export const verifyCardPayment = async (paymentIntentId) => {
-  try {
-    const response = await axiosClient.post('/api/v1/public/bookings/verify-card-payment', {
-      paymentIntentId,
-    });
-    return response.data;
-  } catch (error) {
-    if (error.response?.data?.message) {
-      throw new Error(error.response.data.message);
-    }
-    throw new Error('Failed to verify payment. Please contact support if you were charged.');
-  }
-};
-
-/**
  * Check if user is authenticated
  */
 export const isAuthenticated = () => {

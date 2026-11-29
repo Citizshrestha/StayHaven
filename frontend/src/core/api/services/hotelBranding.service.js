@@ -1,6 +1,6 @@
 /**
  * Hotel name and logo: shown in the hotel dashboard sidebar, edited in the
- * hotel's own Hotel Settings and in the superadmin's Hotel Management.
+ * hotel's own Hotel Listing page and in the superadmin's Hotel Management.
  */
 import { createApiClient } from '../client';
 import { getApiUrl } from '../../utils/apiConfig';

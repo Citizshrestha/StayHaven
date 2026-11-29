@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
 
-// Superadmin figures are real: pending actions count unpaid payouts (not every
-// paid stay ever), add hotel bills and membership transfers to check, and the
+// Superadmin figures are real: pending actions count hotel bills and
+// membership transfers to check (paid stays are not "to do"), and the
 // User Management cards count all accounts, not the page on screen.
 test('superadmin pending actions and user counts are real', { timeout: 600000 }, async () => {
   await withEphemeralWalletDatabase(async () => {
@@ -12,7 +12,6 @@ test('superadmin pending actions and user counts are real', { timeout: 600000 },
     const { Role } = await import('../models/role.schema.js');
     const { Hotel } = await import('../models/hotel.schema.js');
     const { Booking } = await import('../models/booking.schema.js');
-    const { Payout } = await import('../models/payout.model.js');
     const { HotelBill } = await import('../models/hotelBill.schema.js');
     const { getPendingActions } = await import('../controllers/superadminController.js');
     const { getAdminUsers } = await import('../controllers/adminController.js');
@@ -32,13 +31,10 @@ test('superadmin pending actions and user counts are real', { timeout: 600000 },
       location: { city: 'Kathmandu', address: 'x' }, contact: { phone: '9800000000', email: 'h@num.test' }, images: ['https://num.invalid/h.jpg'],
       priceRange: { min: 1, max: 2 }, status: 'approved', isActive: true });
 
-    // 30 paid, checked-out stays: the old code called these "payouts due".
+    // 30 paid, checked-out stays: nothing for the superadmin to do about them.
     const day = 86400000;
     await Booking.insertMany(Array.from({ length: 30 }, (_, i) => ({ hotel: hotel._id, company, room: new mongoose.Types.ObjectId(), guestInfo: { name: `G${i}` },
       checkIn: new Date(Date.now() - 10 * day), checkOut: new Date(Date.now() - 8 * day), guests: { adults: 1, children: 0 }, totalAmount: 1000, status: 'Checked-Out', paymentStatus: 'paid' })));
-    // One payout per hotel per period: three different weeks.
-    const week = (n) => ({ from: new Date(Date.now() - (n + 1) * 7 * day), to: new Date(Date.now() - n * 7 * day) });
-    await Payout.create([{ hotel: hotel._id, period: week(1), status: 'pending' }, { hotel: hotel._id, period: week(2), status: 'scheduled' }, { hotel: hotel._id, period: week(3), status: 'completed' }]);
     const bill = (status, dueAt) => HotelBill.collection.insertOne({ hotel: hotel._id, status, dueAt, periodKey: `2026-${Math.random()}`, number: `SHB-${Math.random()}` });
     await bill('payment_submitted', new Date(Date.now() + day));
     await bill('due', new Date(Date.now() - day));
@@ -47,8 +43,7 @@ test('superadmin pending actions and user counts are real', { timeout: 600000 },
     const actions = await call(getPendingActions, { user: saUser });
     assert.equal(actions.status, 200);
     const byType = Object.fromEntries(actions.body.data.map((a) => [a.type, a]));
-    assert.equal(byType.payout.count, 2, 'only payouts not yet paid');
-    assert.equal(byType.payout.text, '2 hotel payouts to process');
+    assert.equal(byType.payout, undefined, 'guests pay hotels directly: no payouts');
     assert.equal(byType['hotel-bill'].count, 1);
     assert.equal(byType['hotel-bill'].text, '1 hotel bill payment to check');
     assert.equal(byType['hotel-bill-overdue'].count, 1);
