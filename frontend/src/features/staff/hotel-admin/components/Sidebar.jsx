@@ -149,7 +149,9 @@ const Sidebar = ({
         <NavItem {...nav} id="tables" label="Table QR Codes" Icon={QrCode} iconClass="iconTableQR" />
         <NavItem {...nav} id="roomqr" label="Room QR Codes" Icon={QrCode} iconClass="iconRoomQR" />
         <NavItem {...nav} id="orders" label="Orders" Icon={ShoppingBag} iconClass="iconOrders" badge={activeOrders} badgeClass="badgeAmber" />
-        <NavItem {...nav} id="stock" label="Stock / Inventory" Icon={Package} iconClass="iconStock" />
+        {canManageHotelFinanceSettings && (
+          <NavItem {...nav} id="stock" label="Stock / Inventory" Icon={Package} iconClass="iconStock" />
+        )}
         {FIELD_STAFF_ENABLED && <NavItem {...nav} id="maintenance" label="Maintenance" Icon={Wrench} iconClass="iconOrders" />}
 
         <span className={styles.sectionLabel}>People</span>
