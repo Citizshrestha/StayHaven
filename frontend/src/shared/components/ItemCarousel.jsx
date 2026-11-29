@@ -21,6 +21,12 @@ const ItemCarousel = ({ items = [], width = 280, height = 200 }) => {
   // Handle width as number or "100%"
   const widthStyle = typeof width === 'number' ? `${width}px` : width;
   const isNarrow = widthStyle === "100%" || (typeof width === "number" && width <= 360);
+  // A full-width photo with a short fixed height is cropped to a thin strip of
+  // the dish; at full width use a 16:9 frame (capped) instead.
+  const fullWidth = widthStyle === "100%";
+  const imageSize = fullWidth
+    ? { aspectRatio: "16 / 9", maxHeight: "240px", width: "100%" }
+    : { width: "100%", height: `${height}px` };
   const arrowSize = 44; // touch target (rules F); icon size unchanged
   const arrowInset = isNarrow ? 6 : 8;
   const arrowIconSize = isNarrow ? 16 : 18;
@@ -57,8 +63,7 @@ const ItemCarousel = ({ items = [], width = 280, height = 200 }) => {
             alt={item.name}
             icon={UtensilsCrossed}
             style={{
-              width: "100%",
-              height: `${height}px`,
+              ...imageSize,
               objectFit: "cover",
               borderRadius: "16px",
             }}
@@ -177,8 +182,7 @@ const ItemCarousel = ({ items = [], width = 280, height = 200 }) => {
           alt={currentItem.name}
           icon={UtensilsCrossed}
           style={{
-            width: "100%",
-            height: `${height}px`,
+            ...imageSize,
             objectFit: "cover",
             borderRadius: "16px",
             transition: "opacity 0.3s ease",
