@@ -25,6 +25,7 @@ import { getGuestAccessToken, getStaffAccessToken } from "../utils/authSession";
 import { getSocketUrl } from "../utils/apiConfig";
 import { refreshSession } from "../api/client";
 import { useStaffAuth } from "./StaffAuthContext";
+import { GUEST_SESSION_EVENT } from "../utils/guestSessionEvent";
 
 /**
  * Who the socket should connect as, read from storage. Changes whenever a
@@ -78,7 +79,12 @@ export const SocketProvider = ({ children }) => {
   useEffect(() => {
     const onStorage = () => setIdentityKey(computeIdentityKey());
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    // Same tab: a QR page just created this phone's guest session.
+    window.addEventListener(GUEST_SESSION_EVENT, onStorage);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(GUEST_SESSION_EVENT, onStorage);
+    };
   }, []);
 
   // Initialize socket connection for staff, registered guests, or anonymous QR guests

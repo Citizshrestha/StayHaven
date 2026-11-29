@@ -24,7 +24,10 @@ import { Role } from "../models/role.schema.js";
 import { emitToHotelStaff } from "../config/socket.js";
 import { createNotificationInternal } from "../controllers/notificationController.js";
 
-const ALERT_ROLES = ["waiter", "receptionist"];
+// The kitchen gets the saved notice too, so a cook who refreshes or was
+// offline still finds the order in the bell (the live event alone is lost).
+const ALERT_ROLES = ["waiter", "receptionist", "chief", "kitchen"];
+const KITCHEN_ROLES = ["chief", "kitchen"];
 
 const describeOrder = (order) => {
   const itemCount = (order.items || []).reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
@@ -42,14 +45,14 @@ const describeOrder = (order) => {
   };
 };
 
-const findAlertRecipients = async (hotelId) => {
+const findAlertRecipients = async (hotelId, roleNames = ALERT_ROLES) => {
   // Staff role can live on companyRole or on the Role document — match either.
-  const roles = await Role.find({ name: { $in: ALERT_ROLES } }).select("_id").lean();
+  const roles = await Role.find({ name: { $in: roleNames } }).select("_id").lean();
   return User.find({
     assignedProperties: hotelId,
     isActive: true,
     $or: [
-      { companyRole: { $in: ALERT_ROLES } },
+      { companyRole: { $in: roleNames } },
       { role: { $in: roles.map((r) => r._id) } },
     ],
   })
@@ -106,6 +109,58 @@ export const announceGuestOrder = async ({ hotelId, order, senderId = null, extr
     );
   } catch (err) {
     console.error("[announceGuestOrder] notification fan-out failed:", err.message);
+  }
+};
+
+/**
+ * The guest who placed an order through their portal account (or a room QR
+ * tied to their stay) gets a saved "order received" notice in their bell.
+ */
+export const confirmOrderToGuest = async ({ order }) => {
+  if (!order?.customerId) return;
+  const where = order.roomNumber ? ` to Room ${order.roomNumber}` : "";
+  try {
+    await createNotificationInternal({
+      userId: order.customerId,
+      type: "order_status",
+      title: `Order #${order.orderNumber} received`.slice(0, 100),
+      message: `We've sent your order${where} to the kitchen. We'll let you know when it's being prepared.`.slice(0, 500),
+      priority: "medium",
+      actionUrl: "/guest-dashboard/room-service",
+      payload: { orderId: String(order._id), orderNumber: order.orderNumber, status: "pending" },
+    });
+  } catch (err) {
+    console.error("[confirmOrderToGuest] notification failed:", err.message);
+  }
+};
+
+/**
+ * Saved "new order" notice for the kitchen only. Used when a counter takeaway
+ * is confirmed: waiters and reception already had the request notice.
+ */
+export const announceToKitchen = async ({ hotelId, order, senderId = null, title }) => {
+  if (!hotelId || !order) return;
+  const { message } = describeOrder(order);
+  try {
+    const cooks = await findAlertRecipients(hotelId, KITCHEN_ROLES);
+    await Promise.all(cooks.map((r) => createNotificationInternal({
+      userId: r._id,
+      senderId,
+      type: "new_order",
+      title: (title || describeOrder(order).title).slice(0, 100),
+      message,
+      priority: "high",
+      payload: {
+        orderId: String(order._id),
+        orderNumber: order.orderNumber,
+        orderType: order.orderType,
+        roomNumber: order.roomNumber || null,
+        tableNumber: order.tableNumber || null,
+        source: "counter_qr",
+      },
+    })));
+  } catch (err) {
+    console.error("[announceToKitchen] notification fan-out failed:", err.message);
   }
 };
 

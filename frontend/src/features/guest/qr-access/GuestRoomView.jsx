@@ -5,6 +5,7 @@ import {
   SprayCan, UtensilsCrossed, Wrench,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { showOrderStatusNotice } from './orderStatusNotice';
 import { useSocket } from '../../../core/context/SocketContext';
 import {
   validateRoomToken,
@@ -248,6 +249,7 @@ const GuestRoomView = () => {
   const handleOrderStatusUpdate = useCallback((payload) => {
     const incomingId = String(payload.orderId ?? payload._id ?? '');
     if (!incomingId) return;
+    showOrderStatusNotice({ kind: 'room', status: payload.status, orderNumber: payload.orderNumber });
 
     setOrders(prev => prev.map(o =>
       String(o._id) === incomingId ? { ...o, status: payload.status } : o

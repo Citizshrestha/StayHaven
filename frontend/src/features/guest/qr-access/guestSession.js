@@ -1,6 +1,7 @@
 // Shared anonymous-guest session identity & persistence for the QR ordering flow.
 // Stored in both localStorage and a persistent SameSite=Lax cookie so it survives
 // closing browser tabs or swiping the installed PWA away from Android/iOS recents.
+import { GUEST_SESSION_EVENT } from '../../../core/utils/guestSessionEvent';
 
 const SESSION_KEY = 'guestSessionId';
 const SESSION_COOKIE = 'stayhaven_guest_sid';
@@ -59,13 +60,23 @@ export const readGuestSessionId = () => {
   return '';
 };
 
+// The QR pages load lazily, after SocketProvider has already looked for an
+// identity and found none; without this event a first-time guest saw no live
+// order updates until they refreshed.
+
 export const getOrCreateGuestSessionId = () => {
+  let hadStored = false;
+  try { hadStored = Boolean(localStorage.getItem(SESSION_KEY)); } catch { /* ignore */ }
   let sessionId = readGuestSessionId();
   if (!sessionId) {
     sessionId = `GUEST-${generateSecureId()}`;
   }
   try { localStorage.setItem(SESSION_KEY, sessionId); } catch { /* ignore */ }
   writeCookie(SESSION_COOKIE, sessionId, SESSION_COOKIE_MAX_AGE);
+  // Called while a page renders: tell the provider after this render is done.
+  if (!hadStored && typeof window !== 'undefined') {
+    setTimeout(() => window.dispatchEvent(new Event(GUEST_SESSION_EVENT)), 0);
+  }
   return sessionId;
 };
 
