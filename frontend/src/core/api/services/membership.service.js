@@ -27,5 +27,7 @@ export const rejectMembershipTransfer = (id, reason) => axiosClient.post(`${ADMI
 export const cancelMemberMembership = (id, reason) => axiosClient.post(`${ADMIN}/${id}/cancel`, { reason }).then(data);
 export const extendMemberMembership = (id, days) => axiosClient.post(`${ADMIN}/${id}/extend`, { days }).then(data);
 export const resolveMembershipReview = (id, action, note) => axiosClient.post(`${ADMIN}/${id}/resolve`, { action, note }).then(data);
+// The member's transfer screenshot when the server keeps it itself (row.proofPath).
+export const getMembershipProof = (id) => axiosClient.get(`${ADMIN}/${encodeURIComponent(id)}/proof`, { responseType: 'blob' }).then((r) => r.data);
 export const getMembershipBankAccount = () => axiosClient.get(`${ADMIN}/bank-account`).then(data);
 export const saveMembershipBankAccount = (account) => axiosClient.put(`${ADMIN}/bank-account`, account).then(data);

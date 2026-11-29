@@ -62,7 +62,7 @@ export const STAYHAVEN_SOURCES = ["web", "mobile"];
 // those payments and pays the hotel through Finance → Payouts.
 export const HOTEL_CARD_REFUSAL = "Card payments are not available for hotel bookings or bills. Pay with Khalti, eSewa, bank transfer or QR, or at the hotel.";
 export const hotelCardPaymentsAllowed = () => process.env.ALLOW_HOTEL_CARD_PAYMENTS === "true";
-export const COMMISSION_BOOKING_FIELDS = "hotel totalAmount bookingSource paymentMethod paymentCollector priceBreakdown";
+export const COMMISSION_BOOKING_FIELDS = "hotel totalAmount bookingSource paymentMethod paymentCollector priceBreakdown createdAt";
 const ONLINE_METHOD = /^(esewa|khalti|card|stripe|online)/i;
 
 export const isStayHavenBooking = (b) => STAYHAVEN_SOURCES.includes(b?.bookingSource || "web");
@@ -84,26 +84,30 @@ export const commissionBasePaisa = (b, fallbackTaxRate = 13) => {
   return Math.round((toPaisa(b?.totalAmount) * 100) / (100 + Math.max(0, rate)));
 };
 
-const ruleActiveAt = (at) => ({
-  isActive: true,
-  $and: [
-    { $or: [{ validFrom: null }, { validFrom: { $exists: false } }, { validFrom: { $lte: at } }] },
-    { $or: [{ validUntil: null }, { validUntil: { $exists: false } }, { validUntil: { $gte: at } }] },
-  ],
-});
+// Commission rate per hotel: the hotel's own rate that was in force at the
+// given moment (highest priority, then newest wins), else the platform rate
+// from System Configuration. That setting is the one platform-wide rate, so
+// "global" rules don't override it.
+const inForce = (rule, when) => (!rule.validFrom || new Date(rule.validFrom) <= when) && (!rule.validUntil || new Date(rule.validUntil) >= when);
 
-// Commission rate per hotel: an active hotel rule (highest priority wins),
-// else the platform rate from System Configuration. That setting is the one
-// platform-wide rate, so "global" rules don't override it.
 export const getCommissionRates = async (at = new Date()) => {
   const [fallback, rules] = await Promise.all([
     getCommissionRate(),
-    Commission.find({ ...ruleActiveAt(at), scope: "hotel", hotel: { $ne: null } })
-      .select("hotel rate priority").sort({ priority: -1, updatedAt: -1 }).lean(),
+    Commission.find({ isActive: true, scope: "hotel", hotel: { $ne: null } })
+      .select("hotel rate priority validFrom validUntil").sort({ priority: -1, updatedAt: -1 }).lean(),
   ]);
   const byHotel = new Map();
-  for (const r of rules) if (!byHotel.has(String(r.hotel))) byHotel.set(String(r.hotel), r.rate);
-  return { fallback, rateFor: (hotelId) => (byHotel.has(String(hotelId?._id || hotelId)) ? byHotel.get(String(hotelId?._id || hotelId)) : fallback) };
+  for (const r of rules) {
+    const key = String(r.hotel);
+    if (!byHotel.has(key)) byHotel.set(key, []);
+    byHotel.get(key).push(r);
+  }
+  const rateFor = (hotelId, when = at) => {
+    const list = byHotel.get(String(hotelId?._id || hotelId));
+    const rule = list?.find((r) => inForce(r, new Date(when)));
+    return rule ? rule.rate : fallback;
+  };
+  return { fallback, rateFor };
 };
 
 // Loads the rates and VAT fallback once, then prices bookings one by one.
@@ -113,7 +117,8 @@ export const commissionPricer = async (at = new Date()) => {
     const grossPaisa = toPaisa(b.totalAmount);
     if (!isStayHavenBooking(b)) return { grossPaisa, basePaisa: 0, rate: 0, commissionPaisa: 0 };
     const basePaisa = commissionBasePaisa(b, taxRate);
-    const rate = rateFor(b.hotel);
+    // The rate in force when the guest booked.
+    const rate = rateFor(b.hotel, b.createdAt || at);
     return { grossPaisa, basePaisa, rate, commissionPaisa: Math.round((basePaisa * rate) / 100) };
   };
   const totals = (bookings) => {

@@ -37,6 +37,12 @@ const schema = new mongoose.Schema({
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     reviewedAt: Date,
     rejectReason: { type: String, maxlength: 300 },
+    // Screenshot of the transfer the member attached (Cloudinary id or a PaymentProof kept in the database).
+    proof: {
+      publicId: String,
+      ref: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentProof' },
+      uploadedAt: Date,
+    },
   },
   cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   cancelledAt: Date,

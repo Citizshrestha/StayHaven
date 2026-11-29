@@ -10,6 +10,7 @@ import { toPaisa } from '../utils/paymentMoney.js';
 import { getPaymentGatewayConfig } from './paymentGatewayService.js';
 import { createLogger } from '../utils/logger.js';
 import { emailConfigured } from '../config/nodemailer.js';
+import { claimProof, proofUrl, proofImage } from './paymentProof.js';
 
 const logger = createLogger('Membership');
 
@@ -241,20 +242,23 @@ function referenceKey(reference) {
   return reference.toLowerCase().replace(/\s+/g, '');
 }
 
-export async function submitBankTransfer({ user, tierId, reference }) {
+export async function submitBankTransfer({ user, tierId, reference, proofId }) {
   const account = await platformBankAccount();
   if (!account) throw new AppError('Bank transfer is not available right now. Please choose another payment method.', 503);
   const text = typeof reference === 'string' ? reference.trim() : '';
   if (text.length < 4 || text.length > 80 || !/^[\w\s./#:-]+$/.test(text)) {
     throw new AppError('Enter the transaction or reference number from your bank slip (4 to 80 letters, numbers or - / . #).', 400);
   }
+  // StayHaven checks the transfer against its statement; the screenshot shows what to look for.
+  if (!proofId) throw new AppError('Attach a screenshot of your bank transfer so we can check it.', 400);
   const session = await mongoose.startSession();
   try {
     const purchase = await session.withTransaction(async () => {
       const tier = await findPurchasableTier(tierId, session);
+      const proof = await claimProof({ proofId, userId: user._id, session });
       return openPurchase({
         user, tier, method: 'bank-transfer', status: 'awaiting_verification', session,
-        bank: { reference: text, referenceKey: referenceKey(text), submittedAt: new Date() },
+        bank: { reference: text, referenceKey: referenceKey(text), submittedAt: new Date(), proof },
       });
     });
     return { purchase: describePurchase(purchase.toObject ? purchase.toObject() : purchase), account };
@@ -328,7 +332,13 @@ export async function listPurchases({ status, q, page = 1, limit = 20 } = {}) {
     Purchase.aggregate([{ $match: { paidAt: { $exists: true }, status: { $in: ['active', 'superseded', 'expired'] } } }, { $group: { _id: null, paisa: { $sum: '$pricePaisa' } } }]),
   ]);
   return {
-    items: rows.map((p) => ({ ...describePurchase(p, now), member: p.user ? { id: String(p.user._id), name: p.user.fullname || p.user.username, email: p.user.email } : null })),
+    items: rows.map((p) => ({
+      ...describePurchase(p, now),
+      member: p.user ? { id: String(p.user._id), name: p.user.fullname || p.user.username, email: p.user.email } : null,
+      // The transfer screenshot: a signed link, or our own endpoint when the image is kept in the database.
+      proofUrl: proofUrl(p.bank?.proof),
+      proofPath: !p.bank?.proof?.publicId && p.bank?.proof?.ref ? `/superadmin/memberships/${p._id}/proof` : null,
+    })),
     page: current, pages: Math.max(1, Math.ceil(total / size)), total,
     stats: { activeMembers, awaitingVerification: awaiting, revenue: (revenue[0]?.paisa || 0) / 100 },
   };
@@ -386,4 +396,13 @@ export async function resolveReviewPurchase(purchaseId, adminId, action, note) {
 export async function expireDueMemberships() {
   const result = await Purchase.updateMany({ status: 'active', endsAt: { $lte: new Date() } }, { $set: { status: 'expired' }, $unset: { activeKey: 1 } });
   return result.modifiedCount || 0;
+}
+
+// The member's transfer screenshot when it is kept in the database (superadmin only).
+export async function purchaseProofImage(purchaseId) {
+  if (!mongoose.isValidObjectId(purchaseId)) throw new AppError('Invalid purchase', 400);
+  const purchase = await Purchase.findById(purchaseId).select('bank.proof').lean();
+  const image = await proofImage(purchase?.bank?.proof);
+  if (!image) throw new AppError('No screenshot is stored for this transfer', 404);
+  return image;
 }
