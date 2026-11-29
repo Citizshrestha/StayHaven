@@ -290,6 +290,31 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       assert.ok(log);
     });
 
+    await scenario('the guest is told in the app when their bank transfer booking is confirmed', async f => {
+      const { Notification } = await import('../models/notification.schema.js');
+      const booking = await f.booking();
+      const txn = await pendingBookingTxn(f, booking);
+      await bankTransfer.approveBankTransfer({ transactionId: txn._id, staffUser: staff });
+      await bankTransfer.approveBankTransfer({ transactionId: txn._id, staffUser: staff });
+      const notes = await Notification.find({ user: f.user._id }).lean();
+      assert.equal(notes.length, 1);
+      assert.equal(notes[0].type, 'booking_confirmed');
+      assert.match(notes[0].title, /^Booking confirmed at /);
+      assert.equal(notes[0].actionUrl, '/guest-dashboard/bookings');
+      assert.equal(notes[0].payload.bookingId, String(booking._id));
+    });
+
+    await scenario('the guest is told in the app when their bank transfer is rejected', async f => {
+      const { Notification } = await import('../models/notification.schema.js');
+      const booking = await f.booking();
+      const txn = await pendingBookingTxn(f, booking);
+      await bankTransfer.rejectBankTransfer({ transactionId: txn._id, staffUser: staff, reason: 'Amount not received' });
+      const notes = await Notification.find({ user: f.user._id }).lean();
+      assert.equal(notes.length, 1);
+      assert.equal(notes[0].type, 'payment_failed');
+      assert.match(notes[0].message, /Reason: Amount not received\./);
+    });
+
     await scenario('rejection requires a reason', async f => {
       const booking = await f.booking();
       const txn = await pendingBookingTxn(f, booking);

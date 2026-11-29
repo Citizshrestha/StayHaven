@@ -14,6 +14,7 @@ import { AppError } from "../middleware/errorHandler.js";
 import { DiningSession } from "../models/diningSession.schema.js";
 import { applyTabPaymentInTransaction, settleTabAfterPayment } from "./diningSessionService.js";
 import { sendBookingConfirmationEmail } from "./bookingConfirmationService.js";
+import { notifyGuestBooking } from "./bookingAlerts.js";
 
 /**
  * Bank Transfer admin approval workflow.
@@ -187,6 +188,7 @@ export async function approveBankTransfer({ transactionId, staffUser, notes, sco
     Promise.resolve()
       .then(() => sendBookingConfirmationEmail(fulfillment.targetId, { messageId: `<bank-${claimed._id}@stayhaven>` }))
       .catch(() => {});
+    await notifyGuestBooking(fulfillment.targetId, { outcome: "confirmed" });
   }
   return { transaction: claimed, fulfillment };
 }
@@ -221,6 +223,9 @@ export async function rejectBankTransfer({ transactionId, staffUser, reason, sco
     description: `Bank transfer <strong>${claimed.transactionId}</strong> rejected by ${staffUser?.fullname || "staff"}: ${reason}`,
     actor: staffUser?._id, actorName: staffUser?.fullname,
   });
+  if (claimed.booking && !claimed.order && !claimed.invoice && !claimed.diningSession) {
+    await notifyGuestBooking(claimed.booking, { outcome: "transfer_rejected", reason });
+  }
 
   return { transaction: claimed };
 }
