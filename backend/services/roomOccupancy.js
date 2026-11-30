@@ -30,29 +30,66 @@ export function findRoomOccupant(roomId, { exclude, session } = {}) {
     status: "Checked-In",
     ...(exclude ? { _id: { $ne: exclude } } : {}),
   })
-    .select("_id bookingId confirmationCode guestInfo checkOut")
+    .select("_id bookingId confirmationCode guestInfo checkIn checkOut user hotel company room totalAmount paidAmount paymentStatus")
     .session(session || null)
     .lean();
 }
 
-/** The 409 for "someone else is still in this room", with what the desk needs. */
-export function roomOccupiedError(room, occupant, timeZone) {
+const norm = (v) => String(v || "").trim().toLowerCase();
+const digits = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+
+/**
+ * Whether two bookings are for the same person: the same guest account, or
+ * the same email, or the same phone number. Used when a guest who is still
+ * checked in has booked another stay in the same room.
+ */
+export function sameGuest(a, b) {
+  if (!a || !b) return false;
+  if (a.user && b.user && String(a.user) === String(b.user)) return true;
+  const ea = norm(a.guestInfo?.email);
+  if (ea && ea === norm(b.guestInfo?.email)) return true;
+  const pa = digits(a.guestInfo?.phone);
+  return pa.length >= 7 && pa === digits(b.guestInfo?.phone);
+}
+
+/** Whole days between a stay's check-out date and now (0 if not past it). */
+export function daysOverdue(checkOut, now = new Date()) {
+  const t = new Date(checkOut).getTime();
+  if (!Number.isFinite(t) || t > now.getTime()) return 0;
+  return Math.floor((now.getTime() - t) / 86400000);
+}
+
+/**
+ * The 409 for "someone is still checked in to this room", with what the desk
+ * needs to sort it out. `booking` is the stay being checked in: when the
+ * guest in the room is the same person, the message says so, because the
+ * fix is to end their earlier stay, not to move anyone.
+ */
+export function roomOccupiedError(room, occupant, timeZone, booking = null) {
   const name = occupant?.guestInfo?.name || "Another guest";
+  const roomLabel = `Room ${room?.roomNumber || ""}`.trim();
   const due = occupant?.checkOut ? dayLabel(occupant.checkOut, timeZone) : null;
+  const late = occupant?.checkOut ? daysOverdue(occupant.checkOut) : 0;
   const overdue = occupant?.checkOut && new Date(occupant.checkOut) <= new Date();
-  const when = due ? (overdue ? `, due out ${due} but not checked out yet` : `, due out ${due}`) : "";
-  return fail(
-    `Room ${room?.roomNumber || ""} still has ${name} checked in${when}. Check them out first, or check this guest in to another room.`.replace("Room  ", "Room "),
-    "ROOM_OCCUPIED",
-    {
-      occupant: {
-        bookingId: String(occupant?._id || ""),
-        ref: occupant?.confirmationCode || occupant?.bookingId || "",
-        name,
-        checkOut: occupant?.checkOut || null,
-      },
+  const same = sameGuest(occupant, booking);
+  let message;
+  if (same) {
+    message = `${name} is still checked in to ${roomLabel} from an earlier stay${due ? ` that was due to end ${due}` : ""}. End that stay to check in this one.`;
+  } else {
+    const when = due ? (overdue ? `, due out ${due} but not checked out yet` : `, due out ${due}`) : "";
+    message = `${roomLabel} still has ${name} checked in${when}. Check them out first, or check this guest in to another room.`;
+  }
+  return fail(message, "ROOM_OCCUPIED", {
+    occupant: {
+      bookingId: String(occupant?._id || ""),
+      ref: occupant?.confirmationCode || occupant?.bookingId || "",
+      name,
+      checkIn: occupant?.checkIn || null,
+      checkOut: occupant?.checkOut || null,
+      daysOverdue: late,
+      sameGuest: same,
     },
-  );
+  });
 }
 
 export function roomNotReadyError(room) {
@@ -119,7 +156,7 @@ export async function claimRoomForCheckIn({ booking, roomId, session, timeZone }
   if (NOT_READY.includes(room.status)) throw roomNotReadyError(room);
 
   const occupant = await findRoomOccupant(room._id, { exclude: booking._id, session });
-  if (occupant) throw roomOccupiedError(room, occupant, timeZone);
+  if (occupant) throw roomOccupiedError(room, occupant, timeZone, booking);
 
   // A different room must also be free for the rest of this stay.
   if (String(room._id) !== String(booking.room?._id || booking.room)) {

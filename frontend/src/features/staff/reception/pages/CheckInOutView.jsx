@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import RoomBlockedPicker from './RoomBlockedPicker';
+import CheckInRoomSelect from './CheckInRoomSelect';
 import { toast } from 'react-toastify';
 import './CheckInOutView.css';
 import { bookingRef } from '../../../../core/utils/bookingRef';
@@ -48,6 +49,7 @@ const CheckInOutView = () => {
   const [actionType, setActionType] = useState(null);
   const [processingAction, setProcessingAction] = useState(false);
   const [roomProblem, setRoomProblem] = useState(null); // booked room can't take the guest
+  const [chosenRoom, setChosenRoom] = useState({ id: '', number: '' }); // '' = the booked room
   const [loadError, setLoadError] = useState('');
   const [selectedBookingIds, setSelectedBookingIds] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
@@ -112,6 +114,9 @@ const CheckInOutView = () => {
           },
           room: { type: d.room?.type || '', number: d.room?.number || '' },
           checkOutTime: d.checkOutTime || '11:00',
+          // Still in after their check-out date: listed so they can be checked out.
+          overdue: Boolean(d.overdue),
+          dueOut: d.dueOut || null,
           stayDuration: d.stayDuration || d.durationNights || 1,
           status: mappedStatus,
           balance: d.balance ?? 0,
@@ -301,13 +306,14 @@ const CheckInOutView = () => {
     setSelectedGuest(item);
     setActionType(type);
     setRoomProblem(null);
+    setChosenRoom({ id: '', number: '' });
     setSendCommunication(false);
     setTemplateCustomBody('');
     setSelectedTemplateKey(type === 'checkout' ? 'checkout_thankyou' : 'checkin_welcome');
     setShowModal(true);
   };
 
-  const processAction = async (roomId, roomNumber) => {
+  const processAction = async (extra = {}, { roomNumber } = {}) => {
     let keepOpen = false;
     // Edge case guards
     if (actionType === 'checkin' && selectedGuest.status === 'checked-in') {
@@ -338,7 +344,7 @@ const CheckInOutView = () => {
     setProcessingAction(true);
     try {
       if (actionType === 'checkin') {
-        const res = await receptionApi.performCheckIn(selectedGuest.recordId || selectedGuest.id, roomId ? { roomId } : {});
+        const res = await receptionApi.performCheckIn(selectedGuest.recordId || selectedGuest.id, extra);
         const movedTo = res?.movedFrom ? (roomNumber || res?.data?.room?.roomNumber) : null;
         setData(prev => ({
           ...prev,
@@ -347,6 +353,8 @@ const CheckInOutView = () => {
           )
         }));
         if (movedTo) toast.success(`Checked in to room ${movedTo} (moved from room ${res.movedFrom})`, { theme: isDark ? 'dark' : 'light' });
+        else if (res?.endedPreviousStay) toast.success(`Earlier stay ${res.endedPreviousStay} ended and the new stay checked in`, { theme: isDark ? 'dark' : 'light' });
+        if (res?.endedPreviousStay) loadData();
         setRoomProblem(null);
       } else {
         await receptionApi.performCheckOut(selectedGuest.recordId || selectedGuest.id);
@@ -680,7 +688,12 @@ const CheckInOutView = () => {
                     {activeTab === 'arrivals' ? 'Expected Time' : 'Check-out Time'}
                   </span>
                   <span className="cio-info-value text-sm font-medium">
-                    {activeTab === 'arrivals' ? item.expectedTime : item.checkOutTime}
+                    {activeTab === 'arrivals' ? item.expectedTime : item.overdue && item.status === 'in-room' ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Overdue</span>
+                        was due {item.dueOut ? new Date(item.dueOut).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}
+                      </span>
+                    ) : item.checkOutTime}
                   </span>
                 </div>
                 <div className="cio-info-row flex justify-between items-center">
@@ -913,9 +926,15 @@ const CheckInOutView = () => {
               )}
             </div>
 
+            {!roomProblem && actionType === 'checkin' && selectedGuest?.recordId && (
+              <div className="mb-4">
+                <CheckInRoomSelect bookingId={String(selectedGuest.recordId)} value={chosenRoom.id} disabled={processingAction}
+                  onChange={(id, r) => setChosenRoom({ id, number: r?.roomNumber || '' })} />
+              </div>
+            )}
             {roomProblem && actionType === 'checkin' && (
               <div className="mb-4">
-                <RoomBlockedPicker problem={roomProblem} busy={processingAction} onPick={(id, number) => processAction(id, number)} />
+                <RoomBlockedPicker problem={roomProblem} busy={processingAction} onCheckIn={processAction} />
               </div>
             )}
 
@@ -929,7 +948,9 @@ const CheckInOutView = () => {
               </button>
               <button
                 className={`cio-modal-btn primary ${actionType} flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200`}
-                onClick={() => processAction()}
+                onClick={() => (actionType === 'checkin' && !roomProblem && chosenRoom.id
+                  ? processAction({ roomId: chosenRoom.id }, { roomNumber: chosenRoom.number })
+                  : processAction())}
                 disabled={processingAction || sendingCommunication}
               >
                 {processingAction ? (

@@ -18,6 +18,8 @@ export const getRevenueSplit = () => axiosClient.get(`${BASE}/dashboard/revenue-
 export const getTodayArrivals = () => axiosClient.get(`${BASE}/arrivals/today`, { params: withHotelParam() }).then(r => r.data);
 export const getTodayDepartures = () => axiosClient.get(`${BASE}/departures/today`, { params: withHotelParam() }).then(r => r.data);
 // body: { roomId } to check the guest in to another room when the booked one is still taken.
+// The booked room (and whether it's ready) plus every room free for the whole stay.
+export const getCheckInRooms = (bookingId) => axiosClient.get(`${BASE}/bookings/${bookingId}/check-in-rooms`).then(r => r.data);
 export const performCheckIn = (bookingId, body = {}) => axiosClient.post(`${BASE}/bookings/${bookingId}/check-in`, body).then(r => r.data);
 // body: { allowOutstanding, reason } when a manager lets the guest leave with money due.
 export const performCheckOut = (bookingId, body = {}) => axiosClient.post(`${BASE}/bookings/${bookingId}/check-out`, body).then(r => r.data);
