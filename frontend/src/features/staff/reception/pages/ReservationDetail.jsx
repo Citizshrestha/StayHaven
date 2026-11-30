@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { toast } from 'react-toastify';
 import { CalendarDays, Ban, LogIn, LogOut, Repeat, UserX, X, Phone, Mail, Info } from 'lucide-react';
@@ -6,6 +6,7 @@ import axiosClient from '../../../../core/api/client';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import { bookingRef } from '../../../../core/utils/bookingRef';
 import RoomBlockedPicker from './RoomBlockedPicker';
+import CheckInRoomSelect from './CheckInRoomSelect';
 
 // One reservation, with what reception can do to it right now:
 //  Pending / Confirmed → check in (from the check-in day), change dates or
@@ -34,11 +35,13 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
   const [byHotel, setByHotel] = useState(false);
   const [error, setError] = useState('');
   const [roomProblem, setRoomProblem] = useState(null); // booked room can't take the guest
+  const [chosenRoom, setChosenRoom] = useState({ id: '', number: '' }); // '' = the booked room
+  const nestedOpen = useRef(false); // a check-out window opened from the room panel
   const closeRef = useRef(null);
 
   useEffect(() => {
     closeRef.current?.focus();
-    const onKey = (e) => { if (e.key === 'Escape' && !busy) onClose(); };
+    const onKey = (e) => { if (e.key === 'Escape' && !busy && !nestedOpen.current) onClose(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [busy, onClose]);
@@ -67,15 +70,20 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
 
   // Check-in. If the booked room is still taken (or not clean), the reply
   // says why and lists free rooms; the desk can pick one and try again.
-  const checkIn = async (roomId, roomNumber) => {
+  // `extra`: { roomId } to use another room, { endPreviousStay } to close
+  // the same guest's earlier stay in this room first.
+  const setNestedOpen = useCallback((open) => { nestedOpen.current = open; }, []);
+  const checkIn = async (extra = {}, { roomNumber } = {}) => {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      const res = await receptionApi.performCheckIn(booking._id, roomId ? { roomId } : {});
+      const res = await receptionApi.performCheckIn(booking._id, extra);
       toast.success(res?.movedFrom
         ? `${booking.guest.name} checked in to room ${roomNumber || res?.data?.room?.roomNumber} (moved from room ${res.movedFrom})`
-        : `${booking.guest.name} checked in to room ${booking.room.number}`);
+        : res?.endedPreviousStay
+          ? `Earlier stay ${res.endedPreviousStay} ended. ${booking.guest.name} checked in to room ${booking.room.number}`
+          : `${booking.guest.name} checked in to room ${booking.room.number}`);
       onChanged();
       onClose();
     } catch (e) {
@@ -188,7 +196,11 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
               )}
             </div>
           )}
-          {mode === 'view' && roomProblem && <RoomBlockedPicker problem={roomProblem} busy={busy} onPick={checkIn} />}
+          {mode === 'view' && arrivalDue && !roomProblem && (
+            <CheckInRoomSelect bookingId={String(booking._id)} value={chosenRoom.id} disabled={busy}
+              onChange={(id, r) => setChosenRoom({ id, number: r?.roomNumber || '' })} />
+          )}
+          {mode === 'view' && roomProblem && <RoomBlockedPicker problem={roomProblem} busy={busy} onCheckIn={checkIn} onNestedOpen={setNestedOpen} />}
           {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         </div>
 
@@ -197,7 +209,7 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
             <>
               {arrivalDue && (roomProblem
                 ? <button type="button" disabled={busy} onClick={() => checkIn()} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 px-4 text-sm font-semibold text-emerald-700 disabled:opacity-60"><LogIn size={16} />Try room {booking.room.number} again</button>
-                : <button type="button" disabled={busy} onClick={() => checkIn()} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white disabled:opacity-60"><LogIn size={16} />Check in</button>)}
+                : <button type="button" disabled={busy} onClick={() => checkIn(chosenRoom.id ? { roomId: chosenRoom.id } : {}, { roomNumber: chosenRoom.number })} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white disabled:opacity-60"><LogIn size={16} />{chosenRoom.id ? `Check in to Room ${chosenRoom.number}` : 'Check in'}</button>)}
               <button type="button" disabled={busy} onClick={() => { setMode('dates'); setError(''); }} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 dark:text-slate-200"><CalendarDays size={16} />Change dates</button>
               {arrivalDue && <button type="button" disabled={busy} onClick={() => { setMode('noshow'); setReason(''); setError(''); }} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 dark:text-slate-200"><UserX size={16} />No-show</button>}
               <button type="button" disabled={busy} onClick={() => { setMode('cancel'); setReason(''); setError(''); }} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-4 text-sm font-semibold text-red-600"><Ban size={16} />Cancel booking</button>

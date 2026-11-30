@@ -2,8 +2,9 @@ import mongoose from "mongoose";
 import { describeRule, ruleForBooking } from "../utils/cancellationPolicy.js";
 import { sendStayBill, recordDeskPayment } from "../services/stayBill.js";
 import { notifyGuestBooking } from "../services/bookingAlerts.js";
-import { findRoomOccupant, roomOccupiedError, roomNotReadyError, alternativeRooms, claimRoomForCheckIn } from "../services/roomOccupancy.js";
+import { findRoomOccupant, roomOccupiedError, roomNotReadyError, alternativeRooms, claimRoomForCheckIn, sameGuest } from "../services/roomOccupancy.js";
 import { findReservationConflict } from "../services/bookingAvailability.js";
+import { releaseOverdueStays } from "../services/overdueStays.js";
 import { ensureBookingGuest, refreshGuestTotals, syncHotelGuests, fillGuestPhotos } from "../services/guestRecords.js";
 import { assertCheckoutAllowed, stayBalance, BALANCE_OVERRIDE_ROLES } from "../services/stayCheckout.js";
 import { effectiveRole } from "../utils/roles.js";
@@ -485,11 +486,18 @@ export const getTodayDepartures = async (req, res) => {
     const { start, end } = todayRange(req);
     // Guest photos come from their accounts; copy any new ones first.
     await fillGuestPhotos({ ...(filter.hotel ? { hotel: filter.hotel } : {}), ...(filter.company ? { company: filter.company } : {}) }).catch(() => {});
+    // Stays past their check-out date are closed first, so their rooms show as free.
+    if (filter.hotel) await releaseOverdueStays({ hotelId: filter.hotel }).catch(() => {});
 
+    // Today's departures, plus anyone still checked in after their check-out
+    // date (overdue): otherwise they'd be on no list and nobody could check
+    // them out.
     const departures = await Booking.find({
       ...filter,
-      checkOut: { $gte: start, $lte: end },
-      status: { $in: ["Checked-In", "Checked-Out"] },
+      $or: [
+        { checkOut: { $gte: start, $lte: end }, status: { $in: ["Checked-In", "Checked-Out"] } },
+        { checkOut: { $lt: start }, status: "Checked-In" },
+      ],
     })
       .populate("room", "roomNumber roomName type price floor")
       .populate("guest", "fullName email phone guestId avatarUrl membershipTier vipStatus")
@@ -520,6 +528,8 @@ export const getTodayDepartures = async (req, res) => {
       checkOutTime: stayTime(b.checkOut, timezone, policies.get(String(b.hotel))?.checkOut, "12:00 PM"),
       stayDuration: b.durationNights || Math.ceil((b.checkOut - b.checkIn) / (1000 * 60 * 60 * 24)),
       status: b.status === "Checked-Out" ? "checked-out" : "in-room",
+      overdue: b.status === "Checked-In" && new Date(b.checkOut) < start,
+      dueOut: b.checkOut,
       balance: balances[i].total,
       balanceRoom: balances[i].room,
       balanceRoomService: balances[i].roomService,
@@ -531,6 +541,7 @@ export const getTodayDepartures = async (req, res) => {
     const stats = {
       total: formatted.length,
       inRoom: formatted.filter((d) => d.status === "in-room").length,
+      overdue: formatted.filter((d) => d.overdue).length,
       checkingOut: 0,
       checkedOut: formatted.filter((d) => d.status === "checked-out").length,
     };
@@ -552,14 +563,24 @@ export const getTodayDepartures = async (req, res) => {
  * room's status label, which can be stale. When the room can't take the
  * guest, the reply lists other rooms they could be checked in to.
  */
-// A 409 about the room, with the other rooms this guest could take instead.
+// A 409 about the room, with what the desk needs to sort it out: the room,
+// what the guest still in it owes, and other rooms this guest could take.
 async function sendRoomProblem(res, err, booking) {
-  const alternatives = await alternativeRooms(booking).catch(() => []);
+  const roomId = err.roomId || booking.room?._id || booking.room;
+  const [alternatives, room, occupantBalance] = await Promise.all([
+    alternativeRooms(booking).catch(() => []),
+    roomId ? Room.findById(roomId).select("_id roomNumber status").lean().catch(() => null) : null,
+    err.occupant?.bookingId
+      ? Booking.findById(err.occupant.bookingId).lean().then((b) => (b ? stayBalance(b) : null)).catch(() => null)
+      : null,
+  ]);
   return res.status(409).json({
     success: false,
     message: err.message,
     code: err.code,
-    ...(err.occupant ? { occupant: err.occupant } : {}),
+    ...(room ? { room: { _id: String(room._id), roomNumber: room.roomNumber, status: room.status } } : {}),
+    ...(err.occupant ? { occupant: { ...err.occupant, ...(occupantBalance ? { balance: { room: occupantBalance.room, roomService: occupantBalance.roomService, total: occupantBalance.total, kitchenOrders: occupantBalance.kitchenOrders } } : {}) } } : {}),
+    ...(err.data ? { data: err.data } : {}),
     alternatives,
   });
 }
@@ -569,6 +590,8 @@ export const validateCheckIn = async (req, res, next) => {
     const { bookingId } = req.params;
     const booking = await findScoped(Booking, req, bookingId);
     if (!booking) return notFound(res, "Booking");
+    // Anyone past their check-out date leaves the room first (see overdueStays.js).
+    await releaseOverdueStays({ hotelId: booking.hotel }).catch(() => {});
     if (booking.status === "Checked-In") {
       return res.status(409).json({ success: false, message: "Guest is already checked in." });
     }
@@ -588,6 +611,10 @@ export const validateCheckIn = async (req, res, next) => {
     if (wanted !== undefined && wanted !== null && wanted !== "" && !isId(wanted)) {
       return res.status(400).json({ success: false, message: "Choose a valid room." });
     }
+    const endPrevious = req.body?.endPreviousStay;
+    if (endPrevious !== undefined && endPrevious !== null && endPrevious !== "" && !isId(endPrevious)) {
+      return res.status(400).json({ success: false, message: "That earlier stay could not be found." });
+    }
     const roomId = wanted || booking.room;
     if (roomId) {
       const room = await Room.findOne({ _id: roomId, hotel: booking.hotel }).select("roomNumber status").lean();
@@ -598,7 +625,10 @@ export const validateCheckIn = async (req, res, next) => {
         problem = roomNotReadyError(room);
       } else {
         const occupant = await findRoomOccupant(room._id, { exclude: booking._id });
-        if (occupant) problem = roomOccupiedError(room, occupant, timezone);
+        // The same guest still in from an earlier stay: ending that stay is
+        // done inside the check-in below, so it isn't a problem here.
+        const continuing = occupant && endPrevious && String(occupant._id) === String(endPrevious) && sameGuest(occupant, booking);
+        if (occupant && !continuing) problem = roomOccupiedError(room, occupant, timezone, booking);
         else if (String(room._id) !== String(booking.room)) {
           const start = new Date(Math.max(Date.now(), booking.checkIn.getTime()));
           const clash = await findReservationConflict({ room: room._id, checkIn: start, checkOut: booking.checkOut, exclude: booking._id });
@@ -613,6 +643,38 @@ export const validateCheckIn = async (req, res, next) => {
   }
 };
 
+// GET /bookings/:bookingId/check-in-rooms: the rooms reception can check
+// this guest in to: the booked room (and whether it's ready) plus every other
+// room that's ready, empty and free for the whole stay.
+export const getCheckInRooms = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    if (!isId(bookingId)) return notFound(res, "Booking");
+    const booking = await findScoped(Booking, req, bookingId);
+    if (!booking) return notFound(res, "Booking");
+    await releaseOverdueStays({ hotelId: booking.hotel }).catch(() => {});
+    const { timezone } = getCtx(req);
+    let booked = null;
+    if (booking.room) {
+      const room = await Room.findById(booking.room).select("_id roomNumber roomName type status").lean();
+      if (room) {
+        const occupant = await findRoomOccupant(room._id, { exclude: booking._id });
+        const notReady = ["cleaning", "maintenance"].includes(room.status);
+        booked = {
+          _id: String(room._id), roomNumber: room.roomNumber, type: room.type || room.roomName || "", status: room.status,
+          ready: !occupant && !notReady,
+          note: occupant ? roomOccupiedError(room, occupant, timezone, booking).message : notReady ? `Not ready (${room.status})` : "",
+        };
+      }
+    }
+    const rooms = await alternativeRooms(booking, { limit: 60 });
+    res.json({ success: true, data: { booked, rooms } });
+  } catch (err) {
+    console.error("[reception] check-in rooms failed:", err?.message);
+    res.status(500).json({ success: false, message: "Could not load the rooms for this check-in" });
+  }
+};
+
 export const performCheckIn = async (req, res) => {
   const session = await mongoose.startSession();
   try {
@@ -620,8 +682,10 @@ export const performCheckIn = async (req, res) => {
     const { userId, userName, timezone } = getCtx(req);
     const expectedVersion = req.body?.__v; // optimistic locking
     const movedTo = isId(req.body?.roomId) ? String(req.body.roomId) : null;
+    const endPrevious = isId(req.body?.endPreviousStay) ? String(req.body.endPreviousStay) : null;
     let moved = null;
     let staleLabel = false;
+    let ended = null; // the same guest's earlier stay, closed as this one starts
 
     await session.withTransaction(async () => {
       const booking = await Booking.findById(bookingId).populate("room").populate("guest").session(session);
@@ -646,6 +710,33 @@ export const performCheckIn = async (req, res) => {
       // room's label; nothing is written unless check-in goes through.
       const fromRoom = booking.room;
       const targetId = movedTo || fromRoom?._id;
+
+      // The same guest is still checked in to this room from an earlier stay:
+      // close that stay here, so they carry on in the room without it being
+      // sent for cleaning. Its bill must be settled first, like any check-out.
+      if (endPrevious) {
+        const previous = await Booking.findById(endPrevious).session(session);
+        const sameRoom = previous && targetId && String(previous.room) === String(targetId);
+        if (!previous || !inScope(req, previous.hotel) || previous.status !== "Checked-In" || !sameRoom) {
+          throw Object.assign(new Error("That earlier stay has already ended or is in another room. Refresh and try again."), { status: 409, code: "ROOM_PREVIOUS_STAY_CHANGED" });
+        }
+        if (!sameGuest(previous, booking)) {
+          throw Object.assign(new Error("The guest in the room is a different person. Check them out first."), { status: 409, code: "ROOM_PREVIOUS_STAY_CHANGED" });
+        }
+        try {
+          await assertCheckoutAllowed({ booking: previous, user: req.user, dbSession: session });
+        } catch (e) {
+          throw Object.assign(new Error(`Their earlier stay (${previous.confirmationCode || previous.bookingId || "booking"}) still has money due: ${e.message}`), {
+            status: 409, code: "ROOM_PREVIOUS_STAY_BALANCE", data: e.data || null,
+            occupant: { bookingId: String(previous._id), ref: previous.confirmationCode || previous.bookingId || "", name: previous.guestInfo?.name || "Guest", checkIn: previous.checkIn, checkOut: previous.checkOut, sameGuest: true },
+          });
+        }
+        previous.status = "Checked-Out";
+        previous.specialRequests = `${previous.specialRequests || ""}\n[Stay continued] Guest stayed on in the room under booking ${booking.confirmationCode || booking.bookingId || booking._id}.`.trim().slice(-500);
+        await previous.save({ session });
+        ended = { _id: previous._id, ref: previous.confirmationCode || previous.bookingId || "", user: previous.user, guest: previous.guest };
+      }
+
       if (targetId) {
         const before = await claimRoomForCheckIn({ booking, roomId: targetId, session, timeZone: timezone });
         staleLabel = before.status === "occupied";
@@ -672,7 +763,22 @@ export const performCheckIn = async (req, res) => {
 
     // Post-commit: logging & events (non-critical, outside transaction)
     const booking = await Booking.findById(bookingId).populate("room").populate("guest");
-    if (staleLabel) console.warn(`[reception] check-in ${bookingId}: room ${booking.room?.roomNumber} was marked occupied with nobody checked in; corrected.`);
+    if (staleLabel && !ended) console.warn(`[reception] check-in ${bookingId}: room ${booking.room?.roomNumber} was marked occupied with nobody checked in; corrected.`);
+    if (ended) {
+      // A separate guest record for the earlier stay no longer shows them in-house.
+      if (ended.guest) {
+        await Guest.updateOne({ _id: ended.guest, currentBooking: ended._id }, { status: "Checked-Out", currentBooking: null, currentRoom: null }).catch(() => {});
+        await refreshGuestTotals([ended.guest]).catch(() => {});
+      }
+      await logActivity({
+        hotel: booking.hotel, company: booking.company,
+        entityType: "booking", entityId: ended.ref || String(ended._id),
+        action: "stay-continued",
+        description: `<strong>${booking.guestInfo?.name || "Guest"}</strong>'s earlier stay ${ended.ref} ended; they stay on in Room ${booking.room?.roomNumber || ""} under the new booking`,
+        icon: "Repeat", color: "#0ea5e9", actor: userId, actorName: userName,
+      }).catch(() => {});
+      if (ended.user) emitToUser(String(ended.user), "stay-status-changed", { bookingId: String(ended._id), status: "Checked-Out" });
+    }
 
     await logActivity({
       hotel: booking.hotel, company: booking.company,
@@ -693,13 +799,19 @@ export const performCheckIn = async (req, res) => {
     }
     await notifyGuestBooking(booking._id, { outcome: "checked_in" });
 
-    res.json({ success: true, message: moved ? `Checked in to Room ${moved.to}` : "Check-in successful", data: booking, ...(moved ? { movedFrom: moved.from } : {}) });
+    res.json({
+      success: true,
+      message: moved ? `Checked in to Room ${moved.to}` : ended ? `Earlier stay ended. Checked in to Room ${booking.room?.roomNumber || ""}` : "Check-in successful",
+      data: booking,
+      ...(moved ? { movedFrom: moved.from } : {}),
+      ...(ended ? { endedPreviousStay: ended.ref || String(ended._id) } : {}),
+    });
   } catch (err) {
     if (String(err.code || "").startsWith("ROOM_")) {
       const booking = await Booking.findById(req.params.bookingId).lean().catch(() => null);
       if (booking) return sendRoomProblem(res, err, booking);
     }
-    const status = err.status || 500;
+    const status = err.statusCode || err.status || 500;
     res.status(status).json({ success: false, message: err.message });
   } finally {
     session.endSession();
@@ -1032,6 +1144,7 @@ export const sendGuestCommunication = async (req, res) => {
 export const getReservations = async (req, res) => {
   try {
     const { filter, timezone } = getCtx(req);
+    if (filter.hotel) await releaseOverdueStays({ hotelId: filter.hotel }).catch(() => {});
     const { status, search, dateRange } = req.query;
     
     // Parse pagination params (enforces 100 max limit)

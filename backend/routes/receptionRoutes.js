@@ -29,6 +29,7 @@ import {
   getTodayDepartures,
   // Check-in / Check-out
   performCheckIn,
+  getCheckInRooms,
   validateCheckIn,
   performCheckOut,
   getStayBalance,
@@ -201,6 +202,13 @@ router.get(
   "/departures/today",
   authorize("receptionist", "manager", "hoteladmin", "owner"),
   getTodayDepartures
+);
+
+// Rooms this guest can be checked in to (the booked one and every free one).
+router.get(
+  "/bookings/:bookingId/check-in-rooms",
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  getCheckInRooms
 );
 
 // Check-in with idempotency guard and optimistic locking. The room is
