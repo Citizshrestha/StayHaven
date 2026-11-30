@@ -2612,15 +2612,25 @@
   animation: sh-fadeIn 0.2s ease;
 }
 
+/* Phones: a full-width sheet just under the top bar. The top bar's blur
+   (backdrop-filter) makes it the frame "fixed" is measured from, so the
+   panel is placed from the bar's bottom edge, not the screen's. */
 @media (max-width: 768px) {
   .sh-notif-panel {
     position: fixed;
-    top: auto;
-    bottom: 72px;
+    top: calc(100% + 6px);
+    bottom: auto;
     left: 8px;
     right: 8px;
     width: auto;
-    max-height: 60vh;
+    margin-top: 0;
+    max-height: calc(100vh - 160px);
+    max-height: calc(100dvh - 160px);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media (max-width: 768px) {
+    .sh-notif-panel { top: calc(64px + env(safe-area-inset-top, 0px)); }
   }
 }
 
