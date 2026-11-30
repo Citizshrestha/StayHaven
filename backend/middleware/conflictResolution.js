@@ -143,90 +143,9 @@ export const optimisticLock = (modelName) => {
   };
 };
 
-/**
- * Double-booking prevention for critical operations
- * Uses atomic operations to prevent concurrent check-ins
- */
-export const preventDoubleCheckIn = async (req, res, next) => {
-  const session = await mongoose.startSession();
-
-  try {
-    const { bookingId } = req.params;
-
-    await session.withTransaction(async () => {
-      // Lock the booking document
-      const booking = await Booking.findOneAndUpdate(
-        {
-          _id: bookingId,
-          status: { $in: ["Confirmed", "Pending"] } // Only allow if not already checked in
-        },
-        {
-          $set: {
-            _lock: true // Temporary lock flag
-          }
-        },
-        {
-          session,
-          new: true
-        }
-      );
-
-      if (!booking) {
-        // Check if already checked in
-        const existing = await Booking.findById(bookingId).session(session);
-        if (existing?.status === "Checked-In") {
-          throw new Error("Guest is already checked in");
-        }
-        throw new Error("Booking not found or cannot be checked in");
-      }
-
-      // Check room availability atomically
-      if (booking.room) {
-        const roomUpdate = await Room.findOneAndUpdate(
-          {
-            _id: booking.room,
-            status: { $ne: "occupied" } // Only if not occupied
-          },
-          {
-            $set: {
-              status: "occupied",
-              lastOccupiedAt: new Date()
-            }
-          },
-          { session }
-        );
-
-        if (!roomUpdate) {
-          // Room is occupied - release booking lock
-          await Booking.findByIdAndUpdate(
-            bookingId,
-            { $unset: { _lock: 1 } },
-            { session }
-          );
-          throw new Error("Room is no longer available");
-        }
-      }
-
-      // Remove lock flag and proceed
-      await Booking.findByIdAndUpdate(
-        bookingId,
-        { $unset: { _lock: 1 } },
-        { session }
-      );
-
-      req.bookingData = booking;
-    });
-
-    next();
-  } catch (err) {
-    return res.status(409).json({
-      success: false,
-      message: err.message || "Check-in conflict detected",
-    });
-  } finally {
-    session.endSession();
-  }
-};
+// Check-in no longer uses a guard here: it marked the room "occupied" before
+// check-in ran, so a failed check-in left the room blocked. The room is now
+// claimed inside the check-in itself (services/roomOccupancy.js).
 
 /**
  * Rate limit concurrent operations per room
