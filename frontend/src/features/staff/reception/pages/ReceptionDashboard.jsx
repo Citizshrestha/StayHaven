@@ -254,6 +254,13 @@ const ReceptionDashboard = () => {
     setFocusRequest({ id: requestId, at: Date.now() });
     handleViewChange('dashboard');
   }, [handleViewChange]);
+  // A booking picked from the bell: Reservations shows that booking's card.
+  const [focusBooking, setFocusBooking] = useState(null);
+  const handleOpenBooking = useCallback(({ id, ref } = {}) => {
+    if (!id) return;
+    setFocusBooking({ id: String(id), ref: ref || '', at: Date.now() });
+    handleViewChange('bookings');
+  }, [handleViewChange]);
   const handleCommand = useCallback((command) => {
     setDashboardCommand({ type: command, at: Date.now() });
     handleViewChange('dashboard');
@@ -262,7 +269,7 @@ const ReceptionDashboard = () => {
   const renderContent = () => {
     switch (state.activeView) {
       case 'dashboard': return <DashboardContent onNavigate={handleViewChange} focusRequest={focusRequest} command={dashboardCommand} />;
-      case 'bookings': return <BookingsView />;
+      case 'bookings': return <BookingsView focusBooking={focusBooking} onFocusHandled={() => setFocusBooking(null)} />;
       case 'checkinout': return <CheckInOutView />;
       case 'rooms': return <RoomsView />;
       case 'housekeeping': return <HousekeepingView />;
@@ -299,6 +306,7 @@ const ReceptionDashboard = () => {
           onNavigate={handleViewChange}
           onOpenMessageNotification={handleOpenMessageNotification}
           onOpenRequest={handleOpenRequest}
+          onOpenBooking={handleOpenBooking}
           onCommand={handleCommand}
         />
         {renderContent()}

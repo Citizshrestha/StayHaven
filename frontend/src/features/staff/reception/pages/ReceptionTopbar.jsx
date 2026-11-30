@@ -105,7 +105,7 @@ const initials = (name) => {
  * The bar at the top of every reception page: where you are, search,
  * clock, occupancy, notifications, theme and your profile.
  */
-const ReceptionTopbar = ({ activeView, views = [], onNavigate, onOpenMessageNotification, onOpenRequest, onCommand }) => {
+const ReceptionTopbar = ({ activeView, views = [], onNavigate, onOpenMessageNotification, onOpenRequest, onOpenBooking, onCommand }) => {
   const { isDark, toggleTheme } = useTheme();
   const staffUser = useStaffAuth()?.staffUser || null;
   const { isConnected, subscribe } = useSocket();
@@ -146,8 +146,9 @@ const ReceptionTopbar = ({ activeView, views = [], onNavigate, onOpenMessageNoti
     if (!target) return;
     if (target.view === 'messages') { onOpenMessageNotification?.(n); return; }
     if (target.requestId) { onOpenRequest?.(target.requestId); return; }
+    if (target.bookingId && onOpenBooking) { onOpenBooking({ id: target.bookingId, ref: target.bookingRef }); return; }
     onNavigate?.(target.view);
-  }, [views, onNavigate, onOpenMessageNotification, onOpenRequest]);
+  }, [views, onNavigate, onOpenMessageNotification, onOpenRequest, onOpenBooking]);
 
   const markRead = useCallback(async (n) => {
     if (n.isRead || !n._id) return;

@@ -24,6 +24,8 @@ import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import { getActiveHotelId } from '../../../../core/utils/authSession';
 import ReservationDetail from './ReservationDetail';
 import { NewBookingModalWrapped, ExpressCheckOutModalWrapped, RoomChangeModalWrapped } from './ActionModals';
+import { matchesDateFilter } from '../lib/bookingFilters';
+import { useSocket } from '../../../../core/context/SocketContext';
 
 const getInitials = (fullName, fallback = 'U') => {
   const name = String(fullName || fallback).trim();
@@ -76,7 +78,56 @@ const GuestAvatar = ({ avatar, name, initials }) => {
   );
 };
 
-const BookingsView = () => {
+/** One reservation from the API, shaped for a card. */
+const mapReservation = (b) => {
+  const guestName =
+    b.guest?.name ||
+    b.guest?.fullName ||
+    b.guest?.full_name ||
+    b.guestInfo?.name ||
+    b.guest?.guestName ||
+    'Unknown';
+
+  const avatarRaw =
+    b.guest?.avatar ||
+    b.guest?.avatarUrl ||
+    b.guest?.profilePicture ||
+    null;
+
+  return {
+    id: b.id || b.bookingId || b._id,
+    numericId: parseInt(String(b.id || b.bookingId || '').replace('#BK-', '')) || 0,
+    guest: {
+      name: guestName,
+      email: b.guest?.email || b.guestInfo?.email || '',
+      avatar: normalizeAvatarUrl(avatarRaw),
+      initials: getInitials(guestName, 'U'),
+    },
+    room: {
+      type: b.room?.type || b.room?.roomName || '',
+      number: b.room?.number || b.room?.roomNumber || '',
+    },
+    checkIn: new Date(b.checkIn),
+    checkOut: new Date(b.checkOut),
+    status: b.status === 'Checked-In' ? 'Checked In' : b.status === 'Checked-Out' ? 'Checked Out' : b.status,
+    nights: b.nights || b.durationNights || 1,
+    createdAt: new Date(b.createdAt || b.checkIn),
+    // Needed by the reservation window's actions.
+    _id: b._id,
+    totalAmount: b.totalAmount,
+    paymentStatus: b.paymentStatus,
+    paidAmount: b.paidAmount || 0,
+    guests: b.guests,
+    phone: b.phone || '',
+    specialRequests: b.specialRequests || '',
+    cancellationReason: b.cancellationReason || '',
+    cancelledAt: b.cancelledAt || null,
+    refundText: b.refundText || '',
+    source: b.source || 'web',
+  };
+};
+
+const BookingsView = ({ focusBooking = null, onFocusHandled }) => {
   const [confirm, confirmDialog] = useConfirm();
   const { isDark } = useTheme();
 
@@ -108,61 +159,17 @@ const BookingsView = () => {
     return getActiveHotelId();
   })();
 
-  const loadBookings = async () => {
-    setIsLoading(true);
+  const loadBookings = async ({ quiet = false } = {}) => {
+    if (!quiet) setIsLoading(true);
     setLoadError('');
+    let list = null;
     try {
       const res = await receptionApi.getReservations({ limit: 200 });
       if (res?.success && res.data) {
-        const mapped = res.data.map((b) => {
-          const guestName =
-            b.guest?.name ||
-            b.guest?.fullName ||
-            b.guest?.full_name ||
-            b.guestInfo?.name ||
-            b.guest?.guestName ||
-            'Unknown';
-
-          const avatarRaw =
-            b.guest?.avatar ||
-            b.guest?.avatarUrl ||
-            b.guest?.profilePicture ||
-            null;
-
-          return {
-            id: b.id || b.bookingId || b._id,
-            numericId: parseInt(String(b.id || b.bookingId || '').replace('#BK-', '')) || 0,
-            guest: {
-              name: guestName,
-              email: b.guest?.email || b.guestInfo?.email || '',
-              avatar: normalizeAvatarUrl(avatarRaw),
-              initials: getInitials(guestName, 'U'),
-            },
-            room: {
-              type: b.room?.type || b.room?.roomName || '',
-              number: b.room?.number || b.room?.roomNumber || '',
-            },
-            checkIn: new Date(b.checkIn),
-            checkOut: new Date(b.checkOut),
-            status: b.status === 'Checked-In' ? 'Checked In' : b.status === 'Checked-Out' ? 'Checked Out' : b.status,
-            nights: b.nights || b.durationNights || 1,
-            createdAt: new Date(b.createdAt || b.checkIn),
-            // Needed by the reservation window's actions.
-            _id: b._id,
-            totalAmount: b.totalAmount,
-            paymentStatus: b.paymentStatus,
-            paidAmount: b.paidAmount || 0,
-            guests: b.guests,
-            phone: b.phone || '',
-            specialRequests: b.specialRequests || '',
-            cancellationReason: b.cancellationReason || '',
-            cancelledAt: b.cancelledAt || null,
-            refundText: b.refundText || '',
-            source: b.source || 'web',
-          };
-        });
+        const mapped = res.data.map(mapReservation);
         // Newest booking first (booking codes are random, so they can't be sorted).
-        setBookings(mapped.sort((a, b) => b.createdAt - a.createdAt));
+        list = mapped.sort((a, b) => b.createdAt - a.createdAt);
+        setBookings(list);
       } else {
         setLoadError('Unable to load reservations. Please try again.');
       }
@@ -171,12 +178,26 @@ const BookingsView = () => {
     } finally {
       setIsLoading(false);
     }
+    return list;
   };
 
-  // Load bookings data from API
+  // Load bookings data from API. When opened from a notification, the
+  // focus step below does the loading instead.
   useEffect(() => {
-    loadBookings();
+    if (!focusBooking?.id) loadBookings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Keep the list current while it's open: a booking made or cancelled
+  // elsewhere shows up without a manual refresh.
+  const { subscribe } = useSocket();
+  useEffect(() => {
+    if (!subscribe) return undefined;
+    return subscribe('notification', (n) => {
+      if (String(n?.type || '').startsWith('booking_') && n?.payload?.bookingId) loadBookings({ quiet: true });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subscribe]);
 
   // Close dropdowns when clicking outside
   useEffect(() => {
@@ -217,44 +238,7 @@ const BookingsView = () => {
         }
       }
 
-      if (dateFilter !== 'all') {
-        const now = new Date();
-        const checkIn = new Date(booking.checkIn);
-
-        switch (dateFilter) {
-          case 'today': {
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            const tomorrow = new Date(today);
-            tomorrow.setDate(tomorrow.getDate() + 1);
-            if (checkIn < today || checkIn >= tomorrow) return false;
-            break;
-          }
-          case 'this-week': {
-            const weekStart = new Date(now);
-            weekStart.setDate(now.getDate() - now.getDay());
-            weekStart.setHours(0, 0, 0, 0);
-            const weekEnd = new Date(weekStart);
-            weekEnd.setDate(weekEnd.getDate() + 7);
-            if (checkIn < weekStart || checkIn >= weekEnd) return false;
-            break;
-          }
-          case 'this-month': {
-            const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-            const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-            if (checkIn < monthStart || checkIn > monthEnd) return false;
-            break;
-          }
-          case 'last-month': {
-            const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
-            if (checkIn < lastMonthStart || checkIn > lastMonthEnd) return false;
-            break;
-          }
-          default:
-            break;
-        }
-      }
+      if (!matchesDateFilter(booking.checkIn, dateFilter)) return false;
 
       if (roomFilter !== 'all') {
         if (booking.room.type !== roomFilter) return false;
@@ -274,6 +258,70 @@ const BookingsView = () => {
   useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, statusFilter, dateFilter, roomFilter]);
+
+  // A booking picked from the bell: load the latest list, then show its card.
+  const [pendingFocusId, setPendingFocusId] = useState(null);
+  const [highlightId, setHighlightId] = useState(null);
+  useEffect(() => {
+    if (!focusBooking?.id) return undefined;
+    let alive = true;
+    const wanted = String(focusBooking.id);
+    (async () => {
+      const list = await loadBookings({ quiet: true });
+      let found = list?.some((b) => String(b._id) === wanted);
+      if (!found && focusBooking.ref) {
+        // Older than the bookings the list loads: look it up by its code.
+        try {
+          const res = await receptionApi.getReservations({ search: focusBooking.ref, limit: 10 });
+          const hit = (res?.data || []).map(mapReservation).find((b) => String(b._id) === wanted);
+          if (hit && alive) {
+            setBookings((prev) => (prev.some((b) => String(b._id) === wanted)
+              ? prev
+              : [...prev, hit].sort((a, b) => b.createdAt - a.createdAt)));
+            found = true;
+          }
+        } catch { /* reported below */ }
+      }
+      if (!alive) return;
+      onFocusHandled?.();
+      if (found) setPendingFocusId(wanted);
+      else toast.info('That booking is no longer in the reservations list.');
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusBooking]);
+
+  // Show the booking: clear filters that hide it, then go to its page.
+  // Declared after the page reset above so this page choice wins.
+  useEffect(() => {
+    if (!pendingFocusId) return;
+    const index = filteredBookings.findIndex((b) => String(b._id) === pendingFocusId);
+    if (index === -1) {
+      if (searchQuery || statusFilter !== 'all' || dateFilter !== 'all' || roomFilter !== 'all') {
+        setSearchQuery('');
+        setStatusFilter('all');
+        setDateFilter('all');
+        setRoomFilter('all');
+      } else {
+        setPendingFocusId(null);
+      }
+      return;
+    }
+    setCurrentPage(Math.floor(index / itemsPerPage) + 1);
+    setHighlightId(pendingFocusId);
+    setPendingFocusId(null);
+  }, [pendingFocusId, filteredBookings, searchQuery, statusFilter, dateFilter, roomFilter, itemsPerPage]);
+
+  // Scroll to the highlighted card, then let the highlight fade.
+  useEffect(() => {
+    if (!highlightId) return undefined;
+    const card = document.querySelector(`[data-booking-key="${highlightId}"]`);
+    const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    card?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+    card?.focus?.({ preventScroll: true });
+    const t = setTimeout(() => setHighlightId(null), 5000);
+    return () => clearTimeout(t);
+  }, [highlightId]);
 
   const formatDate = (date) => {
     const options = { month: 'short', day: 'numeric', year: 'numeric' };
@@ -643,7 +691,14 @@ const BookingsView = () => {
 
           <div className="bv-grid-container grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))' }}>
             {paginatedBookings.map((booking) => (
-              <div key={booking.id} className="bv-grid-card p-5 rounded-xl transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5" style={{ position: 'relative' }}>
+              <div
+                key={booking._id || booking.id}
+                data-booking-key={String(booking._id || '')}
+                tabIndex={highlightId === String(booking._id) ? -1 : undefined}
+                aria-current={highlightId === String(booking._id) ? 'true' : undefined}
+                className={`bv-grid-card p-5 rounded-xl transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5${highlightId === String(booking._id) ? ' bv-grid-card--focused' : ''}`}
+                style={{ position: 'relative' }}
+              >
                 <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 10 }}>
                   <input
                     type="checkbox"
