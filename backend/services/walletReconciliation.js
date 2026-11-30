@@ -11,6 +11,7 @@ import { Order } from '../models/order.schema.js';
 import { Invoice } from '../models/invoice.schema.js';
 import { DiningSession } from '../models/diningSession.schema.js';
 import { createLogger } from '../utils/logger.js';
+import { releaseOverdueStays } from './overdueStays.js';
 import { emailConfigured } from '../config/nodemailer.js';
 
 const logger = createLogger('WalletReconciliation');
@@ -139,6 +140,9 @@ export function startWalletReconciliation() {
     // Stay reminder emails to guests (before arrival, check-out day, after the stay).
     try { await guestReminderTick(); }
     catch (err) { logger.error('Guest reminder run failed; next interval will retry', { reason: err?.message }); }
+    // Stays still checked in after their check-out date: check out, free the room.
+    try { await releaseOverdueStays(); }
+    catch (err) { logger.error('Overdue stay release failed; next interval will retry', { reason: err?.message }); }
     finally { running = false; }
   }, 60000);
   timer.unref();

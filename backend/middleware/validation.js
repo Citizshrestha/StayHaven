@@ -151,6 +151,10 @@ export const bookingValidation = {
       .optional({ values: "falsy" })
       .isMongoId()
       .withMessage("Choose a valid room"),
+    body("endPreviousStay")
+      .optional({ values: "falsy" })
+      .isMongoId()
+      .withMessage("That earlier stay could not be found"),
     handleValidationErrors,
   ],
 };
