@@ -564,6 +564,18 @@
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
 }
 
+/* The booking opened from a notification. */
+.bv-grid-card.bv-grid-card--focused {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.25);
+  outline: none;
+}
+
+.bookings-view.dark .bv-grid-card.bv-grid-card--focused {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.3);
+}
+
 .bv-grid-card-header {
   display: flex;
   align-items: center;

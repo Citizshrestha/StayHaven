@@ -41,30 +41,37 @@ export function notificationTarget(n, views = []) {
   if ((n?.type === 'guest_request' || n?.type === 'task_assigned') && p.requestId) {
     return { view: 'dashboard', requestId: String(p.requestId) };
   }
-  if (typeof p.view === 'string' && ok(p.view)) return { view: p.view };
-  const fromUrl = /^\/reception-dashboard#([A-Za-z]+)$/.exec(n?.actionUrl || '')?.[1];
-  if (fromUrl && ok(fromUrl)) return { view: fromUrl };
   let view = null;
-  switch (n?.type) {
-    case 'new_order':
-    case 'order_status':
-    case 'order_delivered':
-      view = 'orders'; break;
-    case 'payment_received':
-    case 'payment_failed':
-    case 'bill_received':
-      view = 'billing'; break;
-    case 'booking_cancelled':
-      view = p.refundId ? 'billing' : 'bookings'; break;
-    case 'booking_confirmed':
-      view = p.stage === 'awaiting_transfer' ? 'billing' : 'bookings'; break;
-    case 'booking_reminder':
-      view = 'bookings'; break;
-    case 'waiter_call':
-    case 'waiter_call_resolved':
-      view = 'restaurantBills'; break;
-    default:
-      view = null;
+  const fromUrl = /^\/reception-dashboard#([A-Za-z]+)$/.exec(n?.actionUrl || '')?.[1];
+  if (typeof p.view === 'string' && ok(p.view)) view = p.view;
+  else if (fromUrl && ok(fromUrl)) view = fromUrl;
+  else {
+    switch (n?.type) {
+      case 'new_order':
+      case 'order_status':
+      case 'order_delivered':
+        view = 'orders'; break;
+      case 'payment_received':
+      case 'payment_failed':
+      case 'bill_received':
+        view = 'billing'; break;
+      case 'booking_cancelled':
+        view = p.refundId ? 'billing' : 'bookings'; break;
+      case 'booking_confirmed':
+        view = p.stage === 'awaiting_transfer' ? 'billing' : 'bookings'; break;
+      case 'booking_reminder':
+        view = 'bookings'; break;
+      case 'waiter_call':
+      case 'waiter_call_resolved':
+        view = 'restaurantBills'; break;
+      default:
+        view = null;
+    }
   }
-  return view && ok(view) ? { view } : null;
+  if (!view || !ok(view)) return null;
+  // A booking notice opens that booking's card, not just the list.
+  if (view === 'bookings' && p.bookingId) {
+    return { view, bookingId: String(p.bookingId), bookingRef: p.bookingRef ? String(p.bookingRef) : '' };
+  }
+  return { view };
 }
