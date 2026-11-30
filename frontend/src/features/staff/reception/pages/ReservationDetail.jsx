@@ -5,6 +5,7 @@ import { CalendarDays, Ban, LogIn, LogOut, Repeat, UserX, X, Phone, Mail, Info }
 import axiosClient from '../../../../core/api/client';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import { bookingRef } from '../../../../core/utils/bookingRef';
+import RoomBlockedPicker from './RoomBlockedPicker';
 
 // One reservation, with what reception can do to it right now:
 //  Pending / Confirmed → check in (from the check-in day), change dates or
@@ -32,6 +33,7 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
   const [reason, setReason] = useState('');
   const [byHotel, setByHotel] = useState(false);
   const [error, setError] = useState('');
+  const [roomProblem, setRoomProblem] = useState(null); // booked room can't take the guest
   const closeRef = useRef(null);
 
   useEffect(() => {
@@ -63,7 +65,27 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
     }
   };
 
-  const checkIn = () => run(async () => { await receptionApi.performCheckIn(booking._id); return `${booking.guest.name} checked in to room ${booking.room.number}`; });
+  // Check-in. If the booked room is still taken (or not clean), the reply
+  // says why and lists free rooms; the desk can pick one and try again.
+  const checkIn = async (roomId, roomNumber) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await receptionApi.performCheckIn(booking._id, roomId ? { roomId } : {});
+      toast.success(res?.movedFrom
+        ? `${booking.guest.name} checked in to room ${roomNumber || res?.data?.room?.roomNumber} (moved from room ${res.movedFrom})`
+        : `${booking.guest.name} checked in to room ${booking.room.number}`);
+      onChanged();
+      onClose();
+    } catch (e) {
+      const data = e?.response?.data;
+      if (String(data?.code || '').startsWith('ROOM_')) setRoomProblem(data);
+      else setError(errMsg(e, 'That did not work. Please try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
   const saveDates = () => {
     if (!dates.checkIn || !dates.checkOut || dates.checkOut <= dates.checkIn) { setError('Check-out must be after check-in'); return; }
     const n = Number(dates.guests);
@@ -166,13 +188,16 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
               )}
             </div>
           )}
+          {mode === 'view' && roomProblem && <RoomBlockedPicker problem={roomProblem} busy={busy} onPick={checkIn} />}
           {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         </div>
 
         <div className="sticky bottom-0 flex flex-wrap gap-2 px-5 py-4 border-t border-(--border-primary,#e2e8f0) bg-(--bg-card,#fff)">
           {mode === 'view' && upcoming && (
             <>
-              {arrivalDue && <button type="button" disabled={busy} onClick={checkIn} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white disabled:opacity-60"><LogIn size={16} />Check in</button>}
+              {arrivalDue && (roomProblem
+                ? <button type="button" disabled={busy} onClick={() => checkIn()} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 px-4 text-sm font-semibold text-emerald-700 disabled:opacity-60"><LogIn size={16} />Try room {booking.room.number} again</button>
+                : <button type="button" disabled={busy} onClick={() => checkIn()} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white disabled:opacity-60"><LogIn size={16} />Check in</button>)}
               <button type="button" disabled={busy} onClick={() => { setMode('dates'); setError(''); }} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 dark:text-slate-200"><CalendarDays size={16} />Change dates</button>
               {arrivalDue && <button type="button" disabled={busy} onClick={() => { setMode('noshow'); setReason(''); setError(''); }} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 dark:text-slate-200"><UserX size={16} />No-show</button>}
               <button type="button" disabled={busy} onClick={() => { setMode('cancel'); setReason(''); setError(''); }} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-4 text-sm font-semibold text-red-600"><Ban size={16} />Cancel booking</button>

@@ -131,7 +131,6 @@ import {
   approveBankTransferPayment,
   rejectBankTransferPayment,
 } from "../controllers/bankTransferController.js";
-import { preventDoubleCheckIn } from "../middleware/conflictResolution.js";
 import { csrfProtection } from "../middleware/csrf.js";
 import { attachReceptionScope } from "../controllers/receptionScope.js";
 import { listHotelRefunds, markRefundReturned } from "../controllers/hotelRefundController.js";
@@ -204,7 +203,8 @@ router.get(
   getTodayDepartures
 );
 
-// Check-in with idempotency guard and optimistic locking
+// Check-in with idempotency guard and optimistic locking. The room is
+// claimed inside performCheckIn's transaction, by who is checked in to it.
 router.post(
   "/bookings/:bookingId/check-in",
   receptionWriteLimiter,
@@ -212,7 +212,6 @@ router.post(
   idempotencyGuard,
   bookingValidation.checkIn,
   validateCheckIn,
-  preventDoubleCheckIn,
   performCheckIn
 );
 
