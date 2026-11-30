@@ -24,6 +24,7 @@ import {
   Send
 } from 'lucide-react';
 import * as receptionApi from '../../../../core/api/services/reception.service';
+import RoomBlockedPicker from './RoomBlockedPicker';
 import { toast } from 'react-toastify';
 import './CheckInOutView.css';
 import { bookingRef } from '../../../../core/utils/bookingRef';
@@ -46,6 +47,7 @@ const CheckInOutView = () => {
   const [showModal, setShowModal] = useState(false);
   const [actionType, setActionType] = useState(null);
   const [processingAction, setProcessingAction] = useState(false);
+  const [roomProblem, setRoomProblem] = useState(null); // booked room can't take the guest
   const [loadError, setLoadError] = useState('');
   const [selectedBookingIds, setSelectedBookingIds] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
@@ -298,13 +300,15 @@ const CheckInOutView = () => {
     }
     setSelectedGuest(item);
     setActionType(type);
+    setRoomProblem(null);
     setSendCommunication(false);
     setTemplateCustomBody('');
     setSelectedTemplateKey(type === 'checkout' ? 'checkout_thankyou' : 'checkin_welcome');
     setShowModal(true);
   };
 
-  const processAction = async () => {
+  const processAction = async (roomId, roomNumber) => {
+    let keepOpen = false;
     // Edge case guards
     if (actionType === 'checkin' && selectedGuest.status === 'checked-in') {
       toast.info('This guest is already checked in.', {
@@ -334,13 +338,16 @@ const CheckInOutView = () => {
     setProcessingAction(true);
     try {
       if (actionType === 'checkin') {
-        await receptionApi.performCheckIn(selectedGuest.recordId || selectedGuest.id);
+        const res = await receptionApi.performCheckIn(selectedGuest.recordId || selectedGuest.id, roomId ? { roomId } : {});
+        const movedTo = res?.movedFrom ? (roomNumber || res?.data?.room?.roomNumber) : null;
         setData(prev => ({
           ...prev,
           arrivals: prev.arrivals.map(a =>
-            a.id === selectedGuest.id ? { ...a, status: 'checked-in' } : a
+            a.id === selectedGuest.id ? { ...a, status: 'checked-in', ...(movedTo ? { room: movedTo, roomNumber: movedTo } : {}) } : a
           )
         }));
+        if (movedTo) toast.success(`Checked in to room ${movedTo} (moved from room ${res.movedFrom})`, { theme: isDark ? 'dark' : 'light' });
+        setRoomProblem(null);
       } else {
         await receptionApi.performCheckOut(selectedGuest.recordId || selectedGuest.id);
         setData(prev => ({
@@ -373,6 +380,12 @@ const CheckInOutView = () => {
         }
       }
     } catch (err) {
+      // The booked room is still taken or not clean: say why and offer free rooms.
+      if (actionType === 'checkin' && String(err.response?.data?.code || '').startsWith('ROOM_')) {
+        keepOpen = true;
+        setRoomProblem(err.response.data);
+        return;
+      }
       toast.error(err.response?.data?.message || `Failed to ${actionType === 'checkin' ? 'check in' : 'check out'} guest. Please try again.`, {
         autoClose: 4000,
         hideProgressBar: false,
@@ -383,10 +396,12 @@ const CheckInOutView = () => {
       });
     } finally {
       setProcessingAction(false);
-      setShowModal(false);
-      setSelectedGuest(null);
-      setSendCommunication(false);
-      setTemplateCustomBody('');
+      if (!keepOpen) {
+        setShowModal(false);
+        setSelectedGuest(null);
+        setSendCommunication(false);
+        setTemplateCustomBody('');
+      }
     }
   };
 
@@ -898,6 +913,12 @@ const CheckInOutView = () => {
               )}
             </div>
 
+            {roomProblem && actionType === 'checkin' && (
+              <div className="mb-4">
+                <RoomBlockedPicker problem={roomProblem} busy={processingAction} onPick={(id, number) => processAction(id, number)} />
+              </div>
+            )}
+
             <div className="cio-modal-footer flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-700">
               <button
                 className="cio-modal-btn secondary px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200"
@@ -908,7 +929,7 @@ const CheckInOutView = () => {
               </button>
               <button
                 className={`cio-modal-btn primary ${actionType} flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200`}
-                onClick={processAction}
+                onClick={() => processAction()}
                 disabled={processingAction || sendingCommunication}
               >
                 {processingAction ? (
@@ -924,7 +945,7 @@ const CheckInOutView = () => {
                 ) : (
                   <>
                     {actionType === 'checkin' ? <LogIn size={16} /> : <LogOut size={16} />}
-                    Confirm {actionType === 'checkin' ? 'Check-In' : 'Check-Out'}
+                    {actionType === 'checkin' && roomProblem ? 'Try booked room again' : `Confirm ${actionType === 'checkin' ? 'Check-In' : 'Check-Out'}`}
                   </>
                 )}
               </button>

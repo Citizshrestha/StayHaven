@@ -147,6 +147,10 @@ export const bookingValidation = {
       .optional()
       .isInt()
       .withMessage("Version must be an integer"),
+    body("roomId")
+      .optional({ values: "falsy" })
+      .isMongoId()
+      .withMessage("Choose a valid room"),
     handleValidationErrors,
   ],
 };
