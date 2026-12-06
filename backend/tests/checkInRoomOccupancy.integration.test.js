@@ -175,27 +175,32 @@ test('check-in: stale room label, guest still in the room, moving rooms, races',
     assert.equal(direct.body.code, 'ROOM_PREVIOUS_STAY_CHANGED', 'refused even without the route guard');
     assert.equal((await Booking.findById(stranger._id).lean()).status, 'Checked-In');
 
-    // 11. A stay past its check-out date is checked out automatically and its room freed.
+    // 11. Past the check-out date: checked out automatically only if nothing is owed.
     const r14 = await room(14, { status: 'occupied' });
     const gone = await booking(r14, { checkIn: new Date(TODAY.getTime() - 48 * H), checkOut: new Date(TODAY.getTime() - 24 * H), status: 'Checked-In',
       paymentStatus: 'unpaid', paidAmount: 0, totalAmount: 800, guestInfo: { name: 'Overdue Guest' }, confirmationCode: 'SH-OVERDUE' });
-    const r15 = await room(15, { status: 'occupied' });       // overdue stay, but someone else is in now
+    const r15 = await room(15, { status: 'occupied' });       // paid overdue stay, but someone else is in now
     const old15 = await booking(r15, { checkIn: new Date(TODAY.getTime() - 48 * H), checkOut: new Date(TODAY.getTime() - 24 * H), status: 'Checked-In', guestInfo: { name: 'Old' } });
     await booking(r15, { status: 'Checked-In', guestInfo: { name: 'Current' } });
+    const r16 = await room(16, { status: 'occupied' });       // paid overdue stay, room free after
+    const paid16 = await booking(r16, { checkIn: new Date(TODAY.getTime() - 48 * H), checkOut: new Date(TODAY.getTime() - 24 * H), status: 'Checked-In', guestInfo: { name: 'Paid Guest' } });
     const dep = await new Promise((resolve) => getTodayDepartures({ query: {}, user: desk, params: {} }, respond(resolve)));
     assert.equal(dep.status, 200, dep.body.message);
-    const goneAfter = await Booking.findById(gone._id).lean();
-    assert.equal(goneAfter.status, 'Checked-Out');
-    assert.match(goneAfter.specialRequests, /Auto check-out/);
-    assert.equal(goneAfter.paymentStatus, 'unpaid', 'what they owe stays on the booking');
-    assert.equal((await Room.findById(r14._id).lean()).status, 'available', 'room is free again');
+    // Owes money: kept in, room stays occupied, desk told, still on the departures list as overdue.
+    assert.equal((await Booking.findById(gone._id).lean()).status, 'Checked-In');
+    assert.equal((await Room.findById(r14._id).lean()).status, 'occupied');
+    const held = await Notification.findOne({ 'payload.bookingId': String(gone._id) }).lean();
+    assert.match(held.title, /Past check-out, still owes: Overdue Guest/);
+    assert.match(held.message, /Rs\s?800 to pay/);
+    const listed = dep.body.data.find((d) => String(d._id) === String(gone._id));
+    assert.ok(listed && listed.overdue, 'on Check-In / Out as overdue');
+    // Paid: checked out, room freed (unless someone else is in it).
+    assert.equal((await Booking.findById(paid16._id).lean()).status, 'Checked-Out');
+    assert.match((await Booking.findById(paid16._id).lean()).specialRequests, /Auto check-out/);
+    assert.equal((await Room.findById(r16._id).lean()).status, 'available');
     assert.equal((await Booking.findById(old15._id).lean()).status, 'Checked-Out');
     assert.equal((await Room.findById(r15._id).lean()).status, 'occupied', "another guest's room stays occupied");
-    const notice = await Notification.findOne({ 'payload.bookingId': String(gone._id) }).lean();
-    assert.ok(notice, 'the desk is told');
-    assert.match(notice.title, /Checked out automatically: Overdue Guest/);
-    assert.match(notice.message, /Rs\s?800/);
-    assert.ok(!dep.body.data.some((d) => String(d._id) === String(gone._id) && d.status === 'in-room'));
+    assert.match((await Notification.findOne({ 'payload.bookingId': String(paid16._id) }).lean()).title, /Checked out automatically: Paid Guest/);
     // Due out today: left for the desk.
     assert.equal((await Booking.findById(owing._id).lean()).status, 'Checked-In');
 
@@ -204,29 +209,36 @@ test('check-in: stale room label, guest still in the room, moving rooms, races',
     assert.equal(list.status, 200, list.body.message);
     assert.equal(list.body.data.booked.roomNumber, '8');
     assert.equal(list.body.data.booked.ready, false);
-    assert.ok(list.body.data.rooms.some((r) => r.roomNumber === '14'), 'a room freed by the release can be chosen');
+    assert.ok(list.body.data.rooms.some((r) => r.roomNumber === '16'), 'a room freed by the release can be chosen');
+    assert.ok(!list.body.data.rooms.some((r) => r.roomNumber === '14'), 'a room whose guest still owes is not offered');
     assert.ok(!list.body.data.rooms.some((r) => r.roomNumber === '15'));
-    const chosen = await checkIn(b8._id, { roomId: String(r14._id) });
+    const chosen = await checkIn(b8._id, { roomId: String(r16._id) });
     assert.equal(chosen.status, 200, chosen.body.message);
     assert.equal(chosen.body.movedFrom, '8');
 
-    // 13. Many stays released at once (first run after shipping): one summary notice, not one each.
+    // 13. Many at once (first run after shipping): one summary notice each way, not one per stay.
     const { releaseOverdueStays } = await import('../services/overdueStays.js');
     const hotel2 = await Hotel.create({ name: 'Busy Hotel', description: 'fixture', category: 'Hotel', starRating: 3, owner: owner._id, company,
       location: { city: 'Kathmandu', address: 'y' }, contact: { phone: '9800000001', email: 'b@ci.test' }, images: ['https://ci.invalid/b.jpg'],
       priceRange: { min: 1, max: 2 }, status: 'approved', isActive: true });
-    for (let n = 0; n < 4; n += 1) {
+    for (let n = 0; n < 8; n += 1) {
+      const owes = n < 4;
       const r = await Room.create({ hotel: hotel2._id, company, roomName: `B${n}`, roomNumber: `B${n}`, type: 'double', price: 500, status: 'occupied' });
       await Booking.create({ hotel: hotel2._id, company, room: r._id, checkIn: new Date(TODAY.getTime() - 72 * H), checkOut: new Date(TODAY.getTime() - 48 * H),
-        guests: { adults: 1, children: 0 }, totalAmount: 500, paidAmount: 0, paymentStatus: 'unpaid', status: 'Checked-In', guestInfo: { name: `Old ${n}` } });
+        guests: { adults: 1, children: 0 }, totalAmount: 500, paidAmount: owes ? 0 : 500, paymentStatus: owes ? 'unpaid' : 'paid', status: 'Checked-In', guestInfo: { name: `Old ${n}` } });
     }
     const swept = await releaseOverdueStays({ hotelId: hotel2._id });
-    assert.equal(swept.released, 4);
-    assert.equal(await Notification.countDocuments({ 'payload.hotelId': String(hotel2._id), title: /Checked out automatically:/ }), 0, 'no flood of single notices');
-    const summary = await Notification.findOne({ 'payload.hotelId': String(hotel2._id), title: '4 stays checked out automatically' }).lean();
-    assert.ok(summary, 'one summary notice');
-    assert.match(summary.message, /still owe Rs\s?2,000/);
+    assert.deepEqual(swept, { released: 4, held: 4 });
+    const h2 = { 'payload.hotelId': String(hotel2._id) };
+    assert.equal(await Notification.countDocuments({ ...h2, title: /^(Checked out automatically|Past check-out, still owes):/ }), 0, 'no flood of single notices');
+    assert.ok(await Notification.findOne({ ...h2, title: '4 stays checked out automatically' }).lean());
+    const owingSummary = await Notification.findOne({ ...h2, title: '4 guests past check-out still owe money' }).lean();
+    assert.ok(owingSummary);
+    assert.match(owingSummary.message, /Rs\s?2,000 in total/);
     assert.equal(await Room.countDocuments({ hotel: hotel2._id, status: 'available' }), 4);
-    assert.equal((await releaseOverdueStays({ hotelId: hotel2._id })).released, 0, 'running again changes nothing');
+    assert.equal(await Room.countDocuments({ hotel: hotel2._id, status: 'occupied' }), 4);
+    const before = await Notification.countDocuments(h2);
+    assert.deepEqual(await releaseOverdueStays({ hotelId: hotel2._id }), { released: 0, held: 4 });
+    assert.equal(await Notification.countDocuments(h2), before, 'running again sends nothing new');
   });
 });
