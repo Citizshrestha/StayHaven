@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { toast } from 'react-toastify';
 import { Banknote, CreditCard, Loader2, Smartphone, Landmark, X } from 'lucide-react';
 import { recordBookingPayment } from '../../../../core/api/services/reception.service';
+import { newIdempotencyKey } from '../../../../core/api/services/dining.service';
 
 const METHODS = [
   { value: 'cash', label: 'Cash', icon: Banknote },
@@ -22,6 +23,10 @@ export function TakePaymentDialog({ bookingId, guestName, roomNumber, roomDue, o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const amountRef = useRef(null);
+  // One key per payment: kept when retrying after an error or lost response,
+  // replaced when the details change, so the server never records it twice.
+  const keyRef = useRef(newIdempotencyKey('desk'));
+  useEffect(() => { keyRef.current = newIdempotencyKey('desk'); }, [amount, method, reference]);
 
   useEffect(() => {
     amountRef.current?.focus();
@@ -39,7 +44,8 @@ export function TakePaymentDialog({ bookingId, guestName, roomNumber, roomDue, o
     setBusy(true);
     setError('');
     try {
-      const res = await recordBookingPayment(bookingId, { amount: value, method, reference: reference.trim() || undefined });
+      const res = await recordBookingPayment(bookingId, { amount: value, method, reference: reference.trim() || undefined }, { idempotencyKey: keyRef.current });
+      keyRef.current = newIdempotencyKey('desk');
       toast.success(res?.message || 'Payment recorded.');
       onPaid?.(res?.data);
       onClose();

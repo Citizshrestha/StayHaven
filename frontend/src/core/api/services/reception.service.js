@@ -23,9 +23,21 @@ export const getCheckInRooms = (bookingId) => axiosClient.get(`${BASE}/bookings/
 export const performCheckIn = (bookingId, body = {}) => axiosClient.post(`${BASE}/bookings/${bookingId}/check-in`, body).then(r => r.data);
 // body: { allowOutstanding, reason } when a manager lets the guest leave with money due.
 export const performCheckOut = (bookingId, body = {}) => axiosClient.post(`${BASE}/bookings/${bookingId}/check-out`, body).then(r => r.data);
-// Records a room payment taken at the desk.
-export const recordBookingPayment = (bookingId, { amount, method, reference }) =>
-  axiosClient.post(`${BASE}/bookings/${bookingId}/payments`, { amount, method, reference }).then(r => r.data);
+// Records a room payment taken at the desk. `idempotencyKey`: one per payment
+// attempt, reused when retrying it, so a retry never records it twice.
+export const recordBookingPayment = (bookingId, { amount, method, reference }, { idempotencyKey } = {}) =>
+  axiosClient.post(`${BASE}/bookings/${bookingId}/payments`, { amount, method, reference },
+    idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined).then(r => r.data);
+// Refunds of payments taken at the hotel. A request creates a pending refund
+// linked to the payment; a manager approves or rejects it from the queue,
+// which comes one page at a time: pass the previous page's nextCursor.
+export const requestPaymentRefund = (transactionId, { amount, reason } = {}, { idempotencyKey } = {}) =>
+  axiosClient.post(`${BASE}/payments/${encodeURIComponent(transactionId)}/refund`, { amount, reason },
+    { params: withHotelParam(), ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}) }).then(r => r.data);
+export const getPendingPaymentRefunds = ({ cursor, limit } = {}) =>
+  axiosClient.get(`${BASE}/payments/refunds/pending`, { params: withHotelParam({ ...(cursor ? { cursor } : {}), ...(limit ? { limit } : {}) }) }).then(r => r.data);
+export const decidePaymentRefund = (refundId, action, rejectionReason) =>
+  axiosClient.post(`${BASE}/payments/refunds/approve`, { refundId, action, ...(rejectionReason ? { rejectionReason } : {}) }, { params: withHotelParam() }).then(r => r.data);
 // Stays that still owe money (room and/or room service).
 export const getStaysDue = () =>
   axiosClient.get(`${BASE}/billing/stays-due`, { params: withHotelParam() }).then(r => r.data);

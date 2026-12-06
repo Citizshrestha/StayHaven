@@ -35,10 +35,17 @@ const schema = new mongoose.Schema({
   checkCount: { type: Number, default: 0 },
   reviewReason: String,
   notificationPending: { type: Boolean, default: false },
+  // Delivery lease: the worker holding notificationClaimId sends the notices
+  // until notificationClaimUntil; if it dies, another takes over after that.
+  notificationClaimId: String,
+  notificationClaimUntil: Date,
+  // Channels already delivered ("<status>:<channel>"), so a retry skips them.
+  notificationsSent: { type: [String], default: undefined },
 }, { timestamps: true });
 schema.index({ user: 1, idempotencyKey: 1 }, { unique: true });
 schema.index({ gateway: 1, environment: 1, providerReference: 1 }, { unique: true, partialFilterExpression: { providerReference: { $type: 'string' } } });
 schema.index({ gateway: 1, environment: 1, providerTransactionId: 1 }, { unique: true, partialFilterExpression: { providerTransactionId: { $type: 'string' } } });
 schema.index({ activeTarget: 1 }, { unique: true, partialFilterExpression: { activeTarget: { $type: 'string' } } });
 schema.index({ status: 1, nextCheckAt: 1 });
+schema.index({ notificationPending: 1, notificationClaimUntil: 1 }, { partialFilterExpression: { notificationPending: true } });
 export const WalletPaymentAttempt = mongoose.model('WalletPaymentAttempt', schema);

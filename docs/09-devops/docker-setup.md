@@ -104,7 +104,9 @@ docker compose -f docker-compose.dev.yml up --build
 
 1. Create a gitignored production env file (e.g. `.env.docker.prod`) with:
    - Strong, distinct 64+ character `JWT_SECRET`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`
-   - Strong `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD` and matching `MONGODB_URI` (or MongoDB Atlas URI)
+   - Strong `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD` and matching `MONGODB_URI` (or MongoDB Atlas URI). For the bundled MongoDB the URI must end in `?authSource=admin&replicaSet=rs0`
+
+> **Transactions need a replica set.** Wallet payments, desk payments, check-in and refunds use multi-document transactions, so the bundled MongoDB runs as a single-node replica set (`rs0`) with authentication. Its key file is created once in the config volume by `docker/mongo/replica-entrypoint.sh`, and the healthcheck (`docker/mongo/replica-health.js`) initiates the set on first start and turns healthy only once the node is a writable primary; the API waits for that. An external `MONGODB_URI` (Atlas or your own replica set) is used as-is. The API refuses a standalone MongoDB in production. To connect from the host machine, add `directConnection=true` to the URI.
    - HTTPS origins for `CLIENT_URL`, `FRONTEND_URL`, and `VITE_API_BASE_URL`
    - Live payment keys (Khalti, eSewa)
 2. Start the stack behind your TLS reverse proxy (Caddy, Traefik, Nginx + Certbot, or cloud load balancer):

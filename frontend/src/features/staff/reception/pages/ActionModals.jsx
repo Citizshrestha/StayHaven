@@ -962,7 +962,8 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
       let payment = null;
       if (formData.paidNow && formData.paymentMethod !== 'company' && booking?._id && Number(booking.totalAmount) > 0) {
         try {
-          await recordBookingPayment(booking._id, { amount: Number(booking.totalAmount), method: formData.paymentMethod });
+          // Keyed to the new booking: a repeat of this step can't record the payment twice.
+          await recordBookingPayment(booking._id, { amount: Number(booking.totalAmount), method: formData.paymentMethod }, { idempotencyKey: `walkin-pay-${booking._id}` });
           payment = { ok: true };
         } catch (payErr) {
           payment = { ok: false, message: payErr.response?.data?.message || 'The payment could not be recorded.' };

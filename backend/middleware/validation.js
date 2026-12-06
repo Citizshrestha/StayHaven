@@ -191,15 +191,14 @@ export const paymentValidation = {
     handleValidationErrors,
   ],
 
+  // POST /payments/:id/refund: the payment is in the URL; amount defaults to
+  // everything still refundable on it.
   refund: [
-    body("transactionId")
-      .notEmpty()
-      .withMessage("Transaction ID is required")
+    param("id")
       .isMongoId()
-      .withMessage("Invalid transaction ID"),
+      .withMessage("Invalid payment id"),
     body("amount")
-      .notEmpty()
-      .withMessage("Amount is required")
+      .optional({ values: "falsy" })
       .isFloat({ min: 0.01, max: 1000000 })
       .withMessage("Amount must be between 0.01 and 1,000,000"),
     body("reason")

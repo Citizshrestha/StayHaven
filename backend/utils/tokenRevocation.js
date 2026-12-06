@@ -2,11 +2,14 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { RevokedToken } from "../models/revokedToken.schema.js";
 import { getAccessTokenSecret } from "./tokenUtils.js";
+import { announceSessionRevoked } from "./accessEvents.js";
 
 // Access tokens last 24 hours and are stateless, so signing out has to record
 // the exact token to stop it working before then.
 
-const hashOf = (token) => crypto.createHash("sha256").update(String(token)).digest("hex");
+/** sha256 of a token: how revoked tokens and live sockets are matched. */
+export const tokenHashOf = (token) => crypto.createHash("sha256").update(String(token)).digest("hex");
+const hashOf = tokenHashOf;
 
 /** The access token a request carries (Bearer header first, then the cookie). */
 export const accessTokenFrom = (req) => {
@@ -31,6 +34,8 @@ export const revokeAccessToken = async (token) => {
       { $setOnInsert: { tokenHash: hashOf(token), expiresAt: new Date(decoded.exp * 1000) } },
       { upsert: true },
     );
+    // Live sockets opened with this token are closed too (see config/socket.js).
+    announceSessionRevoked(token);
     return true;
   } catch {
     return false;

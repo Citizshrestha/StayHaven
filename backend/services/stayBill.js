@@ -4,6 +4,7 @@
 // own, so the notice states the stay's whole balance (room + room service).
 
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import { Booking } from '../models/booking.schema.js';
 import { Invoice } from '../models/invoice.schema.js';
 import { Hotel } from '../models/hotel.schema.js';
@@ -39,7 +40,7 @@ export async function ensureStayInvoice(booking) {
   const guestId = await ensureBookingGuest(booking);
   if (!guestId) throw new AppError('This booking has no guest record, so no bill can be made for it.', 409);
   const quote = booking.priceBreakdown?.totalPaisa != null ? booking.priceBreakdown : null;
-  return Invoice.create({
+  const created = await Invoice.create({
     invoiceId: `INV-${crypto.randomUUID()}`,
     hotel: booking.hotel?._id || booking.hotel,
     company: booking.company,
@@ -63,6 +64,15 @@ export async function ensureStayInvoice(booking) {
     balance,
     status: paid > 0 ? 'partial' : 'pending',
   });
+  // Two requests can both find no invoice and both create one. Every caller
+  // keeps the oldest (lowest id) and the others remove their own copy, so a
+  // stay always ends up with one bill before any payment is taken off it.
+  const all = await Invoice.find({ booking: booking._id, status: { $ne: 'refunded' } }).select('_id').sort({ _id: 1 }).lean();
+  if (all.length > 1 && String(all[0]._id) !== String(created._id)) {
+    await Invoice.deleteOne({ _id: created._id, paid: created.paid, balance: created.balance });
+    return Invoice.findById(all[0]._id);
+  }
+  return created;
 }
 
 /**
@@ -160,11 +170,43 @@ const METHOD_LABEL = { cash: 'cash', card: 'card', esewa: 'eSewa', khalti: 'Khal
  * stay's invoice (created if needed), the booking and the payments ledger,
  * then tells the guest in their app.
  */
-export async function recordDeskPayment({ bookingId, scope, amount, method, reference, staff }) {
+/**
+ * The payment already recorded under this operation key, as recordDeskPayment
+ * returns it, or null. A key reused for a different payment is refused.
+ */
+async function replayDeskPayment({ operationKey, bookingId, value }) {
+  const { PaymentTransaction } = await import('../models/paymentTransaction.schema.js');
+  const txn = await PaymentTransaction.findOne({ operationKey });
+  if (!txn) return null;
+  if (String(txn.booking) !== String(bookingId) || r2(txn.amount) !== value) {
+    throw new AppError('This payment was already recorded with different details. Refresh and try again.', 409);
+  }
+  const invoice = await Invoice.findById(txn.invoice);
+  const balance = Math.max(0, r2(invoice?.balance));
+  return { invoice, transaction: txn, fullyPaid: balance <= 0, roomBalance: balance, replayed: true };
+}
+
+/**
+ * Records a room payment taken at the desk. The invoice, the booking and the
+ * ledger row are written in one transaction: all of them or none. With an
+ * operationKey, a retry of the same payment (double click, lost response,
+ * restart, another server) returns the payment already recorded instead of
+ * taking it twice.
+ */
+export async function recordDeskPayment({ bookingId, scope, amount, method, reference, staff, operationKey = null }) {
   const value = r2(amount);
   if (!(value > 0)) throw new AppError('Enter the amount received.', 400);
   if (!DESK_METHODS[method]) throw new AppError('Choose how the guest paid.', 400);
   const ref = String(reference || '').trim().slice(0, 100);
+  const opKey = operationKey ? String(operationKey).slice(0, 300) : null;
+
+  if (opKey) {
+    const done = await replayDeskPayment({ operationKey: opKey, bookingId, value });
+    if (done) {
+      if (!scope(done.invoice?.hotel)) throw new AppError('Booking not found', 404);
+      return done;
+    }
+  }
 
   const booking = await Booking.findById(bookingId).populate('room', 'roomNumber roomName type');
   if (!booking || !scope(booking.hotel)) throw new AppError('Booking not found', 404);
@@ -176,32 +218,51 @@ export async function recordDeskPayment({ bookingId, scope, amount, method, refe
   if (!invoice || r2(invoice.balance) <= 0) throw new AppError('The room is already paid.', 409);
   if (value > r2(invoice.balance)) throw new AppError(`That's more than the room still owes (${money(invoice.balance)}).`, 400);
 
-  // Take the money off the invoice only if it still owes at least this much,
-  // so two clicks or two desks can't record it twice.
-  const updated = await Invoice.findOneAndUpdate(
-    { _id: invoice._id, balance: { $gte: value } },
-    { $inc: { paid: value, balance: -value } },
-    { new: true },
-  );
-  if (!updated) throw new AppError('The balance changed meanwhile. Check it and try again.', 409);
-  const fullyPaid = r2(updated.balance) <= 0;
-  updated.balance = Math.max(0, r2(updated.balance));
-  updated.status = fullyPaid ? 'paid' : 'partial';
-  if (fullyPaid) updated.paidAt = new Date();
-  updated.paymentMethod = DESK_METHODS[method];
-  await updated.save({ validateBeforeSave: false });
-
-  const paidAmount = r2((Number(booking.paidAmount) || 0) + value);
-  await Booking.updateOne({ _id: booking._id }, {
-    $set: { paidAmount, paymentStatus: fullyPaid || paidAmount >= r2(booking.totalAmount) ? 'paid' : 'partial', ...(fullyPaid ? { paidAt: new Date() } : {}) },
-  });
-
   const { PaymentTransaction } = await import('../models/paymentTransaction.schema.js');
-  const txn = await PaymentTransaction.create({
-    hotel: booking.hotel, company: booking.company, booking: booking._id, invoice: updated._id, guest: updated.guest,
-    type: 'capture', amount: value, method, reference: ref || `DESK-${Date.now()}`, status: 'captured', collectedBy: 'hotel',
-    processedBy: staff?._id, processedByName: staff?.fullname,
-  });
+  let updated;
+  let txn;
+  let fullyPaid;
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      // Take the money off the invoice only if it still owes at least this
+      // much, so two clicks or two desks can't overpay it.
+      updated = await Invoice.findOneAndUpdate(
+        { _id: invoice._id, balance: { $gte: value } },
+        { $inc: { paid: value, balance: -value } },
+        { new: true, session },
+      );
+      if (!updated) throw new AppError('The balance changed meanwhile. Check it and try again.', 409);
+      fullyPaid = r2(updated.balance) <= 0;
+      updated.balance = Math.max(0, r2(updated.balance));
+      updated.status = fullyPaid ? 'paid' : 'partial';
+      if (fullyPaid) updated.paidAt = new Date();
+      updated.paymentMethod = DESK_METHODS[method];
+      await updated.save({ session, validateBeforeSave: false });
+
+      const current = await Booking.findById(booking._id).select('paidAmount totalAmount').session(session).lean();
+      const paidAmount = r2((Number(current?.paidAmount) || 0) + value);
+      await Booking.updateOne({ _id: booking._id }, {
+        $set: { paidAmount, paymentStatus: fullyPaid || paidAmount >= r2(current?.totalAmount) ? 'paid' : 'partial', ...(fullyPaid ? { paidAt: new Date() } : {}) },
+      }, { session });
+
+      [txn] = await PaymentTransaction.create([{
+        hotel: booking.hotel, company: booking.company, booking: booking._id, invoice: updated._id, guest: updated.guest,
+        type: 'capture', amount: value, method, reference: ref || `DESK-${Date.now()}`, status: 'captured', collectedBy: 'hotel',
+        processedBy: staff?._id, processedByName: staff?.fullname,
+        ...(opKey ? { operationKey: opKey } : {}),
+      }], { session });
+    });
+  } catch (err) {
+    // The same payment committed at the same moment by another request: return that one.
+    if (opKey && err?.code === 11000 && /operationKey/.test(String(err?.message))) {
+      const done = await replayDeskPayment({ operationKey: opKey, bookingId, value });
+      if (done) return done;
+    }
+    throw err;
+  } finally {
+    await session.endSession();
+  }
 
   const hotel = await Hotel.findById(booking.hotel).select('name').lean();
   const email = String(booking.guestInfo?.email || '').trim().toLowerCase();

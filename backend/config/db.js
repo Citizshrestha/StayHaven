@@ -100,6 +100,16 @@ if (
     }
 }
 
+/**
+ * Whether the connected deployment can run multi-document transactions
+ * (a replica set, or a sharded cluster via mongos). Wallet payments, desk
+ * payments, check-in and refunds all need them; a standalone server can't.
+ */
+export const supportsTransactions = async (connection = mongoose.connection) => {
+    const hello = await connection.db.admin().command({ hello: 1 });
+    return Boolean(hello.setName || hello.msg === "isdbgrid");
+};
+
 const connectDB = async () => {
     const isProduction = process.env.NODE_ENV === "production";
 
@@ -147,6 +157,16 @@ const connectDB = async () => {
         mongoose.set('maxTimeMS', 10000); // 10 seconds for all queries
 
         logger.info("MongoDB Connected Successfully");
+
+        if (!(await supportsTransactions())) {
+            const message = "MongoDB is a standalone server, so payments, check-in and refunds can't use transactions. "
+                + "Use a replica set: Atlas, the bundled Docker MongoDB (?replicaSet=rs0), or start mongod with --replSet.";
+            if (isProduction) {
+                await mongoose.disconnect();
+                throw new Error(message);
+            }
+            logger.error(message);
+        }
 
         // Demo data is never written on boot. Use `npm run seed` against a
         // disposable database instead (see backend/seed/).

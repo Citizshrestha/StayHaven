@@ -9,22 +9,31 @@
 services:
   mongodb:
     image: mongo:7
+    # Single-node replica set with authentication: transactions (wallet
+    # payments, check-in, refunds) need one. The key file is created once in
+    # the config volume. From the host, connect with ?directConnection=true.
+    entrypoint: ["bash", "/docker/mongo/replica-entrypoint.sh"]
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/configdb/replica.key"]
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-stayhaven}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-changeme_stayhaven_dev}
       MONGO_INITDB_DATABASE: ${DB_NAME:-stayhaven_dev}
+      MONGO_REPLICA_SET: rs0
+      MONGO_REPLICA_HOST: mongodb:27017
     ports:
       - "${MONGO_PORT:-27017}:27017"
     volumes:
       - mongodb_dev_data:/data/db
       - mongodb_dev_config:/data/configdb
+      - ./docker/mongo:/docker/mongo:ro
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep 1"]
+      # Initiates the replica set on first start; healthy only as a writable primary.
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin /docker/mongo/replica-health.js"]
       interval: 10s
       timeout: 5s
-      retries: 5
-      start_period: 15s
+      retries: 10
+      start_period: 30s
     networks:
       - stayhaven-dev-network
 
@@ -53,7 +62,7 @@ services:
     environment:
       NODE_ENV: development
       PORT: 3000
-      MONGODB_URI: ${MONGODB_URI:-mongodb://${MONGO_ROOT_USERNAME:-stayhaven}:${MONGO_ROOT_PASSWORD:-changeme_stayhaven_dev}@mongodb:27017/${DB_NAME:-stayhaven_dev}?authSource=admin}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://${MONGO_ROOT_USERNAME:-stayhaven}:${MONGO_ROOT_PASSWORD:-changeme_stayhaven_dev}@mongodb:27017/${DB_NAME:-stayhaven_dev}?authSource=admin&replicaSet=rs0}
       DB_NAME: ${DB_NAME:-stayhaven_dev}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       CLIENT_URL: ${CLIENT_URL:-http://localhost:5173,http://localhost:8080}

@@ -86,3 +86,29 @@ test('production compose enforces required secrets and disables sandbox build ov
     assert.ok(prod.includes(required), `docker-compose.prod.yml must contain: ${required}`);
   }
 });
+
+// A7: the bundled MongoDB is a single-node replica set with authentication,
+// so payments, check-in and refunds can use transactions. The API only
+// starts once it is a writable primary.
+test('every compose file runs the bundled MongoDB as an authenticated replica set', () => {
+  for (const relPath of ['docker-compose.yml', 'docker-compose.dev.yml', 'docker-compose.prod.yml']) {
+    const compose = read(relPath);
+    assert.ok(compose.includes('entrypoint: ["bash", "/docker/mongo/replica-entrypoint.sh"]'), `${relPath}: key-file entrypoint`);
+    assert.ok(compose.includes('command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/configdb/replica.key"]'), `${relPath}: replica set with key file`);
+    assert.ok(compose.includes('- ./docker/mongo:/docker/mongo:ro'), `${relPath}: scripts mounted read-only`);
+    assert.ok(compose.includes('/docker/mongo/replica-health.js'), `${relPath}: healthcheck initiates and waits for a primary`);
+    assert.ok(compose.includes('--authenticationDatabase admin'), `${relPath}: healthcheck authenticates`);
+    assert.match(compose, /backend:[\s\S]*depends_on:[\s\S]*mongodb:[\s\S]*condition: service_healthy/, `${relPath}: API waits for a healthy database`);
+  }
+  for (const relPath of ['docker-compose.yml', 'docker-compose.dev.yml']) {
+    const compose = read(relPath);
+    assert.ok(compose.includes('MONGODB_URI: ${MONGODB_URI:-mongodb://'), `${relPath}: an external MONGODB_URI still wins`);
+    assert.ok(compose.includes('@mongodb:27017/${DB_NAME:-stayhaven_dev}?authSource=admin&replicaSet=rs0}'), `${relPath}: bundled URI names the replica set`);
+  }
+  const entry = read('docker/mongo/replica-entrypoint.sh');
+  assert.match(entry, /chmod 400 "\$KEYFILE"/);
+  assert.match(entry, /exec docker-entrypoint\.sh "\$@"/);
+  const health = read('docker/mongo/replica-health.js');
+  assert.match(health, /rs\.initiate\(/);
+  assert.match(health, /isWritablePrimary\) quit\(1\)/);
+});

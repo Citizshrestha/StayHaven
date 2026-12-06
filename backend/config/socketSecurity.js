@@ -3,7 +3,7 @@ import { User } from '../models/user.schema.js';
 import { Hotel } from '../models/hotel.schema.js';
 import { getAccessTokenSecret } from '../utils/tokenUtils.js';
 import { effectiveRole } from '../utils/roles.js';
-import { isAccessTokenRevoked } from '../utils/tokenRevocation.js';
+import { isAccessTokenRevoked, tokenHashOf } from '../utils/tokenRevocation.js';
 
 const isId = value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
 const staffRoles = new Set(['owner', 'hoteladmin', 'manager', 'chief', 'kitchen', 'waiter', 'receptionist', 'housekeeping', 'maintenance']);
@@ -22,6 +22,22 @@ export async function authenticateSocket(socket) {
     fullname: user.fullname, companyId: user.company ? String(user.company) : null,
     hotelIds: (user.assignedProperties || []).map(id => String(id._id || id)),
     expiresAt: decoded.exp * 1000,
+    issuedAt: decoded.iat,
+    tokenHash: tokenHashOf(token),
+  };
+  // Readable from any server (fetchSockets) so a sign-out can find this socket.
+  socket.data = { ...(socket.data || {}), userId: socket.authUser.userId, tokenHash: socket.authUser.tokenHash };
+}
+
+/** The access an account has now, in the shape of socket.authUser (null if none). */
+export async function currentAccess(userId) {
+  const user = await User.findById(userId).select('role companyRole company assignedProperties isActive isDeleted accountStatus passwordChangedAt').populate('role', 'name');
+  if (!user || user.isActive === false || user.isDeleted || user.accountStatus === 'deactivated') return null;
+  return {
+    role: effectiveRole(user) || 'guest',
+    companyId: user.company ? String(user.company) : null,
+    hotelIds: (user.assignedProperties || []).map(id => String(id._id || id)).sort(),
+    passwordChangedAt: user.passwordChangedAt ? Math.floor(user.passwordChangedAt.getTime() / 1000) : null,
   };
 }
 

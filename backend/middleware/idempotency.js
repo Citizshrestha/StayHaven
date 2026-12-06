@@ -82,6 +82,21 @@ class IdempotencyStore {
 
 const store = new IdempotencyStore();
 
+/** Forgets every cached key, as a restart does. For tests. */
+export const resetIdempotencyCache = () => store.cache.clear();
+
+/**
+ * The request's Idempotency-Key, scoped to the signed-in user and an
+ * operation name, for storing on the record it creates (so a retry is
+ * recognised after a restart or on another server). Null when absent or invalid.
+ */
+export const operationKeyFrom = (req, operation) => {
+  const raw = req?.headers?.["x-idempotency-key"] || req?.headers?.["idempotency-key"];
+  if (typeof raw !== "string" || !raw.trim() || raw.length > MAX_KEY_LENGTH) return null;
+  const actor = req.user?._id ? String(req.user._id) : null;
+  return actor ? `${actor}:${operation}:${raw.trim()}` : null;
+};
+
 /**
  * Express middleware.
  * Apply to POST / PATCH / PUT routes that are mutation-critical.

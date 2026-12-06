@@ -10,20 +10,29 @@
 services:
   mongodb:
     image: mongo:7
+    # Single-node replica set with authentication: transactions (wallet
+    # payments, check-in, refunds) need one. The key file is created once in
+    # the config volume. From the host, connect with ?directConnection=true.
+    entrypoint: ["bash", "/docker/mongo/replica-entrypoint.sh"]
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/configdb/replica.key"]
     restart: always
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?MONGO_ROOT_USERNAME must be set}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set}
       MONGO_INITDB_DATABASE: ${DB_NAME:-stayhaven}
+      MONGO_REPLICA_SET: rs0
+      MONGO_REPLICA_HOST: mongodb:27017
     volumes:
       - mongodb_prod_data:/data/db
       - mongodb_prod_config:/data/configdb
+      - ./docker/mongo:/docker/mongo:ro
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep 1"]
+      # Initiates the replica set on first start; healthy only as a writable primary.
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin /docker/mongo/replica-health.js"]
       interval: 15s
       timeout: 5s
-      retries: 5
-      start_period: 20s
+      retries: 10
+      start_period: 30s
     networks:
       - stayhaven-prod-network
 
@@ -50,6 +59,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
+      # Must be a replica set (Atlas is one). For the bundled MongoDB use
+      # mongodb://USER:PASS@mongodb:27017/stayhaven?authSource=admin&replicaSet=rs0
       MONGODB_URI: ${MONGODB_URI:?MONGODB_URI must be set}
       DB_NAME: ${DB_NAME:-stayhaven}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}

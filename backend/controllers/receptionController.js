@@ -1,4 +1,6 @@
 import mongoose from "mongoose";
+import { operationKeyFrom } from "../middleware/idempotency.js";
+import { requestPaymentRefund } from "../services/paymentRefunds.js";
 import { describeRule, ruleForBooking } from "../utils/cancellationPolicy.js";
 import { sendStayBill, recordDeskPayment } from "../services/stayBill.js";
 import { notifyGuestBooking } from "../services/bookingAlerts.js";
@@ -919,20 +921,24 @@ export const recordBookingPayment = async (req, res) => {
     const { amount, method, reference } = req.body || {};
     const result = await recordDeskPayment({
       bookingId, scope: (hotel) => inScope(req, hotel), amount: Number(amount), method, reference, staff: req.user,
+      operationKey: operationKeyFrom(req, "desk-payment"),
     });
     const { userId, userName } = getCtx(req);
-    await logActivity({
+    if (!result.replayed) await logActivity({
       hotel: result.invoice.hotel, company: result.invoice.company,
       entityType: "payment", entityId: result.transaction.transactionId || String(result.transaction._id),
       action: "desk-payment",
       description: `Rs ${Number(result.transaction.amount).toFixed(2)} received by ${result.transaction.method} for booking ${result.invoice.bookingRef || bookingId}`,
       icon: "CreditCard", color: "#10b981", actor: userId, actorName: userName,
     }).catch(() => {});
-    emitToHotel(String(result.invoice.hotel), "payment-update", { type: "confirmed", bookingId, invoiceId: String(result.invoice._id) });
+    if (!result.replayed) emitToHotel(String(result.invoice.hotel), "payment-update", { type: "confirmed", bookingId, invoiceId: String(result.invoice._id) });
     res.json({
       success: true,
-      message: result.fullyPaid ? "Payment recorded. The room is fully paid." : `Payment recorded. Rs ${result.roomBalance.toFixed(2)} still due for the room.`,
-      data: { roomBalance: result.roomBalance, fullyPaid: result.fullyPaid, invoiceId: result.invoice.invoiceId },
+      message: result.fullyPaid ? "Payment recorded. The room is fully paid." : `Payment recorded. Rs ${Number(result.roomBalance).toFixed(2)} still due for the room.`,
+      data: {
+        roomBalance: result.roomBalance, fullyPaid: result.fullyPaid, invoiceId: result.invoice.invoiceId,
+        transactionId: result.transaction.transactionId, ...(result.replayed ? { replayed: true } : {}),
+      },
     });
   } catch (err) {
     const status = Number.isInteger(err.statusCode) ? err.statusCode : Number.isInteger(err.status) ? err.status : 500;
@@ -2524,26 +2530,58 @@ export const capturePayment = async (req, res) => {
 
     const booking = await findScoped(Booking, req, bookingId);
     if (!booking) return notFound(res, "Booking");
+
+    // A retry of a capture already recorded (lost response, restart, another
+    // server) gets the original back instead of recording it again.
+    const operationKey = operationKeyFrom(req, "capture");
+    const replay = async () => {
+      if (!operationKey) return null;
+      const done = await PaymentTransaction.findOne({ operationKey });
+      if (!done) return null;
+      if (String(done.booking) !== String(booking._id) || Number(done.amount) !== amount) {
+        throw Object.assign(new Error("This payment was already recorded with different details. Refresh and try again."), { status: 409 });
+      }
+      return done;
+    };
+    const earlier = await replay();
+    if (earlier) return res.json({ success: true, message: "Payment captured", data: earlier, replayed: true });
+
     if (["Cancelled", "No-Show"].includes(booking.status)) {
       return res.status(409).json({ success: false, message: `Payments can't be recorded on a ${booking.status.toLowerCase()} booking.` });
     }
 
-    const txn = await PaymentTransaction.create({
-      hotel: booking.hotel, company: booking.company,
-      booking: booking._id, guest: booking.guest,
-      type: "capture", amount, method: method || "cash",
-      reference, notes, status: "captured",
-      processedBy: userId, processedByName: userName,
-    });
-
-    // Update booking payment status
-    const totalPaid = await PaymentTransaction.aggregate([
-      { $match: { booking: booking._id, type: "capture", status: { $in: ["captured", "settled"] } } },
-      { $group: { _id: null, total: { $sum: "$amount" } } },
-    ]);
-    const paidAmount = totalPaid[0]?.total || 0;
-    booking.paymentStatus = paidAmount >= booking.totalAmount ? "paid" : "partial";
-    await booking.save();
+    // The ledger row and the booking's payment status commit together.
+    let txn;
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        [txn] = await PaymentTransaction.create([{
+          hotel: booking.hotel, company: booking.company,
+          booking: booking._id, guest: booking.guest,
+          type: "capture", amount, method: method || "cash",
+          reference, notes, status: "captured",
+          processedBy: userId, processedByName: userName,
+          ...(operationKey ? { operationKey } : {}),
+        }], { session });
+        const totalPaid = await PaymentTransaction.aggregate([
+          { $match: { booking: booking._id, type: "capture", status: { $in: ["captured", "settled"] } } },
+          { $group: { _id: null, total: { $sum: "$amount" } } },
+        ]).session(session);
+        const paidAmount = totalPaid[0]?.total || 0;
+        const current = await Booking.findById(booking._id).session(session);
+        current.paymentStatus = paidAmount >= current.totalAmount ? "paid" : "partial";
+        await current.save({ session });
+        booking.paymentStatus = current.paymentStatus;
+      });
+    } catch (err) {
+      if (operationKey && err?.code === 11000 && /operationKey/.test(String(err?.message))) {
+        const done = await replay();
+        if (done) return res.json({ success: true, message: "Payment captured", data: done, replayed: true });
+      }
+      throw err;
+    } finally {
+      await session.endSession();
+    }
 
     await logActivity({
       hotel: booking.hotel, company: booking.company,
@@ -2556,37 +2594,38 @@ export const capturePayment = async (req, res) => {
     emitToHotel(booking.hotel.toString(), "payment-update", { type: "capture", txn, booking });
     res.json({ success: true, message: "Payment captured", data: txn });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    const status = Number.isInteger(err.status) ? err.status : 500;
+    if (status >= 500) console.error("[reception] capture failed:", err?.message);
+    res.status(status).json({ success: false, message: status >= 500 ? "Could not record the payment. Try again." : err.message });
   }
 };
 
+// Asks for a refund of (part of) a payment. The payment itself is left as
+// it was; a separate pending refund, linked to it, goes to the manager queue.
 export const refundPayment = async (req, res) => {
   try {
     const { id } = req.params;
-    const { reason } = req.body;
+    const { reason, amount } = req.body || {};
     const { userId, userName } = getCtx(req);
-
-    const txn = await findScoped(PaymentTransaction, req, id);
-    if (!txn) return notFound(res, "Transaction");
-    if (!["captured", "settled"].includes(txn.status)) {
-      return res.status(400).json({ success: false, message: `Cannot refund a transaction in '${txn.status}' status` });
-    }
-
-    txn.status = "refund-requested";
-    txn.refundReason = reason || "";
-    await txn.save();
-
-    await logActivity({
-      hotel: txn.hotel, company: txn.company,
-      entityType: "payment", entityId: txn.transactionId,
-      action: "refund-requested",
-      description: `Refund requested for <strong>${txn.transactionId}</strong> (${txn.amount})${reason ? `: ${reason}` : ""}`,
-      icon: "RotateCcw", color: "#f59e0b", actor: userId, actorName: userName,
+    const { refund, replayed } = await requestPaymentRefund({
+      captureId: id, amount, reason, staff: req.user, scope: (hotel) => inScope(req, hotel),
+      operationKey: operationKeyFrom(req, "refund-request"),
     });
-
-    res.json({ success: true, message: "Refund requested", data: txn });
+    if (!replayed) {
+      await logActivity({
+        hotel: refund.hotel, company: refund.company,
+        entityType: "payment", entityId: refund.transactionId,
+        action: "refund-requested",
+        description: `Refund of <strong>${refund.amount}</strong> requested on ${refund.reference}${refund.refundReason ? `: ${refund.refundReason}` : ""}`,
+        icon: "RotateCcw", color: "#f59e0b", actor: userId, actorName: userName,
+      }).catch(() => {});
+      emitToHotel(String(refund.hotel), "payment-update", { type: "refund-requested", txn: refund });
+    }
+    res.json({ success: true, message: "Refund requested. A manager needs to approve it.", data: refund, ...(replayed ? { replayed: true } : {}) });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    const status = Number.isInteger(err.statusCode) ? err.statusCode : Number.isInteger(err.status) ? err.status : 500;
+    if (status >= 500) console.error("[reception] refund request failed:", err?.message);
+    res.status(status).json({ success: false, message: status >= 500 ? "Could not request the refund. Try again." : err.message });
   }
 };
 

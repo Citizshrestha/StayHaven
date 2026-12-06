@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import mongoose from "mongoose";
 
 /**
@@ -19,7 +20,11 @@ const paymentTransactionSchema = new mongoose.Schema(
     // Restaurant tab (dine-in / takeaway) this payment settles.
     diningSession: { type: mongoose.Schema.Types.ObjectId, ref: "DiningSession" },
 
-    transactionId: { type: String, unique: true, sparse: true }, // TXN-XXXXXXX
+    transactionId: { type: String, unique: true, sparse: true }, // TXN-<uuid> (older rows: TXN-1000xx)
+    // The staff member's retry key for one payment (from the Idempotency-Key
+    // header, scoped to them and the endpoint). A retry finds this row and
+    // gets the original result back instead of recording a second payment.
+    operationKey: { type: String, maxlength: 300 },
     type: {
       type: String,
       enum: ["capture", "refund", "adjustment", "dispute"],
@@ -56,6 +61,10 @@ const paymentTransactionSchema = new mongoose.Schema(
     },
 
     // Refund / dispute metadata
+    // A refund row points at the capture it gives money back from.
+    refundOf: { type: mongoose.Schema.Types.ObjectId, ref: "PaymentTransaction" },
+    // On a capture: how much of it is refunded or waiting for approval.
+    refundReserved: { type: Number, default: 0, min: 0 },
     refundReason: { type: String, maxlength: 500 },
     disputeReason: { type: String, maxlength: 500 },
     resolution: { type: String, maxlength: 500 },
@@ -69,31 +78,11 @@ const paymentTransactionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Auto-generate transactionId with collision handling — countDocuments
-// alone is a check-then-write race under concurrent payment confirmations
-// for the same company; retry against a fresh count (same pattern as
-// bookingSchema's bookingId generator) instead of trusting a single count.
-paymentTransactionSchema.pre("save", async function (next) {
-  if (!this.transactionId) {
-    const Txn = mongoose.model("PaymentTransaction");
-    let attempts = 0;
-    const maxAttempts = 10;
-    while (attempts < maxAttempts) {
-      const count = await Txn.countDocuments({ company: this.company });
-      const candidateId = `TXN-${(100001 + count).toString()}`;
-      const exists = await Txn.exists({ transactionId: candidateId });
-      if (!exists) {
-        this.transactionId = candidateId;
-        break;
-      }
-      attempts++;
-    }
-    if (!this.transactionId) {
-      // Fallback to a timestamp-based id if we somehow lost every race
-      this.transactionId = `TXN-${Date.now().toString(36).toUpperCase()}`;
-    }
-  }
-  next();
+// New transaction ids are random (the same TXN-<uuid> form wallet captures
+// use), so concurrent inserts, in one company or across companies, never
+// propose the same id. Ids already stored are left as they are.
+paymentTransactionSchema.pre("save", function () {
+  if (!this.transactionId) this.transactionId = `TXN-${crypto.randomUUID()}`;
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -106,6 +95,7 @@ paymentTransactionSchema.index({ booking: 1, createdAt: -1 });
 paymentTransactionSchema.index({ paymentAttempt: 1 }, { unique: true, partialFilterExpression: { paymentAttempt: { $type: 'objectId' } } });
 paymentTransactionSchema.index({ booking: 1, type: 1, status: 1 });
 paymentTransactionSchema.index({ diningSession: 1 }, { sparse: true });
+paymentTransactionSchema.index({ operationKey: 1 }, { unique: true, partialFilterExpression: { operationKey: { $type: "string" } } });
 
 // Dashboard and reporting queries
 paymentTransactionSchema.index({ company: 1, status: 1 });
@@ -118,6 +108,8 @@ paymentTransactionSchema.index({ hotel: 1, status: 1, createdAt: -1 });
 // Refund workflow queries
 paymentTransactionSchema.index({ status: 1, type: 1 }); // For finding refund requests
 paymentTransactionSchema.index({ hotel: 1, status: 1, type: 1 });
+paymentTransactionSchema.index({ hotel: 1, type: 1, status: 1, createdAt: -1, _id: -1 }); // pending refund queue pages
+paymentTransactionSchema.index({ refundOf: 1 }, { sparse: true });
 
 // Audit queries
 paymentTransactionSchema.index({ processedBy: 1, createdAt: -1 });

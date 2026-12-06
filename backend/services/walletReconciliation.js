@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { WalletPaymentAttempt as Attempt } from '../models/walletPaymentAttempt.schema.js';
 import { reconcilePayment } from './walletPaymentService.js';
@@ -67,16 +68,41 @@ async function announceBillPayment(attempt) {
   });
 }
 
+// How long one worker may hold a notification before another can take it over.
+export const NOTIFICATION_LEASE_MS = 2 * 60 * 1000;
+const claimable = (now) => ({ $or: [{ notificationClaimUntil: { $exists: false } }, { notificationClaimUntil: null }, { notificationClaimUntil: { $lte: now } }] });
+
+/**
+ * Sends a paid attempt's notices (guest, hotel, front desk, email) once.
+ *
+ * The row stays notificationPending until every notice has gone out. A
+ * worker claims it with an expiring lease; if the worker dies mid-way, the
+ * next one takes over when the lease runs out. Each channel is recorded as it
+ * is delivered, so a retry skips what already went. Delivery is at least once
+ * per channel: a crash between sending one and recording it can repeat that
+ * one notice (socket events carry the attempt id; emails a stable Message-ID).
+ */
 export async function deliverWalletNotification(attemptOrId) {
   const id = typeof attemptOrId === 'object' ? attemptOrId?._id : attemptOrId;
   if (!id) return false;
-  // Atomically claim so immediate post-payment dispatch and the 60s reconciler never double-send.
+  const claimId = crypto.randomUUID();
+  const now = new Date();
   const attempt = await Attempt.findOneAndUpdate(
-    { _id: id, notificationPending: true },
-    { $set: { notificationPending: false } },
+    { _id: id, notificationPending: true, ...claimable(now) },
+    { $set: { notificationClaimId: claimId, notificationClaimUntil: new Date(now.getTime() + NOTIFICATION_LEASE_MS) } },
     { new: true },
   );
   if (!attempt) return false;
+  const sent = new Set(attempt.notificationsSent || []);
+  // Runs one channel unless it already went; records it while the claim is still ours.
+  const channel = async (name, send) => {
+    const key = `${attempt.status}:${name}`;
+    if (sent.has(key)) return;
+    await send();
+    const recorded = await Attempt.updateOne({ _id: attempt._id, notificationClaimId: claimId }, { $addToSet: { notificationsSent: key } });
+    if (!recorded.matchedCount) throw new Error('notification claim lost');
+    sent.add(key);
+  };
   try {
     const { emitToHotel, emitToUser } = await import('../config/socket.js');
     const event = {
@@ -88,40 +114,45 @@ export async function deliverWalletNotification(attemptOrId) {
     };
     if (attempt.targetType === 'membership') {
       // StayHaven's own revenue: no hotel to tell, only the member.
-      emitToUser(String(attempt.user), attempt.status === 'succeeded' ? 'payment-confirmed' : 'payment-review-required', event);
-      if (attempt.status === 'succeeded') await sendMembershipConfirmation(attempt.targetId);
+      await channel('guest-socket', () => emitToUser(String(attempt.user), attempt.status === 'succeeded' ? 'payment-confirmed' : 'payment-review-required', event));
+      if (attempt.status === 'succeeded') await channel('membership-email', () => sendMembershipConfirmation(attempt.targetId));
     } else if (attempt.status === 'succeeded') {
       // Stable attempt id lets subscribers deduplicate at-least-once events.
-      emitToUser(String(attempt.user), 'payment-confirmed', event);
-      emitToHotel(String(attempt.hotel), attempt.targetType === 'booking' ? 'booking-confirmed' : 'payment-received', event);
+      await channel('guest-socket', () => emitToUser(String(attempt.user), 'payment-confirmed', event));
+      await channel('hotel-socket', () => emitToHotel(String(attempt.hotel), attempt.targetType === 'booking' ? 'booking-confirmed' : 'payment-received', event));
       // The front desk hears about the new booking (once, even if this retries).
-      if (attempt.targetType === 'booking') await announceNewBooking(attempt.targetId, { stage: 'paid' });
-      if (attempt.targetType !== 'booking') await announceBillPayment(attempt);
+      if (attempt.targetType === 'booking') await channel('desk-booking', () => announceNewBooking(attempt.targetId, { stage: 'paid' }));
+      if (attempt.targetType !== 'booking') await channel('desk-payment', () => announceBillPayment(attempt));
       if (attempt.targetType === 'booking' && emailConfigured()) {
-        await sendBookingConfirmationEmail(attempt.targetId, {
+        await channel('guest-email', () => sendBookingConfirmationEmail(attempt.targetId, {
           messageId: `<wallet-${attempt._id}@stayhaven>`,
-        });
+        }));
       }
     } else {
-      emitToHotel(String(attempt.hotel), 'payment-review-required', event);
-      await notifyDesk(attempt.hotel, {
+      await channel('hotel-socket', () => emitToHotel(String(attempt.hotel), 'payment-review-required', event));
+      await channel('desk-review', () => notifyDesk(attempt.hotel, {
         type: 'payment_failed', priority: 'high',
         title: `Payment needs checking: ${deskMoney(attempt.amountPaisa / 100)}`,
         message: `A ${attempt.gateway === 'khalti' ? 'Khalti' : 'eSewa'} payment for a ${TARGET_WORDS[attempt.targetType] || 'bill'} went through, but it no longer matches what is owed (already paid, cancelled or the room was taken). Check it in your ${attempt.gateway === 'khalti' ? 'Khalti' : 'eSewa'} account and refund the guest if needed.`,
         payload: { paymentAttemptId: String(attempt._id), [`${attempt.targetType}Id`]: String(attempt.targetId), view: 'billing' },
-      });
+      }));
     }
-    return true;
+    // Done: only the worker still holding the claim may mark it delivered.
+    const done = await Attempt.updateOne(
+      { _id: attempt._id, notificationClaimId: claimId },
+      { $set: { notificationPending: false }, $unset: { notificationClaimId: 1, notificationClaimUntil: 1 } },
+    );
+    return done.matchedCount === 1;
   } catch (err) {
-    // Re-queue so the next reconciliation tick retries cleanly.
-    await Attempt.updateOne({ _id: attempt._id }, { $set: { notificationPending: true } }).catch(() => {});
+    // Let the next run retry now rather than after the lease (only if still ours).
+    await Attempt.updateOne({ _id: attempt._id, notificationClaimId: claimId }, { $unset: { notificationClaimId: 1, notificationClaimUntil: 1 } }).catch(() => {});
     logger.warn('Wallet notification will retry', { attemptId: String(attempt._id), reason: err?.message });
     return false;
   }
 }
 
-async function deliverWalletNotifications() {
-  const pending = await Attempt.find({ notificationPending: true }).select('_id').limit(20);
+export async function deliverWalletNotifications() {
+  const pending = await Attempt.find({ notificationPending: true, ...claimable(new Date()) }).select('_id').limit(20);
   for (const row of pending) {
     await deliverWalletNotification(row._id);
   }

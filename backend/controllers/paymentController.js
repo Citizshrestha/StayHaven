@@ -7,6 +7,7 @@ import { ActivityLog } from "../models/activityLog.schema.js";
 import { emitToHotel } from "../config/socket.js";
 import { sendEmail } from "../config/nodemailer.js";
 import { getReceptionScope, scopeFilter, inScope } from "./receptionScope.js";
+import { decidePaymentRefund, listPendingRefunds } from "../services/paymentRefunds.js";
 
 const escapeHtml = (value) =>
   String(value ?? "")
@@ -212,269 +213,50 @@ export const confirmPayment = async (req, res) => {
 };
 
 /**
- * Process refund with approval workflow
- */
-export const processRefund = async (req, res) => {
-  const session = await mongoose.startSession();
-  try {
-    const { hotel, company, userId, userName } = getCtx(req);
-    const { transactionId, amount, reason, requiresApproval = false } = req.body;
-    const numericAmount = parsePositiveAmount(amount);
-
-    if (!transactionId || typeof transactionId !== "string" || !mongoose.isValidObjectId(transactionId) || !numericAmount) {
-      return res.status(400).json({ success: false, message: "Valid transactionId and positive amount are required" });
-    }
-
-    // CRITICAL: Validate hotel access BEFORE processing refund
-    const txnCheck = await PaymentTransaction.findById(transactionId).select('hotel');
-    if (!txnCheck) {
-      return res.status(404).json({ success: false, message: "Transaction not found" });
-    }
-    await assertHotelAccess(req, txnCheck.hotel);
-
-    let refundResult;
-
-    await session.withTransaction(async () => {
-      const originalTxn = await PaymentTransaction.findById(transactionId).session(session);
-      if (!originalTxn) throw new Error("Original transaction not found");
-
-      // Check if transaction can be refunded
-      if (!["captured", "settled"].includes(originalTxn.status)) {
-        throw new Error(`Cannot refund transaction with status: ${originalTxn.status}`);
-      }
-
-      // Check refund amount
-      const existingRefunds = await PaymentTransaction.aggregate([
-        {
-          $match: {
-            booking: originalTxn.booking,
-            type: "refund",
-            status: "refunded",
-          },
-        },
-        { $group: { _id: null, total: { $sum: "$amount" } } },
-      ]).session(session);
-
-      const totalRefunded = existingRefunds[0]?.total || 0;
-      const maxRefund = originalTxn.amount - totalRefunded;
-
-      if (numericAmount > maxRefund) {
-        throw new Error(`Refund amount exceeds available amount. Max refund: ${maxRefund}`);
-      }
-
-      // For large refunds, require approval
-      const needsManagerApproval = requiresApproval || numericAmount > 1000;
-      const refundStatus = needsManagerApproval ? "refund-requested" : "refunded";
-
-      // Create refund transaction
-      const refundTxn = await PaymentTransaction.create([{
-        hotel: originalTxn.hotel,
-        company: originalTxn.company,
-        booking: originalTxn.booking,
-        guest: originalTxn.guest,
-        type: "refund",
-        amount: numericAmount,
-        method: originalTxn.method,
-        reference: `REFUND-${originalTxn.transactionId}`,
-        status: refundStatus,
-        refundReason: reason,
-        processedBy: userId,
-        processedByName: userName,
-      }], { session });
-
-      // If auto-approved, update booking
-      if (!needsManagerApproval) {
-        const booking = await Booking.findById(originalTxn.booking).session(session);
-        if (booking) {
-          const totalPaid = await PaymentTransaction.aggregate([
-            {
-              $match: {
-                booking: booking._id,
-                type: "capture",
-                status: { $in: ["captured", "settled"] },
-              },
-            },
-            { $group: { _id: null, total: { $sum: "$amount" } } },
-          ]).session(session);
-
-          const totalRefunds = await PaymentTransaction.aggregate([
-            {
-              $match: {
-                booking: booking._id,
-                type: "refund",
-                status: "refunded",
-              },
-            },
-            { $group: { _id: null, total: { $sum: "$amount" } } },
-          ]).session(session);
-
-          const netPaid = (totalPaid[0]?.total || 0) - (totalRefunds[0]?.total || 0);
-          booking.paymentStatus = netPaid >= booking.totalAmount ? "paid" : netPaid > 0 ? "partial" : "refunded";
-          await booking.save({ session });
-        }
-      }
-
-      refundResult = { refundTxn: refundTxn[0], needsManagerApproval };
-    });
-
-    // Log activity
-    const action = refundResult.needsManagerApproval ? "refund-requested" : "refund-processed";
-    const description = refundResult.needsManagerApproval
-      ? `Refund of <strong>${amount}</strong> requested (pending approval)`
-      : `Refund of <strong>${amount}</strong> processed`;
-
-    await logActivity({
-      hotel,
-      company,
-      entityType: "payment",
-      entityId: refundResult.refundTxn.transactionId,
-      action,
-      description,
-      icon: "RotateCcw",
-      color: refundResult.needsManagerApproval ? "#f59e0b" : "#10b981",
-      actor: userId,
-      actorName: userName,
-    });
-
-    emitToHotel(hotel?.toString(), "payment-update", {
-      type: refundResult.needsManagerApproval ? "refund-requested" : "refunded",
-      txn: refundResult.refundTxn,
-    });
-
-    res.json({
-      success: true,
-      message: refundResult.needsManagerApproval ? "Refund request submitted for approval" : "Refund processed",
-      data: {
-        transaction: refundResult.refundTxn,
-        needsApproval: refundResult.needsManagerApproval,
-      },
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  } finally {
-    session.endSession();
-  }
-};
-
-/**
- * Approve or reject refund request
+ * Approve or reject a pending refund (managers). Body: { refundId, action:
+ * "approve" | "reject", rejectionReason }. Only one decision ever applies.
  */
 export const approveRefund = async (req, res) => {
-  const session = await mongoose.startSession();
   try {
-    const { hotel, company, userId, userName } = getCtx(req);
-    const { refundId, action, rejectionReason } = req.body;
-
-    if (!refundId || !action || !["approve", "reject"].includes(action)) {
-      return res.status(400).json({ success: false, message: "refundId and action (approve/reject) are required" });
-    }
-
-    // CRITICAL: Validate hotel access BEFORE approving/rejecting refund
-    const refundCheck = await PaymentTransaction.findById(refundId).select('hotel');
-    if (!refundCheck) {
-      return res.status(404).json({ success: false, message: "Refund transaction not found" });
-    }
-    await assertHotelAccess(req, refundCheck.hotel);
-
-    await session.withTransaction(async () => {
-      const refundTxn = await PaymentTransaction.findById(refundId).session(session);
-      if (!refundTxn) throw new Error("Refund transaction not found");
-      if (refundTxn.status !== "refund-requested") {
-        throw new Error(`Refund is not pending approval. Current status: ${refundTxn.status}`);
-      }
-
-      if (action === "approve") {
-        refundTxn.status = "refunded";
-        refundTxn.resolution = "Approved by manager";
-        refundTxn.resolvedAt = new Date();
-        await refundTxn.save({ session });
-
-        // Update booking payment status
-        const booking = await Booking.findById(refundTxn.booking).session(session);
-        if (booking) {
-          const totalPaid = await PaymentTransaction.aggregate([
-            {
-              $match: {
-                booking: booking._id,
-                type: "capture",
-                status: { $in: ["captured", "settled"] },
-              },
-            },
-            { $group: { _id: null, total: { $sum: "$amount" } } },
-          ]).session(session);
-
-          const totalRefunds = await PaymentTransaction.aggregate([
-            {
-              $match: {
-                booking: booking._id,
-                type: "refund",
-                status: "refunded",
-              },
-            },
-            { $group: { _id: null, total: { $sum: "$amount" } } },
-          ]).session(session);
-
-          const netPaid = (totalPaid[0]?.total || 0) - (totalRefunds[0]?.total || 0);
-          booking.paymentStatus = netPaid >= booking.totalAmount ? "paid" : netPaid > 0 ? "partial" : "refunded";
-          await booking.save({ session });
-        }
-      } else {
-        refundTxn.status = "failed";
-        refundTxn.resolution = `Rejected: ${rejectionReason || "No reason provided"}`;
-        refundTxn.resolvedAt = new Date();
-        await refundTxn.save({ session });
-      }
+    const { userId, userName } = getCtx(req);
+    const { refundId, action, rejectionReason } = req.body || {};
+    const { refund } = await decidePaymentRefund({
+      refundId, action, rejectionReason, staff: req.user, scope: (hotel) => inScope(req, hotel),
     });
-
-    const refundTxn = await PaymentTransaction.findById(refundId);
-
     await logActivity({
-      hotel,
-      company,
+      hotel: refund.hotel,
+      company: refund.company,
       entityType: "payment",
-      entityId: refundTxn.transactionId,
+      entityId: refund.transactionId,
       action: action === "approve" ? "refund-approved" : "refund-rejected",
-      description:
-        action === "approve"
-          ? `Refund of <strong>${refundTxn.amount}</strong> approved`
-          : `Refund of <strong>${refundTxn.amount}</strong> rejected: ${rejectionReason}`,
+      description: action === "approve"
+        ? `Refund of <strong>${refund.amount}</strong> approved`
+        : `Refund of <strong>${refund.amount}</strong> rejected: ${refund.resolution}`,
       icon: action === "approve" ? "CheckCircle" : "XCircle",
       color: action === "approve" ? "#10b981" : "#ef4444",
       actor: userId,
       actorName: userName,
-    });
-
-    res.json({
-      success: true,
-      message: `Refund ${action === "approve" ? "approved" : "rejected"}`,
-      data: refundTxn,
-    });
+    }).catch(() => {});
+    emitToHotel(String(refund.hotel), "payment-update", { type: action === "approve" ? "refunded" : "refund-rejected", txn: refund });
+    res.json({ success: true, message: `Refund ${action === "approve" ? "approved" : "rejected"}`, data: refund });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  } finally {
-    session.endSession();
+    const status = Number.isInteger(err.statusCode) ? err.statusCode : Number.isInteger(err.status) ? err.status : 500;
+    if (status >= 500) console.error("[payments] refund decision failed:", err?.message);
+    res.status(status).json({ success: false, message: status >= 500 ? "Could not record the decision. Try again." : err.message });
   }
 };
 
 /**
- * Get pending refund requests
+ * Pending refund requests, one page at a time: ?limit=25&cursor=<nextCursor>.
+ * Newest first; only the hotels this user may see.
  */
 export const getPendingRefunds = async (req, res) => {
   try {
-    const filter = scopeFilter(req);
-    filter.status = "refund-requested";
-    filter.type = "refund";
-
-    const refunds = await PaymentTransaction.find(filter)
-      .populate("booking", "bookingId guestInfo")
-      .populate("guest", "fullName email")
-      .populate("processedBy", "fullname")
-      .sort({ createdAt: -1 })
-      .lean();
-
-    res.json({ success: true, data: refunds });
+    const page = await listPendingRefunds({ filter: scopeFilter(req), limit: req.query?.limit, cursor: req.query?.cursor });
+    res.json({ success: true, ...page });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    const status = Number.isInteger(err.statusCode) ? err.statusCode : 500;
+    res.status(status).json({ success: false, message: status >= 500 ? "Could not load refund requests." : err.message });
   }
 };
 

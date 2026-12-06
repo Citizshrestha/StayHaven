@@ -11,7 +11,11 @@
  */
 
 import { Server } from "socket.io";
-import { authenticateSocket, authorizeSocketPacket, canJoinHotel } from "./socketSecurity.js";
+import jwt from "jsonwebtoken";
+import { authenticateSocket, authorizeSocketPacket, canJoinHotel, currentAccess } from "./socketSecurity.js";
+import { accessEvents } from "../utils/accessEvents.js";
+import { tokenHashOf } from "../utils/tokenRevocation.js";
+import { RevokedToken } from "../models/revokedToken.schema.js";
 import { createLogger } from "../utils/logger.js";
 
 const logger = createLogger('Socket');
@@ -54,6 +58,91 @@ const presenceForHotel = (hotelId) => [
 ];
 
 
+// ---- Ending live access (sign-out, suspension, lost property, role change) ----
+// The handshake checks access once. These keep it true for the life of the
+// socket: the server that handles a change disconnects the sockets at once,
+// and every server re-checks its own sockets every minute, which covers
+// changes made on another instance or straight in the database.
+const ACCESS_RECHECK_MS = Math.max(5000, Number(process.env.SOCKET_ACCESS_RECHECK_MS) || 60000);
+let accessListeners = null;
+let accessTimer = null;
+
+/** Disconnects the sockets opened with one access token (a single sign-out). */
+export const endSocketsForToken = async (token) => {
+  if (!io || !token) return 0;
+  const decoded = jwt.decode(token);
+  if (!decoded?.id) return 0;
+  const hash = tokenHashOf(token);
+  const sockets = await io.in(`user-${decoded.id}`).fetchSockets();
+  let ended = 0;
+  for (const s of sockets) {
+    if (s.data?.tokenHash === hash) { s.disconnect(true); ended += 1; }
+  }
+  return ended;
+};
+
+/** Disconnects every socket of these accounts; anyone still allowed reconnects with fresh access. */
+export const endSocketsForUsers = async (userIds) => {
+  if (!io) return 0;
+  let ended = 0;
+  for (const id of userIds || []) {
+    const sockets = await io.in(`user-${id}`).fetchSockets();
+    for (const s of sockets) { s.disconnect(true); ended += 1; }
+  }
+  return ended;
+};
+
+const sameAccess = (auth, now) => now && auth.role === now.role && auth.companyId === now.companyId &&
+  [...auth.hotelIds].sort().join(',') === now.hotelIds.join(',') &&
+  !(now.passwordChangedAt && auth.issuedAt < now.passwordChangedAt);
+
+/**
+ * Re-checks this server's signed-in sockets against the database: a revoked
+ * token, an unavailable account, changed access, or a hotel room the account
+ * may no longer be in all end the socket. Returns how many were ended.
+ */
+export const recheckSocketAccess = async () => {
+  if (!io) return 0;
+  const sockets = [...io.of('/').sockets.values()].filter((s) => s.authUser);
+  if (!sockets.length) return 0;
+  const hashes = [...new Set(sockets.map((s) => s.authUser.tokenHash).filter(Boolean))];
+  const revoked = new Set((await RevokedToken.find({ tokenHash: { $in: hashes } }).select('tokenHash').lean()).map((r) => r.tokenHash));
+  const accessByUser = new Map();
+  for (const id of new Set(sockets.map((s) => s.authUser.userId))) accessByUser.set(id, await currentAccess(id));
+  let ended = 0;
+  for (const s of sockets) {
+    const now = accessByUser.get(s.authUser.userId);
+    let ok = !revoked.has(s.authUser.tokenHash) && sameAccess(s.authUser, now);
+    if (ok) {
+      for (const room of s.rooms) {
+        const hotelId = /^hotel-([a-f\d]{24})/i.exec(room)?.[1];
+        if (hotelId && !(await canJoinHotel(s, hotelId))) { ok = false; break; }
+      }
+    }
+    if (!ok) { s.disconnect(true); ended += 1; }
+  }
+  if (ended) logger.info(`Socket access re-check ended ${ended} socket(s)`);
+  return ended;
+};
+
+const watchAccess = () => {
+  if (accessListeners) {
+    accessEvents.off('session-revoked', accessListeners.token);
+    accessEvents.off('user-access-changed', accessListeners.users);
+  }
+  accessListeners = {
+    token: (token) => endSocketsForToken(token).catch((err) => logger.warn('Ending sockets for a sign-out failed', { reason: err?.message })),
+    users: (ids) => endSocketsForUsers(ids).catch((err) => logger.warn('Ending sockets after an access change failed', { reason: err?.message })),
+  };
+  accessEvents.on('session-revoked', accessListeners.token);
+  accessEvents.on('user-access-changed', accessListeners.users);
+  if (accessTimer) clearInterval(accessTimer);
+  accessTimer = setInterval(() => {
+    recheckSocketAccess().catch((err) => logger.warn('Socket access re-check failed', { reason: err?.message }));
+  }, ACCESS_RECHECK_MS);
+  accessTimer.unref?.();
+};
+
 export const initSocket = (httpServer) => {
   const corsOrigins = process.env.CLIENT_URL
     ? process.env.CLIENT_URL.split(",").map((s) => s.trim())
@@ -74,6 +163,8 @@ export const initSocket = (httpServer) => {
     // Allow upgrades
     allowUpgrades: true,
   });
+
+  watchAccess();
 
   // Authenticate the handshake. A valid access token attaches a *verified*
   // identity (socket.authUser) used to gate hotel-room joins. Anonymous QR

@@ -122,7 +122,7 @@ import {
 } from "../controllers/fieldTasksController.js";
 import {
   confirmPayment,
-  processRefund,
+  approveRefund,
   getPendingRefunds,
   getPaymentSummary,
 } from "../controllers/paymentController.js";
@@ -235,6 +235,7 @@ router.post(
   "/bookings/:bookingId/payments",
   paymentLimiter,
   authorize("receptionist", "manager", "hoteladmin", "owner"),
+  idempotencyGuard,
   recordBookingPayment
 );
 
@@ -686,7 +687,7 @@ router.post(
   paymentLimiter,
   authorize("manager", "hoteladmin", "owner"),
   idempotencyGuard,
-  processRefund
+  approveRefund
 );
 
 // Get pending refund requests

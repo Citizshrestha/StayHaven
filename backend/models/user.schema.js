@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { ACCESS_FIELDS, announceAccessChange, updateTouchesAccess } from "../utils/accessEvents.js";
 import bcrypt from "bcryptjs";
 import { assertEmailAllowed } from "../services/blockedEmails.js";
 
@@ -208,6 +209,31 @@ userSchema.pre("save", async function (next) {
   }
   next();
 });
+
+// Access changes reach live sockets at once: whoever loses access is
+// disconnected, and anyone who keeps it reconnects with fresh permissions.
+userSchema.pre("save", function () {
+  if (!this.isNew && ACCESS_FIELDS.some((f) => this.isModified(f))) this.$locals.accessChanged = true;
+});
+userSchema.post("save", function (doc) {
+  if (doc.$locals?.accessChanged) {
+    doc.$locals.accessChanged = false;
+    announceAccessChange([doc._id]);
+  }
+});
+async function rememberAccessTargets() {
+  const isDelete = /delete/i.test(this.op || "");
+  if (!isDelete && !updateTouchesAccess(this.getUpdate())) return;
+  const ids = await this.model.find(this.getFilter()).select("_id").limit(5000).lean();
+  this._accessTargets = ids.map((d) => d._id);
+}
+function announceAccessTargets() {
+  if (this._accessTargets?.length) announceAccessChange(this._accessTargets);
+}
+for (const op of ["updateOne", "updateMany", "findOneAndUpdate", "deleteOne", "deleteMany", "findOneAndDelete"]) {
+  userSchema.pre(op, { document: false, query: true }, rememberAccessTargets);
+  userSchema.post(op, { document: false, query: true }, announceAccessTargets);
+}
 
 userSchema.index({ company: 1, companyRole: 1 });
 userSchema.index({ inviteToken: 1 }, { partialFilterExpression: { inviteToken: { $type: "string" } } });
