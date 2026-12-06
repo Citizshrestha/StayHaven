@@ -113,6 +113,12 @@ const bookingSchema = new mongoose.Schema({
     type: String,
     maxlength: 500,
   },
+  // When the front desk was told this stay is past its check-out date but
+  // still owes money (so it was not checked out automatically). Once per stay.
+  overdueDueNoticeAt: {
+    type: Date,
+    default: null,
+  },
   cancellationReason: {
     type: String,
     maxlength: 500,
