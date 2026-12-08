@@ -8,6 +8,7 @@ Other handover guides:
 - [Demo site](docs/handover/demo-site.md): sample hotels, bookings and a sign-in for every role
 - [Rebranding](docs/handover/rebranding.md): your own name, colour and logo
 - [Role guides](docs/handover/roles/README.md): how each kind of user works with the system
+- [Hotel photos](docs/handover/hotel-photos.md): photo sizes, counts and where to upload
 
 ## What you need
 
@@ -105,7 +106,7 @@ This is how the system was built and tested.
 
 1. New Project → import the repository. Leave the root directory as the repository root: `vercel.json` already says how to build.
 2. Environment variables: `VITE_API_BASE_URL` = your Render address (no trailing slash), and `VITE_GOOGLE_CLIENT_ID` if you use Google sign-in.
-3. Deploy. The build refuses a localhost API address or a test payment key, so a bad setting fails loudly instead of going live.
+3. Deploy. The build refuses a `localhost` or plain `http://` API address, and refuses any `VITE_` variable that looks like a server secret, so a bad setting fails loudly instead of going live.
 4. Put your Render address in the `connect-src` line of `vercel.json` (Content-Security-Policy), or the website won't be allowed to call the API. `tests/securityHeaders.test.mjs` checks this.
 
 ### Connect the two
@@ -120,11 +121,21 @@ This is how the system was built and tested.
 One machine running the website, API, MongoDB (as a replica set) and Redis:
 
 ```bash
+# Quick local start using built-in dev defaults:
+docker compose up --build
+
+# Or with your own keys (Cloudinary, Brevo, Khalti/eSewa, Google OAuth):
 cp .env.example.docker .env.docker      # fill in the values
 docker compose --env-file .env.docker up --build
 ```
 
-The website is on http://localhost:8080. For a server, use `docker-compose.prod.yml` behind an HTTPS proxy. Details: [docs/09-devops/docker-setup.md](docs/09-devops/docker-setup.md).
+Services once healthy:
+- Website: http://localhost:8080 (`FRONTEND_PORT`, default `8080`)
+- API (direct): http://localhost:3000/api/v1 (`BACKEND_PORT`, default `3000`)
+- Health check: http://localhost:8080/health/ready (or http://localhost:3000/health/ready)
+- Optional demo data (Docker DB only): `docker compose exec backend npm run seed`
+
+For a live server, use `docker-compose.prod.yml` behind an HTTPS reverse proxy (it publishes port `80` by default). Details: [docs/09-devops/docker-setup.md](docs/09-devops/docker-setup.md).
 
 The MongoDB container starts as a one-node replica set with a key file. If you have an older MongoDB volume from before this change, start with a fresh volume (`docker compose down -v`, **this deletes the data in it**) or initialise the replica set on it once.
 

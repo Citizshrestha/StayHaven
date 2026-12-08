@@ -50,7 +50,7 @@ A fresh install with no old data can skip these.
 
 ## Each hotel
 
-- [ ] Hotel created and approved, with its own photos (not stock images), rooms, rates, policies and check-in/out times.
+- [ ] Hotel created and approved, with its own photos (not stock images — see [hotel-photos.md](hotel-photos.md)), rooms, rates, policies and check-in/out times.
 - [ ] Staff invited, each with the right role (see the [role guides](roles/README.md)).
 - [ ] Payment settings: Khalti/eSewa keys, QR codes and bank account.
 - [ ] Restaurant menu with prices and photos; table and room QR codes printed.
