@@ -27,6 +27,7 @@ import {
 import './BillingView.css';
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import RefundsToReturn from './RefundsToReturn';
+import RefundApprovals from './RefundApprovals';
 import BankTransferReview from './BankTransferReview';
 import StaysDue from './StaysDue';
 import { bookingRef } from '../../../../core/utils/bookingRef';
@@ -241,6 +242,7 @@ const BillingView = () => {
                 </div>
             </div>
 
+            <RefundApprovals onDecided={loadInvoices} />
             <RefundsToReturn />
 
             <StaysDue onChanged={loadInvoices} onLoaded={(rows) => setDue({ total: rows.reduce((sum, r) => sum + r.total, 0), count: rows.length, loaded: true })} />

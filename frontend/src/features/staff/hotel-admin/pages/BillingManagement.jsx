@@ -33,6 +33,7 @@ import { exportToCsv } from '../utils/csv';
 import { escapeHtml } from '../utils/html';
 import { getBillingSummary, getInvoices, getBillingMethods, getBillingTransactions, getHotelRefunds } from '../services/billingApi';
 import RefundsPanel from '../components/RefundsPanel';
+import RefundApprovals from '../../reception/pages/RefundApprovals';
 import useHotelId from '../hooks/useHotelId';
 import { shortRef } from '../../../../core/utils/bookingRef';
 
@@ -408,7 +409,12 @@ export default function BillingManagement() {
         </>
       )}
 
-      {tab === 'refunds' && <RefundsPanel hotelId={hotelId || undefined} onChanged={loadRefundsDue} />}
+      {tab === 'refunds' && (
+        <>
+          <RefundApprovals hotelId={hotelId || undefined} onDecided={loadRefundsDue} />
+          <RefundsPanel hotelId={hotelId || undefined} onChanged={loadRefundsDue} />
+        </>
+      )}
 
       {/* Payment methods — live aggregation over Invoice */}
       {tab === 'methods' && (

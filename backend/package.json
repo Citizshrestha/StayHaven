@@ -30,7 +30,7 @@
     "management"
   ],
   "author": "StayHaven Team",
-  "license": "ISC",
+  "license": "UNLICENSED",
   "type": "module",
   "dependencies": {
     "@sentry/node": "^11.4.0",

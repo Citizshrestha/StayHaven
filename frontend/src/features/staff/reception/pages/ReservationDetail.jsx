@@ -7,6 +7,7 @@ import * as receptionApi from '../../../../core/api/services/reception.service';
 import { bookingRef } from '../../../../core/utils/bookingRef';
 import RoomBlockedPicker from './RoomBlockedPicker';
 import CheckInRoomSelect from './CheckInRoomSelect';
+import BookingPayments from './BookingPayments';
 
 // One reservation, with what reception can do to it right now:
 //  Pending / Confirmed → check in (from the check-in day), change dates or
@@ -196,6 +197,7 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
               )}
             </div>
           )}
+          {mode === 'view' && <BookingPayments bookingId={String(booking._id)} onChanged={onChanged} />}
           {mode === 'view' && arrivalDue && !roomProblem && (
             <CheckInRoomSelect bookingId={String(booking._id)} value={chosenRoom.id} disabled={busy}
               onChange={(id, r) => setChosenRoom({ id, number: r?.roomNumber || '' })} />
