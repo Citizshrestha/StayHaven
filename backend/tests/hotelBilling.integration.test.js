@@ -206,7 +206,9 @@ test('monthly StayHaven bills to hotels', { timeout: 600000 }, async () => {
     assert.equal(await billing.sendReminders(new Date(due + 3600000)), 1);
     assert.equal(await billing.sendReminders(new Date(due + 2 * DAY)), 1);
     assert.equal(await billing.sendReminders(new Date(due + 9 * DAY)), 0);
-    assert.deepEqual(mails.slice(before).map((m) => m.subject.split(' ')[0]), ['Reminder:', 'StayHaven', 'Overdue:']);
+    const subjects = mails.slice(before).map((m) => m.subject);
+    assert.equal(subjects.length, 3, subjects.join(' | '));
+    [/^Reminder:/, /^StayHaven /, /^Overdue:/].forEach((re, i) => assert.match(subjects[i], re));
     assert.ok(await Notification.exists({ user: sa._id, type: 'payment_failed' }));
 
     // Superadmin list and totals.

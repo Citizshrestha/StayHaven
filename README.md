@@ -44,9 +44,23 @@ StayHaven/
 ├── backend/           # Express 5 + Socket.IO API, Mongoose models, seeders, and integration tests
 ├── config/            # Production build validator (blocks insecure prod configs)
 ├── docker/            # MongoDB replica-set entrypoint and healthcheck scripts
-├── tests/             # Deployment, Docker, and security-header tests
+├── tests/             # Deployment, Docker, security-header and rebrand tests
+├── tools/             # rebrand.mjs: change the product name, colour and logo in one step
 └── docs/              # Detailed architecture, API, database, security, and DevOps docs
 ```
+
+---
+
+## 📘 Start here
+
+| Guide | What it covers |
+|---|---|
+| [INSTALL.md](INSTALL.md) | From a fresh copy to a running system, locally and online |
+| [Settings reference](docs/handover/settings.md) | Every setting, where it goes, required or optional |
+| [Go-live checklist](docs/handover/go-live-checklist.md) | Security, hosting, payments, legal pages, hotel setup |
+| [Demo site](docs/handover/demo-site.md) | Sample data and a sign-in for every role |
+| [Rebranding](docs/handover/rebranding.md) | Your own name, colour and logo |
+| [Role guides](docs/handover/roles/README.md) | How guests and each kind of staff use the system |
 
 ---
 
@@ -99,3 +113,9 @@ npm run build       # Production Vite build with fail-fast env guardrails
 - **Backend (Render / Containers):** Built from [backend/Dockerfile](backend/Dockerfile) with `NODE_ENV=production`, HTTPS origins, and `/health/ready` readiness checks.
 - **Self-Hosted Docker:** `docker compose -f docker-compose.prod.yml --env-file .env.docker.prod up -d --build`.
 - **Full Documentation:** See [docs/README.md](docs/README.md), [backend/README.md](backend/README.md), and [frontend/README.md](frontend/README.md).
+
+---
+
+## 📄 Licence
+
+Proprietary. All rights reserved. See [LICENSE](LICENSE).

@@ -34,10 +34,15 @@ export const recordBookingPayment = (bookingId, { amount, method, reference }, {
 export const requestPaymentRefund = (transactionId, { amount, reason } = {}, { idempotencyKey } = {}) =>
   axiosClient.post(`${BASE}/payments/${encodeURIComponent(transactionId)}/refund`, { amount, reason },
     { params: withHotelParam(), ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}) }).then(r => r.data);
-export const getPendingPaymentRefunds = ({ cursor, limit } = {}) =>
-  axiosClient.get(`${BASE}/payments/refunds/pending`, { params: withHotelParam({ ...(cursor ? { cursor } : {}), ...(limit ? { limit } : {}) }) }).then(r => r.data);
-export const decidePaymentRefund = (refundId, action, rejectionReason) =>
-  axiosClient.post(`${BASE}/payments/refunds/approve`, { refundId, action, ...(rejectionReason ? { rejectionReason } : {}) }, { params: withHotelParam() }).then(r => r.data);
+// Every payment and refund on one booking, newest first, with totals.
+export const getBookingPayments = (bookingId) =>
+  axiosClient.get(`${BASE}/payments/booking/${encodeURIComponent(bookingId)}`, { params: withHotelParam() }).then(r => r.data);
+// hotelId: a page that picks its own hotel (hotel admin Billing) passes it; otherwise the active hotel.
+const hotelScope = (params, hotelId) => (hotelId ? { ...params, hotelId } : withHotelParam(params));
+export const getPendingPaymentRefunds = ({ cursor, limit, hotelId } = {}) =>
+  axiosClient.get(`${BASE}/payments/refunds/pending`, { params: hotelScope({ ...(cursor ? { cursor } : {}), ...(limit ? { limit } : {}) }, hotelId) }).then(r => r.data);
+export const decidePaymentRefund = (refundId, action, rejectionReason, { hotelId } = {}) =>
+  axiosClient.post(`${BASE}/payments/refunds/approve`, { refundId, action, ...(rejectionReason ? { rejectionReason } : {}) }, { params: hotelScope({}, hotelId) }).then(r => r.data);
 // Stays that still owe money (room and/or room service).
 export const getStaysDue = () =>
   axiosClient.get(`${BASE}/billing/stays-due`, { params: withHotelParam() }).then(r => r.data);

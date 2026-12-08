@@ -1,0 +1,27 @@
+Copyright (c) 2026 Citiz Shrestha. All rights reserved.
+
+This software, including its source code, documentation, designs, images
+and other files in this repository (together, "the Software"), is
+proprietary and confidential.
+
+No licence is granted to anyone to use, copy, modify, merge, publish,
+distribute, sublicense, sell or run the Software, in whole or in part,
+except under a written agreement signed by the copyright owner.
+
+Where the copyright owner sells or assigns the Software to a buyer under
+such an agreement, the buyer's rights are those set out in that agreement,
+and from the date it takes effect the buyer may replace this notice with
+their own.
+
+Third-party components the Software depends on (listed in the package.json
+and package-lock.json files) remain under their own licences, which the
+holder of the Software must continue to follow. Font files and the like are
+covered by the licences that accompany them.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT, EXCEPT AS EXPRESSLY
+STATED IN A WRITTEN AGREEMENT SIGNED BY THE COPYRIGHT OWNER. IN NO EVENT
+SHALL THE COPYRIGHT OWNER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE,
+EXCEPT AS EXPRESSLY STATED IN SUCH AN AGREEMENT.
