@@ -37,7 +37,9 @@ export const setScopedRefreshCookies = (res, scope, refreshToken) => {
 
 export const readScopedRefreshCookie = (req, scope) => {
   const scopedName = scope === "staff" ? STAFF_REFRESH_COOKIE : GUEST_REFRESH_COOKIE;
-  return req.cookies?.[scopedName] || req.cookies?.[LEGACY_REFRESH_COOKIE] || null;
+  const cookies = req.cookies || {};
+  if (cookies[STAFF_REFRESH_COOKIE] || cookies[GUEST_REFRESH_COOKIE]) return cookies[scopedName] || null;
+  return cookies[LEGACY_REFRESH_COOKIE] || null;
 };
 
 export const clearScopedRefreshCookies = (res, req, scope) => {

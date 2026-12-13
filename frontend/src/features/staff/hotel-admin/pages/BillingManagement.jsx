@@ -411,8 +411,8 @@ export default function BillingManagement() {
 
       {tab === 'refunds' && (
         <>
-          <RefundApprovals hotelId={hotelId || undefined} onDecided={loadRefundsDue} />
-          <RefundsPanel hotelId={hotelId || undefined} onChanged={loadRefundsDue} />
+          <RefundApprovals key={`approvals-${hotelId}`} hotelId={hotelId || undefined} onDecided={loadRefundsDue} />
+          <RefundsPanel key={`refunds-${hotelId}`} hotelId={hotelId || undefined} onChanged={loadRefundsDue} />
         </>
       )}
 

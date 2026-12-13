@@ -22,6 +22,7 @@ test('every notification lands in a tab and opens the right page', () => {
     [{ type: 'booking_cancelled', payload: { view: 'bookings' } }, 'booking', 'bookings'],
     [{ type: 'booking_cancelled', payload: { refundId: 'r1' }, actionUrl: '/reception-dashboard#billing' }, 'payment', 'billing'],
     [{ type: 'payment_received', payload: { view: 'billing', verify: true } }, 'payment', 'billing'],
+    [{ type: 'system', payload: { paymentAttemptId: 'unconfirmed', view: 'billing' } }, 'payment', 'billing'],
     [{ type: 'payment_received', payload: { view: 'orders' } }, 'payment', 'orders'],
     [{ type: 'payment_failed', payload: {} }, 'payment', 'billing'],
     [{ type: 'system', payload: {} }, 'other', null],

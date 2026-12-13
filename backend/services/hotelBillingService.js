@@ -87,9 +87,11 @@ const websiteStays = (hotelIds, period) => ({
 const retainedStays = async (rows) => {
   const direct = rows.filter((b) => !isCollectedByStayHaven(b));
   if (!direct.length) return [];
-  // Refunds given back (or still to give back) reduce what the hotel kept.
+  // Allocated payouts already reduced paidAmount. Older payouts and amounts
+  // still due must be deducted here, exactly once.
   const refunds = await Refund.aggregate([
-    { $match: { booking: { $in: direct.map((b) => b._id) }, status: { $ne: 'rejected' } } },
+    { $match: { booking: { $in: direct.map((b) => b._id) }, status: { $ne: 'rejected' },
+      $nor: [{ status: 'processed', 'allocations.0': { $exists: true } }] } },
     { $group: { _id: '$booking', total: { $sum: '$amount' } } },
   ]);
   const refunded = new Map(refunds.map((r) => [String(r._id), Math.round(r.total * 100)]));
@@ -184,9 +186,7 @@ export function computeBill({ hotel, key, stays, pricer, settings, now = new Dat
   };
 }
 
-// Creates the bills for one month. Safe to run again: hotels that already
-// have a live bill for the month are skipped.
-export async function generateBills(key, { now = new Date(), hotelId } = {}) {
+async function prepareBills(key, now, hotelId) {
   if (!isPeriodKey(key)) throw new AppError('Choose a valid month', 400);
   const { start, end } = periodBounds(key);
   if (end.getTime() > now.getTime()) throw new AppError('A month can be billed only after it has ended', 400);
@@ -210,20 +210,31 @@ export async function generateBills(key, { now = new Date(), hotelId } = {}) {
     ],
   }).select('name company status isActive approvedAt createdAt listingFeePaisa').lean();
 
+  const build = (hotel) => computeBill({ hotel, key, stays: staysByHotel.get(String(hotel._id)) || [], pricer, settings, now });
+  return { hotels, build };
+}
+
+async function issueBill(doc, session = null) {
+  const replaced = await HotelBill.countDocuments({ hotel: doc.hotel, periodKey: doc.periodKey, status: 'void' }).session(session);
+  const number = billNumber(doc.hotel, doc.periodKey, replaced + 1);
+  const [bill] = await HotelBill.create([{ ...doc, number }], { session });
+  return bill;
+}
+
+// A retry skips hotels already billed, including a partially completed month.
+export async function generateBills(key, { now = new Date(), hotelId } = {}) {
+  const { hotels, build } = await prepareBills(key, now, hotelId);
   const existing = new Set((await HotelBill.find({ periodKey: key, status: { $in: LIVE }, hotel: { $in: hotels.map((h) => h._id) } })
     .select('hotel').lean()).map((b) => String(b.hotel)));
   const result = { period: key, created: 0, skipped: 0, due: 0, noCharge: 0 };
   for (const hotel of hotels) {
     if (existing.has(String(hotel._id))) { result.skipped += 1; continue; }
-    const doc = computeBill({ hotel, key, stays: staysByHotel.get(String(hotel._id)) || [], pricer, settings, now });
-    const replaced = await HotelBill.countDocuments({ hotel: hotel._id, periodKey: key, status: 'void' });
-    doc.number = billNumber(hotel._id, key, replaced + 1);
     try {
-      await HotelBill.create(doc);
+      const doc = await issueBill(build(hotel));
       result.created += 1;
       if (doc.status === 'due') result.due += 1; else result.noCharge += 1;
     } catch (err) {
-      if (err?.code !== 11000) throw err;
+      if (err?.code !== 11000 || !await HotelBill.exists({ hotel: hotel._id, periodKey: key, status: { $in: LIVE } })) throw err;
       result.skipped += 1; // another server made it at the same moment
     }
   }
@@ -237,12 +248,18 @@ export async function recalculateBill(billId, user, now = new Date()) {
   const old = await HotelBill.findById(billId);
   if (!old) throw new AppError('Bill not found', 404);
   if (!['due', 'no_charge'].includes(old.status)) throw new AppError('Only an unpaid bill with no payment pending can be recalculated', 409);
-  const voided = await HotelBill.findOneAndUpdate({ _id: old._id, status: old.status },
-    { $set: { status: 'void', voidedAt: now, voidedBy: user._id, voidReason: 'Recalculated' } }, { new: true });
-  if (!voided) throw new AppError('This bill changed just now. Reload and try again', 409);
-  const result = await generateBills(old.periodKey, { now, hotelId: old.hotel });
-  const fresh = await HotelBill.findOneAndUpdate({ hotel: old.hotel, periodKey: old.periodKey, status: { $in: LIVE } }, { $set: { replaces: old._id } }, { new: true });
-  return { result, bill: fresh };
+  const { hotels, build } = await prepareBills(old.periodKey, now, old.hotel);
+  if (!hotels.length) throw new AppError('No replacement is available. The original bill is unchanged.', 409);
+  const replacement = { ...build(hotels[0]), replaces: old._id };
+  // Release the unique live slot and insert its successor in the same commit.
+  const bill = await mongoose.connection.transaction(async session => {
+    const voided = await HotelBill.updateOne({ _id: old._id, status: old.status },
+      { $set: { status: 'void', voidedAt: now, voidedBy: user._id, voidReason: 'Recalculated' } }, { session });
+    if (!voided.matchedCount) throw new AppError('This bill changed just now. Reload and try again', 409);
+    return issueBill(replacement, session);
+  });
+  const result = { period: old.periodKey, created: 1, skipped: 0, due: Number(bill.status === 'due'), noCharge: Number(bill.status === 'no_charge') };
+  return { result, bill };
 }
 
 // ── People to tell ───────────────────────────────────────────────────────
@@ -408,9 +425,19 @@ export async function hotelBillingTick(now = new Date()) {
     // surprising hotels with a bill for a month before billing existed.
     await PlatformSettings.updateOne({ _id: 'singleton' }, { $set: { 'hotelBilling.lastGeneratedPeriod': key } }, { upsert: true });
     logger.info('Hotel billing starts; the first automatic bills cover the current month', { skipped: key });
-  } else if (settings.lastGeneratedPeriod < key) {
-    await generateBills(key, { now });
-    await PlatformSettings.updateOne({ _id: 'singleton' }, { $set: { 'hotelBilling.lastGeneratedPeriod': key } }, { upsert: true });
+  } else {
+    let last = settings.lastGeneratedPeriod;
+    if (!isPeriodKey(last)) throw new Error('Invalid hotel billing checkpoint');
+    while (last < key) {
+      const [year, month] = last.split('-').map(Number);
+      const next = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
+      await generateBills(next, { now });
+      // A concurrent worker may already have advanced beyond this month.
+      const saved = await PlatformSettings.updateOne({ _id: 'singleton', 'hotelBilling.lastGeneratedPeriod': last },
+        { $set: { 'hotelBilling.lastGeneratedPeriod': next } });
+      if (!saved.matchedCount) break;
+      last = next;
+    }
   }
   const pending = await HotelBill.find({ status: { $ne: 'void' }, 'email.sentAt': null, 'email.nextAttemptAt': { $lte: now } })
     .select('_id').sort({ 'email.nextAttemptAt': 1 }).limit(20).lean();

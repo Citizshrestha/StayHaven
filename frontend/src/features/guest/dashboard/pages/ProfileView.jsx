@@ -244,7 +244,7 @@ const UpcomingCard = ({ bookings }) => {
       />
       <ul className="divide-y divide-(--g-border)">
         {bookings.map((b) => {
-          const nights = nightsBetween(b.checkIn, b.checkOut);
+          const nights = b.durationNights || nightsBetween(b.checkIn, b.checkOut);
           return (
             <li key={b._id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
               <span className="w-10 h-10 shrink-0 rounded-(--g-radius-sm) bg-(--g-info-bg) text-(--g-info-text) flex items-center justify-center">

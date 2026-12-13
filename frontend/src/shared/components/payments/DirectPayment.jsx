@@ -140,10 +140,10 @@ ProofPicker.propTypes = {
   onDetails: PropTypes.func.isRequired, error: PropTypes.string, onClearError: PropTypes.func,
 };
 
-export default function DirectPaymentPanel({ account, qrs, amountText, option, onOption, details, onDetails, errors = {}, onClearError, theme = 'public', idPrefix = 'dp', holdNote }) {
+export default function DirectPaymentPanel({ account, qrs, amountText, option, onOption, details, onDetails, errors = {}, onClearError, theme = 'public', idPrefix = 'dp', holdNote, receiptOnly = false }) {
   const t = THEMES[theme];
   const options = directPaymentOptions({ account, qrs });
-  const current = options.find((o) => o.id === option) || options[0];
+  const current = options.find((o) => o.id === option) || options[0] || (receiptOnly && { id: 'bank' });
   if (!current) return null;
   const fields = fieldsFor(current.id);
 
@@ -170,7 +170,7 @@ export default function DirectPaymentPanel({ account, qrs, amountText, option, o
         </div>
       )}
 
-      <div className={t.card}>
+      {!receiptOnly && <div className={t.card}>
         <h4 className={`${t.title} mb-3`}>{current.qr ? `Scan with ${current.label} and pay exactly ${amountText}` : `Transfer exactly ${amountText} to:`}</h4>
         {current.qr ? (
           <div className="flex flex-col gap-4 items-center">
@@ -194,9 +194,9 @@ export default function DirectPaymentPanel({ account, qrs, amountText, option, o
             <Row t={t} label="Account number" value={current.account.accountNumber} mono copy />
           </dl>
         )}
-      </div>
+      </div>}
 
-      <p className={`text-xs ${t.muted}`}>After you pay, enter the details from your receipt so the hotel can match it.</p>
+      <p className={`text-xs ${t.muted}`}>Enter the details from your receipt so the hotel can match it.</p>
       <div className="space-y-4">
         {fields.map((f) => {
           const id = `${idPrefix}-${f.key}`;
@@ -249,4 +249,5 @@ DirectPaymentPanel.propTypes = {
   theme: PropTypes.oneOf(['public', 'guest']),
   idPrefix: PropTypes.string,
   holdNote: PropTypes.node,
+  receiptOnly: PropTypes.bool,
 };

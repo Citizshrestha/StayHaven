@@ -1,4 +1,5 @@
 import axiosClient from '../client';
+import { getGuestAccessToken } from '../../utils/authSession';
 
 const checkoutPrefix = 'stayhaven:payment-checkout:';
 const checkoutCache = new Map();
@@ -22,7 +23,7 @@ const saveCheckout = (storageKey, checkout) => {
 
 // Only a payload hash, UUID and attempt ID are stored; no guest or payment details.
 // Closing/reopening the modal or reloading the page must not create another charge.
-export const getCheckoutIdempotencyKey = async (scope, payload) => {
+export const getCheckoutIdempotencyKey = async (scope, payload, renew = false) => {
   const fingerprint = JSON.stringify(canonicalize({ scope, userId: localStorage.getItem('userId'), payload }));
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fingerprint));
   const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -35,7 +36,7 @@ export const getCheckoutIdempotencyKey = async (scope, payload) => {
       // Storage may be blocked or contain an interrupted write.
     }
   }
-  if (!checkout?.key) checkout = { key: crypto.randomUUID() };
+  if (renew || !checkout?.key) checkout = { key: crypto.randomUUID() };
   saveCheckout(storageKey, checkout);
   return checkout.key;
 };
@@ -93,6 +94,12 @@ export const verifyPaymentAttempt = async (attemptId, options = {}) => {
   return response.data;
 };
 
+export const submitBookingReceipt = async (bookingId, bankTransferDetails) => {
+  const { data } = await axiosClient.post('/api/v1/public/bookings/' + encodeURIComponent(bookingId) + '/receipt',
+    { bankTransferDetails }, { timeout: 30000, preservePaymentReturn: true });
+  return data;
+};
+
 export const getBookingDetails = async (bookingId, options = {}) => {
   const response = await axiosClient.get(`/api/v1/public/bookings/${encodeURIComponent(bookingId)}`, { timeout: 10000, preservePaymentReturn: true, ...options });
   if (!response.data?.success || !response.data.data) throw new Error('Booking details are not available yet.');
@@ -129,26 +136,12 @@ export const redirectToWalletPayment = (result) => {
 };
 
 /**
- * Get authentication token from localStorage (respecting 24h session window)
- */
-const getAuthToken = () => {
-  const exp = Number(localStorage.getItem('guestSessionExpiresAt') || 0);
-  if (exp > 0 && Date.now() >= exp) {
-    for (const key of ['accessToken', 'userId', 'email', 'username', 'fullname', 'role', 'userRole', 'profilePicture', 'guestToken', 'guestSessionExpiresAt']) {
-      localStorage.removeItem(key);
-    }
-    return null;
-  }
-  return localStorage.getItem('accessToken');
-};
-
-/**
  * Create a booking with payment
  * REQUIRES AUTHENTICATION - User must be logged in
  */
 export const createBookingWithPayment = async (bookingData, idempotencyKey) => {
   try {
-    const token = getAuthToken();
+    const token = getGuestAccessToken();
 
     if (!token) {
       throw new Error('Authentication required. Please login to continue.');
@@ -157,12 +150,12 @@ export const createBookingWithPayment = async (bookingData, idempotencyKey) => {
     // Validate token format
     if (!token.includes('.') || token.split('.').length !== 3) {
       console.error('Invalid token format detected');
-      localStorage.removeItem('accessToken'); // Clear invalid token
       throw new Error('Invalid authentication token. Please login again.');
     }
 
     // Use axiosClient which automatically handles CSRF tokens via interceptor
     const response = await axiosClient.post('/api/v1/public/bookings/create-with-payment', bookingData, {
+      _authScope: 'guest',
       timeout: 30000, // 30 second timeout
       ...(idempotencyKey && { headers: { 'Idempotency-Key': idempotencyKey } }),
     });
@@ -177,11 +170,6 @@ export const createBookingWithPayment = async (bookingData, idempotencyKey) => {
 
     // Handle authentication errors
     if (error.response?.status === 401) {
-      // Clear potentially invalid token
-      for (const key of ['accessToken', 'userId', 'email', 'username', 'fullname', 'role', 'userRole', 'profilePicture', 'guestToken', 'guestSessionExpiresAt']) {
-        localStorage.removeItem(key);
-      }
-
       if (error.response?.data?.message?.includes('Invalid token')) {
         throw new Error('Your session has expired. Please login again to continue.');
       }
@@ -215,8 +203,7 @@ export const createBookingWithPayment = async (bookingData, idempotencyKey) => {
  * Check if user is authenticated
  */
 export const isAuthenticated = () => {
-  const token = getAuthToken();
-  return !!token;
+  return !!getGuestAccessToken();
 };
 
 /**

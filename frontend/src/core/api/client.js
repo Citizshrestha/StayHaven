@@ -1,45 +1,71 @@
 import axios from 'axios';
-import { setupCsrfInterceptor, addCsrfHeader } from '../utils/csrf';
+import { setupCsrfInterceptor, addCsrfHeader, fetchCsrfToken } from '../utils/csrf';
 import { getApiBaseUrl } from '../utils/apiConfig';
+import {
+  acceptRefreshedToken, clearGuestSession, clearStaffSession, discardStoredTokens,
+  getGuestAccessToken, getStaffAccessToken, sessionUserId, touchGuestSessionExpiry, touchStaffSessionExpiry,
+} from '../utils/authSession';
 
 // Timers and every API client share one rotation per identity, never across identities.
-// Both staff and guest sessions persist in localStorage for 24 hours under
-// strictly separate keys so closing the browser or restarting the device does
-// not force a re-login, while staff and guest identities remain isolated.
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const refreshes = new Map();
-const session = (scope) => scope === 'staff'
-  ? { storage: localStorage, key: 'staffAccessToken', expiresKey: 'staffSessionExpiresAt', endpoint: '/api/v1/staff/refresh-token' }
-  : { storage: localStorage, key: 'accessToken', expiresKey: 'guestSessionExpiresAt', endpoint: '/api/v1/auth/refresh' };
-
-const isExpiredWindow = (storage, expiresKey) => {
-  const raw = storage.getItem(expiresKey);
-  if (!raw) return false;
-  const exp = Number(raw);
-  return Number.isFinite(exp) && Date.now() >= exp;
+const sessions = {
+  staff: { getToken: getStaffAccessToken, clear: clearStaffSession, touch: touchStaffSessionExpiry, endpoint: '/api/v1/staff/refresh-token' },
+  guest: { getToken: getGuestAccessToken, clear: clearGuestSession, touch: touchGuestSessionExpiry, endpoint: '/api/v1/auth/refresh' },
 };
+const refreshDenied = (error) => error.code === 'SESSION_MISMATCH' || [401, 403].includes(error.response?.status);
 
 export const refreshSession = (scope) => {
+  const { getToken, endpoint } = sessions[scope];
+  const previousToken = getToken();
+  const id = sessionUserId(scope);
+  const valid = () => getToken() === previousToken && id && sessionUserId(scope) === id &&
+    Number(localStorage.getItem(scope + 'SessionExpiresAt')) > Date.now();
+  if (!valid()) return Promise.reject(new Error('The session changed while refreshing.'));
   if (refreshes.has(scope)) return refreshes.get(scope);
-  const { storage, key, expiresKey, endpoint } = session(scope);
-  const previousToken = storage.getItem(key);
-  const promise = (async () => {
-    const { data } = await axios.post(`${getApiBaseUrl()}${endpoint}`, {}, {
-      withCredentials: true, timeout: 15000, headers: await addCsrfHeader(),
-    });
-    if (typeof data.accessToken !== 'string' || !data.accessToken) {
-      throw new Error('The session refresh did not return an access token.');
+  const rotate = async () => {
+    const post = async () => {
+      const headers = await addCsrfHeader();
+      if (!valid()) throw new Error('The session changed while refreshing.');
+      return axios.post(`${getApiBaseUrl()}${endpoint}`, {}, { withCredentials: true, timeout: 15000, headers });
+    };
+    let response;
+    try {
+      response = await post();
+    } catch (error) {
+      // A different tab can renew the shared double-submit cookie.
+      if (!error.response?.data?.code?.startsWith('CSRF_TOKEN_')) throw error;
+      await fetchCsrfToken();
+      response = await post();
     }
-    // A logout or a different login while this request was pending wins.
-    if (storage.getItem(key) !== previousToken) {
-      throw new Error('The session changed while refreshing.');
-    }
-    storage.setItem(key, data.accessToken);
-    storage.setItem(expiresKey, String(Date.now() + SESSION_TTL_MS));
-    return data.accessToken;
-  })().finally(() => refreshes.delete(scope));
+    if (!valid()) throw new Error('The session changed while refreshing.');
+    acceptRefreshedToken(scope, response.data.accessToken);
+    // Renew active sessions as before. A reload alone must not extend the window.
+    if (previousToken) sessions[scope].touch();
+    return response.data.accessToken;
+  };
+  // A second tab must present the rotated cookie, not reuse the first one.
+  const locks = window.navigator?.locks;
+  const promise = (locks ? locks.request('stayhaven-refresh-' + scope, rotate) : rotate())
+    .finally(() => refreshes.delete(scope));
   refreshes.set(scope, promise);
   return promise;
+};
+
+export const restoreSessions = async () => {
+  discardStoredTokens();
+  await Promise.all(Object.keys(sessions).map(async (scope) => {
+    const { getToken, clear } = sessions[scope];
+    const id = sessionUserId(scope);
+    if (!id || getToken()) return;
+    if (!(Number(localStorage.getItem(scope + 'SessionExpiresAt')) > Date.now())) return clear();
+    try {
+      await refreshSession(scope);
+    } catch (error) {
+      if (id !== sessionUserId(scope) || getToken()) return;
+      if (refreshDenied(error)) clear();
+      else throw error;
+    }
+  }));
 };
 
 const staffPath = /^\/api\/v1\/(?:staff|reception|profile|superadmin|tables|rooms|stock|bookings|company|seed)(?:\/|$)|^\/api\/v1\/(?:users|hotels)\/admin(?:\/|$)/;
@@ -51,19 +77,6 @@ const requestPath = (config) => {
   const base = `${String(config.baseURL || getApiBaseUrl()).replace(/\/+$/, '')}/`;
   return new URL(String(config.url || '').replace(/^\//, ''), base).pathname;
 };
-const clearSession = (scope) => {
-  if (scope === 'staff') {
-    for (const key of ['staffAccessToken', 'staffUser', 'staffUserId', 'staffRole', 'activeProperty', 'staffSessionExpiresAt']) {
-      sessionStorage.removeItem(key);
-      localStorage.removeItem(key);
-    }
-    localStorage.removeItem('restaurant_orders');
-  } else {
-    for (const key of ['accessToken', 'userId', 'role', 'email', 'username', 'fullname', 'profilePicture', 'userRole', 'guestToken', 'guestSessionExpiresAt']) {
-      localStorage.removeItem(key);
-    }
-  }
-};
 
 // The server says the account itself is gone or suspended (see backend
 // utils/accountStatus.js): sign out everywhere and tell the person why.
@@ -71,8 +84,8 @@ const ACCOUNT_BLOCK_CODES = new Set(['ACCOUNT_DELETED', 'ACCOUNT_SUSPENDED', 'AC
 export const isAccountBlocked = (error) => ACCOUNT_BLOCK_CODES.has(error?.response?.data?.code);
 export const ACCOUNT_NOTICE_KEY = 'accountNotice';
 export const signOutWithNotice = (code, message) => {
-  clearSession('staff');
-  clearSession('guest');
+  clearStaffSession();
+  clearGuestSession();
   for (const key of ['username', 'fullname', 'profilePicture', 'userRole']) localStorage.removeItem(key);
   try { sessionStorage.setItem(ACCOUNT_NOTICE_KEY, JSON.stringify({ code, message })); } catch { /* notice page has a default */ }
   if (window.location.pathname !== '/account-unavailable') window.location.assign('/account-unavailable');
@@ -86,17 +99,13 @@ export const createApiClient = ({ authScope, ...options } = {}) => {
   setupCsrfInterceptor(client);
   client.interceptors.request.use((config) => {
     const supplied = config.headers.Authorization || config.headers.authorization;
-    const staffToken = localStorage.getItem('staffAccessToken') || sessionStorage.getItem('staffAccessToken');
+    const staffToken = getStaffAccessToken();
     const path = requestPath(config);
     const scope = config._authScope || authScope ||
       (staffPath.test(path) || isStaffContentRequest(config, path) || (staffToken && supplied === `Bearer ${staffToken}`) ? 'staff' : 'guest');
     config._authScope = scope;
-    const { storage, key, expiresKey } = session(scope);
-    if (isExpiredWindow(storage, expiresKey)) {
-      clearSession(scope);
-      return config;
-    }
-    const token = storage.getItem(key) || (scope === 'staff' ? sessionStorage.getItem(key) : null);
+    const token = sessions[scope].getToken();
+    config._sessionUser = sessionUserId(scope);
     if (!supplied && token) config.headers.Authorization = `Bearer ${token}`;
     return config;
   });
@@ -111,9 +120,9 @@ export const createApiClient = ({ authScope, ...options } = {}) => {
       return Promise.reject(error);
     }
     const scope = original._authScope || authScope || 'guest';
-    const { storage, key } = session(scope);
-    const previousToken = storage.getItem(key);
-    if (!previousToken && !(scope === 'guest' && localStorage.getItem('userId'))) return Promise.reject(error);
+    const { getToken, clear } = sessions[scope];
+    const previousToken = getToken();
+    if (!previousToken || original._sessionUser !== sessionUserId(scope)) return Promise.reject(error);
     original._retry = true;
     try {
       // Another request may already have finished rotating this token.
@@ -128,8 +137,8 @@ export const createApiClient = ({ authScope, ...options } = {}) => {
         return Promise.reject(refreshError);
       }
       // A temporary network/server failure must not destroy a valid login.
-      if ([401, 403].includes(refreshError.response?.status) && storage.getItem(key) === previousToken) {
-        clearSession(scope);
+      if (refreshDenied(refreshError) && getToken() === previousToken) {
+        clear();
         if (!original.preservePaymentReturn && !window.location.pathname.includes('/login')) {
           // Guests sign in on /guest/login, staff on /staff/login.
           window.location.href = scope === 'staff' ? '/staff/login' : '/guest/login';

@@ -60,6 +60,9 @@ test('nights are whole calendar nights and invalid ranges are zero', () => {
   assert.equal(nightsBetween('2030-01-04', '2030-01-01'), 0);
   assert.equal(nightsBetween('', '2030-01-01'), 0);
   assert.equal(nightsBetween('2030-02-28', '2030-03-01'), 1);
+  assert.equal(nightsBetween('2030-01-01T12:00:00Z', '2030-01-03T12:00:00.001Z'), 2);
+  assert.equal(nightsBetween('2030-01-01T18:14:59Z', '2030-01-02T18:15:00Z'), 2);
+  assert.equal(nightsBetween('2030-01-01T06:00:00Z', '2030-01-01T07:00:00Z'), 1);
   assert.deepEqual(quoteStay(5000, 0, 13), { nights: 0, listPrice: 0, discount: 0, discountPercent: 0, subtotal: 0, taxes: 0, total: 0, taxRate: 13, taxKnown: true });
 });
 

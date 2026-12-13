@@ -30,11 +30,6 @@ export const getRolesPermissions = async () => {
   return response.data;
 };
 
-export const updateRolePermissions = async (role, data) => {
-  const response = await apiClient.put(`/api/v1/superadmin/system/roles/${role}`, data);
-  return response.data;
-};
-
 export const getAuditLogs = async (params = {}) => {
   const queryParams = new URLSearchParams(params);
   const response = await apiClient.get(`/api/v1/superadmin/system/audit-logs?${queryParams.toString()}`);

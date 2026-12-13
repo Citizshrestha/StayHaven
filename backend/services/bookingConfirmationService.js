@@ -1,3 +1,4 @@
+import { stayNights } from '../utils/stayNights.js';
 import { jsPDF } from 'jspdf';
 import { applyPlugin } from 'jspdf-autotable';
 import QRCode from 'qrcode';
@@ -239,7 +240,7 @@ export async function buildBookingConfirmationPdf(bookingOrId) {
   // ── Two-column Guest Info + Stay Details (keeps everything on 1 page) ──
   const checkInDate = new Date(booking.checkIn);
   const checkOutDate = new Date(booking.checkOut);
-  const nights = Math.max(1, Math.round((checkOutDate - checkInDate) / 86400000));
+  const nights = booking.durationNights || stayNights(checkInDate, checkOutDate);
   const checkInPolicy = booking.hotel?.policies?.checkIn || '2:00 PM';
   const checkOutPolicy = booking.hotel?.policies?.checkOut || '12:00 PM';
   const roomType = booking.room?.roomName || booking.room?.title || booking.room?.type || 'Standard Room';
@@ -445,7 +446,7 @@ export async function sendBookingConfirmationEmail(bookingOrId, { messageId } = 
 
   const checkInDate = new Date(booking.checkIn);
   const checkOutDate = new Date(booking.checkOut);
-  const nights = Math.max(1, Math.round((checkOutDate - checkInDate) / 86400000));
+  const nights = booking.durationNights || stayNights(checkInDate, checkOutDate);
   const checkInPolicy = booking.hotel?.policies?.checkIn || '2:00 PM';
   const checkOutPolicy = booking.hotel?.policies?.checkOut || '12:00 PM';
   const checkInLabel = `${formatDateInTz(checkInDate, tz, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}, from ${checkInPolicy}`;

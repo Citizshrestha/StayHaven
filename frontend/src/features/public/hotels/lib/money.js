@@ -19,16 +19,7 @@ export const toLocalISODate = (date = new Date()) => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
-/** Whole nights between two YYYY-MM-DD strings, or 0 when the range is empty/invalid. */
-export const nightsBetween = (checkIn, checkOut) => {
-  if (!checkIn || !checkOut) return 0;
-  const start = new Date(checkIn);
-  const end = new Date(checkOut);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return 0;
-  return Math.ceil((end - start) / MS_PER_DAY);
-};
+export { nightsBetween } from '../../../../shared/utils/stayNights.js';
 
 /**
  * Mirror of the server's bookingQuote(): same rounding, so the preview equals the charge.

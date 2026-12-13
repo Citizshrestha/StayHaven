@@ -67,7 +67,7 @@ export const extendBooking = asyncHandler(async (req, res) => {
   await Room.updateOne({ _id: booking.room._id }, { $inc: { reservationVersion: 1 } }, { session });
   currentCheckOut = new Date(booking.checkOut);
   newCheckOut = new Date(currentCheckOut);
-  newCheckOut.setDate(newCheckOut.getDate() + additionalNights);
+  newCheckOut.setUTCDate(newCheckOut.getUTCDate() + additionalNights);
 
   // Check if extension goes beyond reasonable limit (1 year)
   const maxDate = new Date();
@@ -104,8 +104,8 @@ export const extendBooking = asyncHandler(async (req, res) => {
   // Update booking
   originalCheckOut = booking.checkOut;
   booking.checkOut = newCheckOut;
-  await updateStayCharges(booking, newTotalAmount, session);
   booking.durationNights = newDurationNights;
+  await updateStayCharges(booking, newTotalAmount, session);
 
   // Add extension note to special requests
   const extensionNote = `Extended by ${additionalNights} night(s) on ${new Date().toLocaleDateString()}. Original checkout: ${new Date(originalCheckOut).toLocaleDateString()}`;

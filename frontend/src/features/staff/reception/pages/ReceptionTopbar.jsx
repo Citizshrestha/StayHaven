@@ -10,7 +10,7 @@ import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import { useSocket } from '../../../../core/context/SocketContext';
 import * as msgService from '../../../../core/api/services/messaging.service';
 import * as receptionApi from '../../../../core/api/services/reception.service';
-import { NOTIFICATION_TABS, filterNotifications, notificationTarget, payloadOf } from '../lib/notificationRoutes';
+import { NOTIFICATION_TABS, filterNotifications, isWalletReview, notificationTarget, payloadOf } from '../lib/notificationRoutes';
 
 // Page names, the same as the sidebar.
 const VIEW_LABELS = {
@@ -66,6 +66,7 @@ const OccupancyRing = ({ pct }) => {
 const ICONS = {
   payment_received: { icon: DollarSign, color: '#10b981' },
   payment_failed: { icon: AlertTriangle, color: '#ef4444' },
+  payment_review: { icon: AlertTriangle, color: '#d97706' },
   bill_received: { icon: Receipt, color: '#10b981' },
   waiter_call: { icon: ConciergeBell, color: '#6366f1' },
   guest_request: { icon: ConciergeBell, color: '#06b6d4' },
@@ -277,7 +278,7 @@ const ReceptionTopbar = ({ activeView, views = [], onNavigate, onOpenMessageNoti
                       {tab === 'all' ? 'No notifications' : `No ${NOTIFICATION_TABS.find((t) => t.id === tab)?.label.toLowerCase()} notifications`}
                     </div>
                   ) : list.map((n) => {
-                    const info = ICONS[n.type] || ICONS.default;
+                    const info = isWalletReview(n) ? ICONS.payment_review : ICONS[n.type] || ICONS.default;
                     const NIcon = info.icon;
                     return (
                       <div

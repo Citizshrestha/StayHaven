@@ -1,3 +1,4 @@
+import { getGuestAccessToken } from '../../../core/utils/authSession';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -76,7 +77,7 @@ const timeAgo = (value) => {
 
 const isSignedInGuest = () => {
   try {
-    return localStorage.getItem('role') === 'guest' && Boolean(localStorage.getItem('accessToken'));
+    return localStorage.getItem('role') === 'guest' && Boolean(getGuestAccessToken());
   } catch {
     return false;
   }

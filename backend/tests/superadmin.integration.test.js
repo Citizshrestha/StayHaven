@@ -86,11 +86,33 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
         ['POST', `/api/v1/users/admin/${guest._id}/reset-password`, {}],
         ['GET', '/api/v1/superadmin/finance/overview'],
         ['PUT', '/api/v1/superadmin/system/settings', { globalCommissionRate: 1 }],
+        ['GET', '/api/v1/superadmin/system/roles'],
+        ['PUT', '/api/v1/superadmin/system/roles/admin', { permissions: [] }],
       ]) {
         assert.equal((await api(admin, method, path, body)).status, 403, `admin ${method} ${path}`);
         assert.equal((await api(null, method, path, body)).status, 401, `anon ${method} ${path}`);
       }
       assert.equal((await User.findById(guest._id).populate('role')).role.name, 'guest', 'escalation via admin must not apply');
+
+      // Fixed role policy: even a platform administrator cannot edit access here.
+      const rolesPath = '/api/v1/superadmin/system/roles';
+      const policy = await api(sa, 'GET', rolesPath);
+      assert.equal(policy.status, 200);
+      const storedRoles = await Role.find().sort({ name: 1 }).lean();
+      for (const role of ['admin', 'staff', 'hotel_manager', 'superadmin', 'unknown']) {
+        const denied = await api(sa, 'PUT', `${rolesPath}/${role}`, { permissions: ['system.edit_settings'] });
+        assert.equal(denied.status, 403, role);
+        assert.equal(denied.data.success, false);
+        assert.match(denied.data.message, /read-only/i);
+        assert.equal(denied.data.data, undefined);
+      }
+      assert.equal(policy.data.readOnly, true);
+      assert.ok(policy.data.data.admin.permissions.includes('hotels.view'));
+      assert.ok(Object.values(policy.data.data).every(role => role.locked === true));
+      assert.deepEqual((await api(sa, 'GET', rolesPath)).data, policy.data);
+      assert.deepEqual(await Role.find().sort({ name: 1 }).lean(), storedRoles);
+      assert.equal(await AuditLog.countDocuments({ action: 'update_role_permissions' }), 0);
+      assert.equal((await api(admin, 'GET', '/api/v1/superadmin/system/settings')).status, 403);
 
       // Input hardening and escalation guards.
       assert.equal((await api(sa, 'GET', '/api/v1/users/admin/all?search=(((&limit=abc&page=-1')).status, 200);

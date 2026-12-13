@@ -13,13 +13,23 @@ test('a hotel with only QR codes opens them straight away', () => {
   const c = paymentChoices({ esewa: 'no', khalti: 'no', card: 'no', bank: 'yes' });
   assert.deepEqual(c.ids, ['bank']);
   assert.equal(c.single, 'bank');
+  assert.equal(c.selected, 'bank');
 });
 
-test('nothing opens on its own while something is still loading', () => {
+test('a ready bank is selectable while wallet options are still loading', () => {
   const c = paymentChoices({ esewa: 'loading', khalti: 'loading', card: 'no', bank: 'yes' });
   assert.equal(c.single, null);
+  assert.equal(c.selected, 'bank');
   assert.deepEqual(c.ids, ['esewa', 'khalti', 'bank']);
   assert.equal(c.none, false);
+});
+
+test('selection honors usable choices and falls back if the requested method fails', () => {
+  const both = { esewa: 'yes', bank: 'yes' };
+  assert.equal(paymentChoices(both).selected, 'esewa');
+  assert.equal(paymentChoices(both, 'bank').selected, 'bank');
+  assert.equal(paymentChoices({ ...both, esewa: 'error' }, 'esewa').selected, 'bank');
+  assert.equal(paymentChoices({ esewa: 'loading', bank: 'loading' }).selected, null);
 });
 
 test('a failed load stays visible and is never "none"', () => {
@@ -32,6 +42,7 @@ test('a failed load stays visible and is never "none"', () => {
 test('a hotel that takes nothing says so', () => {
   const c = paymentChoices({ esewa: 'no', khalti: 'no', card: 'no', bank: 'no' });
   assert.equal(c.none, true);
+  assert.equal(c.selected, null);
   assert.deepEqual(c.ids, []);
 });
 

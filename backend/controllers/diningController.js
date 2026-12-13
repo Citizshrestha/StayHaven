@@ -119,7 +119,7 @@ export const postPayment = asyncHandler(async (req, res) => {
   });
 
   if (!duplicate) {
-    logAudit(req.user?._id, "dining_payment_recorded", "diningSession", sessionId, null, {
+    await logAudit(req.user?._id, "dining_payment_recorded", "diningSession", sessionId, null, {
       method: payment.method, amount: payment.amount, tendered: payment.tendered, change: payment.change,
       reference: payment.reference, transaction: payment.transaction,
     }, req);
@@ -127,7 +127,7 @@ export const postPayment = asyncHandler(async (req, res) => {
 
   const after = await closeIfSettled({ session, hotel, user: req.user });
   if (after?.status === "closed" && session.status === "open") {
-    logAudit(req.user?._id, "dining_tab_closed", "diningSession", sessionId, null, {
+    await logAudit(req.user?._id, "dining_tab_closed", "diningSession", sessionId, null, {
       receiptNumber: after.receiptNumber, total: after.totals?.total, auto: true,
     }, req);
   }
@@ -143,7 +143,7 @@ export const postRefund = asyncHandler(async (req, res) => {
     sessionId, hotel, paymentId, amount, reason, reference, idempotencyKey, user: req.user,
   });
   if (!duplicate) {
-    logAudit(req.user?._id, "dining_payment_refunded", "diningSession", sessionId, null, {
+    await logAudit(req.user?._id, "dining_payment_refunded", "diningSession", sessionId, null, {
       payment: refund.payment, method: refund.method, amount: refund.amount, reason: refund.reason,
       reference: refund.reference, afterClose: refund.afterClose, transaction: refund.transaction,
     }, req);
@@ -157,7 +157,7 @@ export const postClose = asyncHandler(async (req, res) => {
   const before = await DiningSession.findById(sessionId).select("status").lean();
   const session = await closeSession({ sessionId, hotel, user: req.user });
   if (before?.status === "open") {
-    logAudit(req.user?._id, "dining_tab_closed", "diningSession", sessionId, null, {
+    await logAudit(req.user?._id, "dining_tab_closed", "diningSession", sessionId, null, {
       receiptNumber: session.receiptNumber, total: session.totals?.total,
     }, req);
   }
@@ -169,7 +169,7 @@ export const postDiscount = asyncHandler(async (req, res) => {
   const { hotel, sessionId } = await loadScopedSession(req);
   const { kind, value, reason } = req.body || {};
   const session = await applyDiscount({ sessionId, hotel, kind, value, reason, user: req.user });
-  logAudit(req.user?._id, "dining_discount_applied", "diningSession", sessionId, null, {
+  await logAudit(req.user?._id, "dining_discount_applied", "diningSession", sessionId, null, {
     kind, value: session.discount?.value, amount: session.totals?.discount, reason: session.discount?.reason,
   }, req);
   return respondWithDetail(res, sessionId, hotel._id);
@@ -179,7 +179,7 @@ export const postDiscount = asyncHandler(async (req, res) => {
 export const deleteDiscount = asyncHandler(async (req, res) => {
   const { hotel, sessionId } = await loadScopedSession(req);
   await removeDiscount({ sessionId, hotel });
-  logAudit(req.user?._id, "dining_discount_removed", "diningSession", sessionId, null, null, req);
+  await logAudit(req.user?._id, "dining_discount_removed", "diningSession", sessionId, null, null, req);
   return respondWithDetail(res, sessionId, hotel._id);
 });
 
@@ -188,7 +188,7 @@ export const postTransfer = asyncHandler(async (req, res) => {
   const { hotel, sessionId } = await loadScopedSession(req);
   const before = await DiningSession.findById(sessionId).select("tableNumber").lean();
   const session = await transferSession({ sessionId, hotel, toTableId: req.body?.tableId });
-  logAudit(req.user?._id, "dining_tab_transferred", "diningSession", sessionId,
+  await logAudit(req.user?._id, "dining_tab_transferred", "diningSession", sessionId,
     { tableNumber: before?.tableNumber }, { tableNumber: session.tableNumber }, req);
   return respondWithDetail(res, sessionId, hotel._id);
 });
@@ -197,7 +197,7 @@ export const postTransfer = asyncHandler(async (req, res) => {
 export const postVoid = asyncHandler(async (req, res) => {
   const { hotel, sessionId } = await loadScopedSession(req);
   const session = await voidSession({ sessionId, hotel, reason: req.body?.reason, user: req.user });
-  logAudit(req.user?._id, "dining_tab_voided", "diningSession", sessionId, null, { reason: session.voidReason }, req);
+  await logAudit(req.user?._id, "dining_tab_voided", "diningSession", sessionId, null, { reason: session.voidReason }, req);
   return respondWithDetail(res, sessionId, hotel._id);
 });
 
@@ -260,7 +260,7 @@ export const putSettings = asyncHandler(async (req, res) => {
   };
   const before = hotel.restaurantBilling?.toObject?.() || hotel.restaurantBilling || null;
   await Hotel.updateOne({ _id: hotel._id }, { $set: { restaurantBilling: next } });
-  logAudit(req.user?._id, "dining_settings_updated", "hotel", hotel._id, before, next, req);
+  await logAudit(req.user?._id, "dining_settings_updated", "hotel", hotel._id, before, next, req);
 
   // Open tabs keep the rates they were opened with; new tabs use these.
   res.json({ success: true, data: next, message: "Billing settings saved. They apply to tabs opened from now on." });

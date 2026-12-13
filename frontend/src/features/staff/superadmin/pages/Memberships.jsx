@@ -184,7 +184,7 @@ const Memberships = () => {
     reject: { title: 'Reject this transfer?', label: 'Reason (shown to the member)', confirmText: 'Reject transfer', description: 'Say what was wrong, for example “No transfer with this reference in the bank statement.”' },
     cancel: { title: 'Cancel this membership?', label: 'Reason', confirmText: 'Cancel membership', description: 'The member loses the discount immediately. Refund them by hand if one is due.' },
     activate: { title: 'Activate this membership?', label: 'Note (what you checked)', confirmText: 'Activate', description: 'Only do this after you have confirmed the money reached StayHaven.' },
-    fail: { title: 'Mark this payment as failed?', label: 'Note', confirmText: 'Mark failed', description: 'The membership will not start. Refund the payment by hand.' },
+    fail: { title: 'Mark this payment as failed?', label: 'Note', confirmText: 'Mark failed', description: 'Check the payment provider first. If the outcome is still unknown, leave it under review. Only refund money you confirmed was received and has not already been returned.' },
     extend: { title: 'Extend this membership', label: 'Days to add (1 to 366)', confirmText: 'Extend', maxLength: 3, description: 'Adds free days to the end date, for example as an apology.' },
   };
   const modal = action && MODALS[action.kind];
@@ -239,14 +239,14 @@ const Memberships = () => {
                 <div className="fin-table-wrap" aria-busy={loading}>
                   <table className="fin-table">
                     <thead>
-                      <tr><th>Member</th><th>Plan</th><th>Paid</th><th>Method</th><th>Status</th><th>Valid until</th><th>Actions</th></tr>
+                      <tr><th>Member</th><th>Plan</th><th>Amount</th><th>Method</th><th>Status</th><th>Valid until</th><th>Actions</th></tr>
                     </thead>
                     <tbody>
                       {rows.map((row) => (
                         <tr key={row.id}>
                           <td data-label="Member"><strong>{row.member?.name || 'Deleted user'}</strong><br /><span className="mem-sub">{row.member?.email}</span></td>
                           <td data-label="Plan">{row.tierName}<br /><span className="mem-sub">{row.discountPercent}% off · {row.billingCycle}</span></td>
-                          <td className="fin-num" data-label="Paid">{formatRs(row.price)}</td>
+                          <td className="fin-num" data-label="Amount">{formatRs(row.price)}</td>
                           <td data-label="Method">
                             {METHOD_LABEL[row.method] || row.method}
                             {row.bankReference && <><br /><span className="mem-sub mem-mono">{row.bankReference}</span></>}

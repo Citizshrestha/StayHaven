@@ -57,6 +57,7 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
 
       for (const method of ['khalti', 'esewa']) {
         await scenario(`${method}: persisted references and one stored quote survive reconnect and price change`, async f => {
+          f.body.checkOut = new Date(Date.parse(f.body.checkOut) + 1).toISOString();
           const key = randomUUID();
           const { result, attempt } = await checkout(f, method, key);
           const before = await Booking.findById(attempt.targetId).lean();
@@ -64,6 +65,7 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
           assert.equal(before.confirmationCode, result.booking.confirmationCode);
           assert.equal(before.paymentReference, attempt.providerReference);
           assert.equal(before.totalAmount, 2260);
+          assert.equal(before.durationNights, 2);
           assert.deepEqual(before.priceBreakdown, { subtotalPaisa: 200000,
             taxPaisa: 26000, totalPaisa: 226000, taxRate: 13 });
           assert.equal(attempt.amountPaisa, 226000);
@@ -265,6 +267,87 @@ test('wallet payments against an owned ephemeral replica set', { timeout: 600000
         assert.equal(saved.notificationPending, false);
         assert.equal((await service.finalizeVerifiedPayment(attempt._id, verified(attempt))).status, 'succeeded');
         assert.equal(await Capture.countDocuments(), 1);
+      });
+
+      const { reconcileWalletBatch } = await import('../services/walletReconciliation.js');
+      const { Notification } = await import('../models/notification.schema.js');
+      const due = (attempt, hours) => Attempt.collection.updateOne({ _id: attempt._id }, {
+        $set: { createdAt: new Date(Date.now() - hours * 3600000), nextCheckAt: new Date(0) },
+      });
+      const notices = attempt => Notification.find({ 'payload.paymentAttemptId': String(attempt._id) }).lean();
+
+      await scenario('wallet lookup errors retry until 48 hours then stop without charging or releasing the booking', async f => {
+        const { attempt } = await checkout(f);
+        const lookup = global.fetch;
+        let outages = 0;
+        global.fetch = async () => { outages++; throw new Error('Test provider unavailable'); };
+        try {
+          for (const hours of [1, 47]) {
+            await due(attempt, hours);
+            await reconcileWalletBatch();
+            const row = await Attempt.findById(attempt._id);
+            assert.ok(['initiated', 'pending'].includes(row.status));
+            assert.ok(row.nextCheckAt > new Date());
+            assert.equal((await notices(attempt)).length, 0);
+          }
+          assert.ok(outages >= 2);
+          await due(attempt, 48);
+          await reconcileWalletBatch();
+          const row = await Attempt.findById(attempt._id);
+          assert.equal(row.status, 'review');
+          assert.equal(row.reviewReason, 'verification_unresolved_after_48h');
+          assert.equal(row.activeTarget, attempt.activeTarget);
+          const previous = outages;
+          await due(attempt, 49);
+          await reconcileWalletBatch();
+          assert.equal(outages, previous);
+          const notes = await notices(attempt);
+          assert.equal(notes.length, 1);
+          assert.equal(notes[0].payload.hotelId, String(f.hotel._id));
+          assert.equal(notes[0].payload.view, 'billing');
+          assert.equal(notes[0].priority, 'high');
+          assert.match(notes[0].message, /unconfirmed/i);
+          assert.doesNotMatch(notes[0].message, /went through|failed/i);
+          assert.equal((await Booking.findById(attempt.targetId)).status, 'Pending');
+          await noCapture();
+        } finally { global.fetch = lookup; }
+      });
+
+      await scenario('unresolved wallet queues review and retries a missed desk notice without repeating payment effects', async f => {
+        const { attempt } = await checkout(f, 'esewa');
+        gateway.payments.set(attempt.providerReference, { transaction_uuid: attempt.providerReference,
+          product_code: 'EPAYTEST', total_amount: 2260, ref_id: null, status: 'PENDING' });
+        await due(attempt, 49);
+        await f.stranger.updateOne({ company: f.company, companyRole: 'receptionist', assignedProperties: [f.hotel._id] });
+        const create = Notification.create;
+        Notification.create = function (note) {
+          if (String(note.user) === String(f.stranger._id)) throw new Error('Desk notice storage offline');
+          return create.call(this, note);
+        };
+        try { await reconcileWalletBatch(); } finally { Notification.create = create; }
+        const row = await Attempt.findById(attempt._id);
+        assert.equal(row.status, 'review');
+        assert.equal(row.notificationPending, true);
+        assert.equal((await notices(attempt)).length, 1);
+        await db.reconnect();
+        const lookups = gateway.calls.length;
+        await Promise.all([reconcileWalletBatch(), reconcileWalletBatch()]);
+        assert.equal(gateway.calls.length, lookups);
+        assert.equal((await Attempt.findById(attempt._id)).notificationPending, false);
+        const recipients = (await notices(attempt)).map(n => String(n.user)).sort();
+        assert.deepEqual(recipients, [String(f.user._id), String(f.stranger._id)].sort());
+        assert.equal((await Booking.findById(attempt.targetId)).paymentStatus, 'unpaid');
+        await noCapture();
+      });
+
+      await scenario('a conclusive final wallet lookup still wins at the review deadline', async f => {
+        const { attempt } = await checkout(f);
+        await due(attempt, 49);
+        await reconcileWalletBatch();
+        await reconcileWalletBatch();
+        assert.equal((await Attempt.findById(attempt._id)).status, 'succeeded');
+        assert.equal(await Capture.countDocuments(), 1);
+        assert.equal((await Booking.findById(attempt.targetId)).paymentStatus, 'paid');
       });
 
       for (const [method, pending, cancelled] of [['khalti', 'Pending', 'User canceled'], ['esewa', 'PENDING', 'CANCELED']]) {

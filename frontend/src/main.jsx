@@ -5,6 +5,7 @@ import './core/utils/toastBehavior'
 import App from './app/App.jsx'
 import { ThemeProvider } from './core/context/ThemeContext'
 import { installStaleBuildReload } from './core/utils/staleBuild'
+import { restoreSessions } from './core/api/client'
 
 installStaleBuildReload()
 
@@ -88,10 +89,27 @@ if ('serviceWorker' in navigator) {
     }
 }
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <ThemeProvider>
-      <App />
-    </ThemeProvider>
-  </StrictMode>,
-)
+const root = createRoot(document.getElementById('root'))
+// Resolve both identities before protected routes or payment returns can redirect.
+async function start() {
+  root.render(<main role="status" className="p-6">Opening StayHaven…</main>)
+  try {
+    await restoreSessions()
+  } catch {
+    root.render(
+      <main className="p-6">
+        <p role="alert">We couldn’t check your session. Check your connection and try again.</p>
+        <button type="button" className="mt-4 underline" onClick={start}>Try again</button>
+      </main>,
+    )
+    return
+  }
+  root.render(
+    <StrictMode>
+      <ThemeProvider>
+        <App />
+      </ThemeProvider>
+    </StrictMode>,
+  )
+}
+start()

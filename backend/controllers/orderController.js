@@ -641,9 +641,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     });
   }
 
-  // Audit trail: who moved which order from what status to what (fires
-  // async, never blocks the response — logAudit swallows its own errors)
-  logAudit(
+  await logAudit(
     req.user?._id,
     status === "cancelled" ? "order_cancelled" : "order_status_updated",
     "order",
@@ -1231,7 +1229,7 @@ export const confirmPayment = asyncHandler(async (req, res) => {
     await recalculateSession(order.session).catch(() => {});
   }
 
-  logAudit(req.user?._id, "order_payment_confirmed", "order", order._id, null, {
+  await logAudit(req.user?._id, "order_payment_confirmed", "order", order._id, null, {
     method: paymentMethod, amount: order.paidAmount, reference: order.paymentReference,
   }, req);
 
@@ -1612,7 +1610,7 @@ export const confirmTakeawayOrder = asyncHandler(async (req, res) => {
     return res.status(409).json({ success: false, message: "Someone else just dealt with this order. Refresh to see it." });
   }
   await recalculateSession(tab._id).catch(() => {});
-  logAudit(req.user._id, "takeaway_confirmed", "order", order._id, { status: "pending" }, { status: "confirmed", session: String(tab._id) }, req);
+  await logAudit(req.user._id, "takeaway_confirmed", "order", order._id, { status: "pending" }, { status: "confirmed", session: String(tab._id) }, req);
 
   const hotelId = order.hotel.toString();
   try {
@@ -1670,7 +1668,7 @@ export const rejectTakeawayOrder = asyncHandler(async (req, res) => {
   if (!order) {
     return res.status(409).json({ success: false, message: "Someone else just dealt with this order. Refresh to see it." });
   }
-  logAudit(req.user._id, "takeaway_rejected", "order", order._id, { status: "pending" }, { status: "cancelled", reason }, req);
+  await logAudit(req.user._id, "takeaway_rejected", "order", order._id, { status: "pending" }, { status: "cancelled" }, req);
   try {
     emitToHotelStaff(order.hotel.toString(), "order-status-updated", {
       orderId: order._id,

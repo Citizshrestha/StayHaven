@@ -6,6 +6,8 @@ import { Booking } from "../models/booking.schema.js";
 import { Order } from "../models/order.schema.js";
 import { Invoice, generateInvoiceId } from "../models/invoice.schema.js";
 import { Room } from "../models/room.schema.js";
+import { Company } from "../models/company.schema.js";
+import { dayRange } from "../controllers/receptionScope.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { toPaisa } from "../utils/paymentMoney.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
@@ -283,7 +285,15 @@ async function fulfillBooking(txn, session) {
     await Booking.updateOne({ _id: booking._id }, { $set: { room: room._id } }, { session });
     booking.room = room._id;
   }
-  if (room.status === "available") await Room.updateOne({ _id: room._id, status: "available" }, { $set: { status: "reserved" } }, { session });
+  // Confirmed dates protect future inventory. The desk status is for today's arrivals only.
+  if (room.status === "available") {
+    const company = await Company.findById(booking.company).select("settings.timezone").session(session).lean();
+    const now = new Date();
+    const { start, end } = dayRange(company?.settings?.timezone, 0, now);
+    if (booking.checkIn >= start && booking.checkIn <= end && booking.checkOut > now) {
+      await Room.updateOne({ _id: room._id, status: "available" }, { $set: { status: "reserved" } }, { session });
+    }
+  }
 
   const existing = await Invoice.findOne({ booking: booking._id }).session(session);
   if (existing) {

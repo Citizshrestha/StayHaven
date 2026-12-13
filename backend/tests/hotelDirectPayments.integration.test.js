@@ -486,6 +486,33 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
         assert.ok(own);
       });
 
+      await t.test('hotel refund pages cover tied dates and keep totals scoped to the full queue', async () => {
+        const f = await fresh();
+        const date = new Date();
+        const row = { booking: new mongoose.Types.ObjectId(), hotel: f.hotel._id, guest: f.user._id,
+          reason: 'guest_request', amount: 12.25, payer: 'hotel', requestedAt: date };
+        const open = await Refund.insertMany(Array.from({ length: 51 }, () => ({ ...row })));
+        const done = await Refund.insertMany(Array.from({ length: 3 }, () => ({ ...row, status: 'processed', processedAt: date })));
+        await Refund.create({ ...row, hotel: new mongoose.Types.ObjectId() }, { ...row, payer: 'stayhaven' });
+        const list = async query => (await asDesk(f.desk, refunds.listHotelRefunds, { query })).body;
+        const first = await list({});
+        const second = await list({ page: '2' });
+        assert.equal(first.data.length, 50);
+        assert.deepEqual(second.data.map(r => r.id), [open[50].id]);
+        assert.deepEqual(first.data.map(r => r.id), open.slice(0, 50).map(r => r.id));
+        assert.equal(second.page, 2);
+        assert.equal(second.total, 51);
+        assert.deepEqual(second.summary, { toReturnCount: 51, toReturnAmount: 624.75 });
+        const returned = await list({ status: 'done', page: '2', limit: '2' });
+        assert.equal(returned.total, 3);
+        assert.deepEqual(returned.data.map(r => r.id), [done[0].id]);
+        assert.deepEqual(returned.summary, second.summary);
+        await Refund.updateOne({ _id: open[50]._id }, { status: 'processed', processedAt: date });
+        const back = await list({ page: '2' });
+        assert.equal(back.page, 1);
+        assert.equal(back.data.length, 50);
+      });
+
       await t.test('the hotel returns refunds for money it received', async () => {
         const f = await fresh();
         await connect(f, 'khalti', { secretKey: HOTEL_KEY_A });

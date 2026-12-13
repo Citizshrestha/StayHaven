@@ -1,3 +1,4 @@
+import { stayNights } from '../utils/stayNights.js';
 import mongoose from "mongoose";
 import { Booking } from "../models/booking.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
@@ -535,7 +536,7 @@ export const generateInvoice = async (req, res) => {
 
     if (!booking) return res.status(404).json({ success: false, message: "Booking not found" });
 
-    const nights = Math.max(1, Math.ceil((new Date(booking.checkOut) - new Date(booking.checkIn)) / (1000 * 60 * 60 * 24)));
+    const nights = booking.durationNights || stayNights(booking.checkIn, booking.checkOut);
 
     const invoice = {
       invoiceNumber: `INV-${booking.bookingId}`,

@@ -67,6 +67,9 @@ test('reception refund workflow, end to end', { timeout: 600000 }, async () => {
     const request = (capture, body = {}, opts = {}) => call('POST', rita, `/payments/${capture._id}/refund`, { body, ...opts });
     const decide = (user, refundId, action, opts = {}) => call('POST', user, '/payments/refunds/approve', { body: { refundId: String(refundId), action, rejectionReason: 'Not eligible' }, ...opts });
     const queue = (user, opts = {}) => call('GET', user, '/payments/refunds/pending', opts);
+    const payout = (id, body = {}, user = mona, hotel = hotelA) => call('POST', user, `/payments/refunds/${id}/payout`, {
+      body: { outcome: 'sent', method: 'cash', ...body }, hotel,
+    });
 
     try {
       const booking = await mkBooking();
@@ -94,6 +97,10 @@ test('reception refund workflow, end to end', { timeout: 600000 }, async () => {
       const k1again = await request(capture, { amount: 100 }, { key: 'rf-key-1' });
       assert.equal(k1again.body.replayed, true);
       assert.equal(k1again.body.data._id, k1.body.data._id);
+      const edited = await request(capture, { amount: 105 }, { key: 'rf-key-1' });
+      assert.equal(edited.status, 409);
+      assert.equal((await request(capture, { amount: 100, reason: 'Edited reason' }, { key: 'rf-key-1' })).status, 409);
+      assert.equal((await request(capture, { amount: 100 }, { key: 'x'.repeat(129) })).status, 400);
 
       // Only managers decide; receptionists can't.
       assert.equal((await decide(rita, refund1._id, 'approve')).status, 403);
@@ -106,22 +113,62 @@ test('reception refund workflow, end to end', { timeout: 600000 }, async () => {
       assert.ok(racing.some((r) => r.status === 400 || r.status === 409));
       assert.equal((await PaymentTransaction.findById(capture._id).lean()).refundReserved, 1600);
 
-      // Approve: the booking and invoice show 500 less paid. A second decision is refused.
+      // Approval authorizes a later payout. It never records money leaving the hotel.
+      const balances = async () => [
+        await Booking.findById(booking._id).lean(), await Invoice.findOne({ booking: booking._id }).lean(),
+      ];
+      await PaymentTransaction.collection.updateOne({ _id: new mongoose.Types.ObjectId(refund1._id) },
+        { $set: { createdAt: new Date(Date.now() - 40 * 86400000) } });
+      const before = await balances();
+      assert.equal((await payout(refund1._id)).status, 409);
       const ok = await decide(mona, refund1._id, 'approve');
       assert.equal(ok.status, 200, ok.body.message);
-      assert.equal(ok.body.data.status, 'refunded');
+      assert.equal(ok.body.data.status, 'refund-approved');
+      assert.equal(ok.body.data.approvedBy, String(mona._id));
+      assert.equal((await payout(refund1._id, {}, rita)).status, 403);
+      assert.equal((await payout(refund1._id, {}, bina, hotelB)).status, 404);
+      assert.equal((await payout(refund1._id, { method: 'bank-transfer' })).status, 400);
+      assert.equal((await payout(refund1._id, { method: 'invalid' })).status, 400);
+      assert.equal((await payout(refund1._id, { outcome: 'invalid' })).status, 400);
+      const state = async () => (await queue(mona)).body.data.find(row => row._id === refund1._id)?.status;
+      assert.equal(await state(), 'refund-approved');
+      for (const outcome of ['failed', 'uncertain']) {
+        const attempt = await payout(refund1._id, { outcome, method: 'bank-transfer' });
+        assert.equal(attempt.status, 200, attempt.body.message);
+        assert.equal(await state(), 'refund-' + outcome);
+        assert.equal((await PaymentTransaction.findById(capture._id)).refundReserved, 1600);
+      }
+      assert.deepEqual(await balances(), before);
+      const revenue = async () => (await call('GET', mona, '/dashboard/revenue-split')).body.data.total;
+      assert.equal(await revenue(), 2000, 'approval and unconfirmed attempts do not reduce revenue');
+      const sent = { method: 'bank-transfer', reference: ' TEST-RETURN-1 ' };
+      const competing = await Promise.all([payout(refund1._id, sent), payout(refund1._id, sent)]);
+      assert.deepEqual(competing.map(r => r.status).sort(), [200, 409]);
+      const returned = competing.find(r => r.status === 200).body.data;
+      assert.equal(returned.status, 'refunded');
+      assert.equal(returned.payoutMethod, sent.method);
+      assert.equal(returned.payoutReference, 'TEST-RETURN-1');
+      assert.equal(returned.payoutRecordedBy, String(mona._id));
+      assert.ok(returned.payoutRecordedAt);
+      assert.equal(await state(), undefined);
+      resetIdempotencyCache();
+      assert.equal((await payout(refund1._id, sent)).status, 409);
       let b = await Booking.findById(booking._id).lean();
       assert.equal(b.paidAmount, 1500);
       assert.equal(b.paymentStatus, 'partial');
       let inv = await Invoice.findOne({ booking: booking._id }).lean();
       assert.equal(inv.paid, 1500);
       assert.equal(inv.balance, 500, 'an active stay owes what was handed back');
+      assert.equal(await revenue(), 1500, 'the return is deducted once in the payout month');
+      const dashboard = await call('GET', mona, '/dashboard/summary');
+      assert.equal(dashboard.body.data.revenue.amount, 1500, 'today includes the return of an older request');
       assert.equal((await decide(mona, refund1._id, 'reject')).status, 409, 'decided once');
 
       // Approve and reject the same request at once: exactly one applies.
       const racer = racing.find((r) => r.status === 200).body.data;
       const both = await Promise.all([decide(mona, racer._id, 'approve'), decide(mona, racer._id, 'reject')]);
       assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+      if (both[0].status === 200) assert.equal((await payout(racer._id)).status, 200);
 
       // Reject releases the reservation.
       const pending100 = k1.body.data;
@@ -135,6 +182,7 @@ test('reception refund workflow, end to end', { timeout: 600000 }, async () => {
       assert.equal(rest.status, 200, rest.body.message);
       assert.equal(rest.body.data.amount, 2000 - reservedNow);
       assert.equal((await decide(mona, rest.body.data._id, 'approve')).status, 200);
+      assert.equal((await payout(rest.body.data._id)).status, 200);
       b = await Booking.findById(booking._id).lean();
       assert.equal(b.paidAmount, 0);
       assert.equal(b.paymentStatus, 'refunded');
@@ -188,6 +236,37 @@ test('reception refund workflow, end to end', { timeout: 600000 }, async () => {
       }
       assert.equal((await queue(mona, { query: '&limit=500' })).body.limit, 100, 'page size capped');
       assert.equal((await queue(mona, { query: '&cursor=not-a-cursor' })).status, 400);
+
+      // A dispute before either step holds the refund for review without touching paid balances.
+      const another = await request(otherCap, { amount: 100 });
+      assert.equal((await decide(mona, another.body.data._id, 'approve')).status, 200);
+      // A stale invoice must leave the entire payout unposted.
+      await Invoice.updateOne({ booking: other._id }, { paid: 0 });
+      assert.equal((await payout(another.body.data._id)).status, 409);
+      assert.equal((await PaymentTransaction.findById(another.body.data._id)).status, 'refund-approved');
+      assert.equal((await Booking.findById(other._id)).paidAmount, 800);
+      await Invoice.updateOne({ booking: other._id }, { paid: 800 });
+      await PaymentTransaction.updateOne({ _id: otherCap._id }, { status: 'disputed' });
+      const afterDispute = await decide(mona, otherReq.body.data._id, 'approve');
+      assert.equal(afterDispute.body.data.status, 'refund-review');
+      const disputedReturn = await payout(another.body.data._id);
+      assert.equal(disputedReturn.body.data.status, 'refund-review');
+      assert.equal((await payout(another.body.data._id)).status, 409);
+      assert.equal((await Booking.findById(other._id)).paidAmount, 800);
+      assert.equal((await Invoice.findOne({ booking: other._id })).paid, 800);
+      assert.equal((await PaymentTransaction.findById(otherCap._id)).refundReserved, 300);
+
+      // The older desk confirmation path wrote the paid total to the invoice only.
+      const older = await mkBooking();
+      const oldCapture = await pay(older, 2000);
+      await Booking.updateOne({ _id: older._id }, { paidAmount: 0 });
+      await PaymentTransaction.updateOne({ _id: oldCapture._id }, { $unset: { invoice: 1 } });
+      const oldRequest = await request(oldCapture, { amount: 500 });
+      assert.equal((await decide(mona, oldRequest.body.data._id, 'approve')).status, 200);
+      assert.equal((await Booking.findById(older._id)).paidAmount, 0);
+      assert.equal((await payout(oldRequest.body.data._id)).status, 200);
+      assert.equal((await Booking.findById(older._id)).paidAmount, 1500);
+      assert.equal((await Invoice.findOne({ booking: older._id })).paid, 1500);
 
       // Reconciliation of requests made the old way.
       const legacyBooking = await mkBooking();

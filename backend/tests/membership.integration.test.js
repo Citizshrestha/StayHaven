@@ -162,6 +162,31 @@ test('memberships against an owned ephemeral replica set', { timeout: 600000 }, 
         await assert.rejects(wallet.initiateMembershipWallet({ user, tierId: String(silver._id), gateway: 'khalti', idempotencyKey: key }), /different payment details/);
       });
 
+      await scenario('an unconfirmed membership goes to platform review and alerts only the superadmin', async ({ user, admin, tier }) => {
+        const { Role } = await import('../models/role.schema.js');
+        const { Notification } = await import('../models/notification.schema.js');
+        const { reconcileWalletBatch } = await import('../services/walletReconciliation.js');
+        const role = await Role.create({ name: 'superadmin' });
+        await admin.updateOne({ role: role._id, isActive: true });
+        const gold = await tier();
+        const result = await buy(user, gold);
+        const attempt = await Attempt.findById(result.paymentAttemptId);
+        gateway.payments.get(attempt.providerReference).status = 'Pending';
+        await Attempt.collection.updateOne({ _id: attempt._id }, {
+          $set: { createdAt: new Date(Date.now() - 49 * 3600000), nextCheckAt: new Date(0) },
+        });
+        await reconcileWalletBatch();
+        const purchase = await Purchase.findById(attempt.targetId);
+        assert.equal(purchase.status, 'review');
+        assert.equal(purchase.reviewReason, 'verification_unresolved_after_48h');
+        assert.equal(purchase.paymentReference, attempt.providerReference);
+        await assert.rejects(buy(user, gold), /needs review/);
+        const notes = await Notification.find({ 'payload.paymentAttemptId': String(attempt._id) });
+        assert.deepEqual(notes.map(note => String(note.user)), [String(admin._id)]);
+        assert.match(notes[0].message, /unconfirmed/i);
+        assert.equal(notes[0].actionUrl, '/member-management');
+      });
+
       await scenario('a verified payment that does not match is held for review, never dropped', async ({ user, admin, tier }) => {
         const gold = await tier();
         const result = await buy(user, gold);

@@ -14,6 +14,7 @@ import {
 import { getGuestBookings, modifyBooking, cancelBooking, getMyReviews, downloadBookingConfirmationPdf } from '../guestDashboardApi';
 import { bookingRef } from '../../../../core/utils/bookingRef';
 import { usePagesSummary } from '../../../../core/hooks/usePagesSummary';
+import BookingPaymentModal from '../../../public/hotels/components/BookingPaymentModal';
 import RateStaySheet from '../components/RateStaySheet';
 import StarRow from '../components/StarRow';
 import { cn } from '../../../../core/utils/cn';
@@ -199,6 +200,7 @@ const BookingsView = () => {
                 {group.items.map((booking) => (
                   <li key={booking._id} id={`booking-card-${booking._id}`}>
                     <BookingCard
+                      onRefresh={loadBookings}
                       booking={booking}
                       highlighted={Boolean(highlightedBookingId && String(booking._id) === String(highlightedBookingId))}
                       onModify={() => setModifyTarget(booking)}
@@ -299,10 +301,43 @@ const HotelImage = ({ src, alt, isLogo = false }) => {
 
 HotelImage.propTypes = { src: PropTypes.string, alt: PropTypes.string, isLogo: PropTypes.bool };
 
-const BookingCard = ({ booking, highlighted = false, onModify, onCancel, rated = 0, canRate = false, onRate }) => {
+const REFUND_LABELS = {
+  none: 'No cancellation refund due',
+  requested: 'Refund due',
+  under_review: 'Refund under review',
+  approved: 'Refund due',
+  processed: 'Refund sent',
+  rejected: 'Refund rejected',
+};
+const REFUND_METHODS = { cash: 'Cash', card: 'Card', 'bank-transfer': 'Bank transfer', khalti: 'Khalti', esewa: 'eSewa', upi: 'UPI' };
+
+const RefundStatus = ({ refund }) => (
+  <div className="g-small">
+    <p>
+      <strong>{REFUND_LABELS[refund.status] || 'Refund status unavailable'}</strong>
+      {['requested', 'under_review', 'approved', 'processed'].includes(refund.status) && refund.amount > 0 && (
+        <> · <Money amount={refund.amount} /></>
+      )}
+    </p>
+    {refund.policy && <p>{refund.policy}</p>}
+    {refund.status === 'processed' && (
+      <>
+        {(refund.method || refund.processedAt) && (
+          <p>{[REFUND_METHODS[refund.method], refund.processedAt && formatDate(refund.processedAt)].filter(Boolean).join(' · ')}</p>
+        )}
+        {refund.reference && <p className="break-all">Receipt reference {refund.reference}</p>}
+      </>
+    )}
+  </div>
+);
+
+RefundStatus.propTypes = { refund: PropTypes.object.isRequired };
+
+const BookingCard = ({ booking, onRefresh, highlighted = false, onModify, onCancel, rated = 0, canRate = false, onRate }) => {
   const navigate = useNavigate();
+  const [recovering, setRecovering] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
-  const nights = Math.max(1, nightsBetween(booking.checkIn, booking.checkOut));
+  const nights = booking.durationNights || nightsBetween(booking.checkIn, booking.checkOut);
   const hasDates = Boolean(booking.checkIn && booking.checkOut);
   const inHouse = booking.status === 'Checked-In';
   const roomType = booking.room?.roomName || booking.room?.title || (booking.room?.type ? `${booking.room.type} room` : '');
@@ -378,6 +413,26 @@ const BookingCard = ({ booking, highlighted = false, onModify, onCancel, rated =
           {displayCode && <CopyCode code={displayCode} />}
         </div>
 
+        {(booking.refund || booking.paymentRefunds?.length > 0) && (
+          <div className="mt-3 space-y-2 rounded-(--g-radius-sm) bg-(--g-surface-sunken) p-3">
+            {booking.refund && <RefundStatus refund={booking.refund} />}
+            {booking.paymentRefunds?.map(refund => <RefundStatus key={refund.id} refund={refund} />)}
+          </div>
+        )}
+
+        {booking.directHoldKey && !booking.directReceiptAt && booking.paymentStatus === 'unpaid' && (
+          <div className="mt-3 space-y-2">
+            <p className="g-small">Already sent a bank or QR payment? Submit the receipt for this reference. Do not pay again.</p>
+            <Button variant="secondary" onClick={() => setRecovering(true)}>Submit payment receipt</Button>
+            {recovering && <BookingPaymentModal
+              isOpen
+              recoveryBooking={booking}
+              bookingData={{ ...booking, hotelId: booking.hotel?._id, hotelName: booking.hotel?.name }}
+              onClose={() => { setRecovering(false); onRefresh(); }}
+              onPaymentSuccess={() => setRecovering(false)}
+            />}
+          </div>
+        )}
         {booking.status === 'Confirmed' && (
           <p className="mt-2 g-small text-(--g-text-muted) flex items-start gap-1.5">
             <Info className="w-4 h-4 shrink-0 mt-px" aria-hidden="true" />
@@ -452,6 +507,7 @@ const BookingCard = ({ booking, highlighted = false, onModify, onCancel, rated =
 };
 
 BookingCard.propTypes = {
+  onRefresh: PropTypes.func.isRequired,
   booking: PropTypes.object.isRequired,
   highlighted: PropTypes.bool,
   onModify: PropTypes.func.isRequired,
@@ -669,22 +725,13 @@ const CancelBookingSheet = ({ booking, onClose, onDone }) => {
   };
 
   if (result) {
-    const hasAmount = Number.isFinite(Number(result.amount)) && result.amount !== null;
     return (
       <Sheet open onClose={onDone} title="Booking cancelled" footer={<Button className="w-full" onClick={onDone} data-autofocus>Done</Button>}>
         <div role="status" className="rounded-(--g-radius-md) bg-(--g-success-bg) text-(--g-success-text) p-4 flex items-start gap-3">
           <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             <p className="g-body-strong">Your booking at {booking.hotel?.name || 'the hotel'} is cancelled.</p>
-            {hasAmount ? (
-              <p className="g-small mt-1">
-                Refund confirmed by the hotel: <Money amount={Number(result.amount)} className="font-bold" />
-                {Number.isFinite(result.percentage) && <span className="guestNum"> ({result.percentage}%)</span>}
-                {result.policy && <span className="block mt-0.5">{result.policy}</span>}
-              </p>
-            ) : (
-              <p className="g-small mt-1">The hotel will confirm any refund with you directly.</p>
-            )}
+            <RefundStatus refund={result} />
           </div>
         </div>
       </Sheet>

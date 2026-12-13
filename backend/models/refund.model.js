@@ -15,7 +15,8 @@ const refundSchema = new mongoose.Schema(
     guest: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      // Desk bookings can have guestInfo on the booking without a user account.
+      required() { return this.payer !== "hotel"; },
     },
     amount: {
       type: Number,
@@ -76,6 +77,12 @@ const refundSchema = new mongoose.Schema(
     // How the hotel sent it back, and its reference (receipt or transaction id).
     refundMethod: { type: String, enum: ["khalti", "esewa", "bank-transfer", "cash"] },
     refundReference: { type: String, trim: true, maxlength: 100 },
+    // The cancellation can span a deposit and one or more later payments.
+    allocations: [{
+      _id: false,
+      capture: { type: mongoose.Schema.Types.ObjectId, ref: "PaymentTransaction", required: true },
+      amount: { type: Number, required: true, min: 0.01 },
+    }],
     rejectionReason: {
       type: String,
       maxlength: 500,

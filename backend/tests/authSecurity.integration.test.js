@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
 
-test('signup, reset, sessions, and socket isolation reject privilege bypasses', { timeout: 600000 }, async () => {
+test('signup, reset, sessions, and socket isolation reject privilege bypasses', { timeout: 600000 }, async (t) => {
   await withEphemeralWalletDatabase(async () => {
     const { User } = await import('../models/user.schema.js');
     const { OTP } = await import('../models/otp.schema.js');
@@ -32,6 +32,15 @@ test('signup, reset, sessions, and socket isolation reject privilege bypasses', 
     };
     try {
       const password = '  Crystal<Peak>92!  ';
+      const { transporter } = await import('../config/nodemailer.js');
+      t.mock.method(transporter, 'sendMail', async () => ({ messageId: 'fixture' }));
+      const registered = await call(auth.registerUser, {
+        fullname: 'Session Guest', username: 'session-guest', email: 'session-guest@example.test', password, acceptTerms: true,
+      });
+      assert.equal(registered.status, 201);
+      assert.ok(registered.cookies.guestRefreshToken);
+      assert.ok(registered.payload.tokens.accessToken);
+      assert.ok(!JSON.stringify(registered.payload).includes(registered.cookies.guestRefreshToken));
       assert.equal(deepSanitize({ password }).password, password, 'password bytes must not be stripped or trimmed');
       const pending = await OTP.create({ email: 'signup-security@example.test', otp: '583920', type: 'signup', expiresAt: new Date(Date.now() + 600000), signupFormData: { fullname: 'Signup Guest', username: 'signup-security', password } });
       const hash = pending.signupFormData.password;

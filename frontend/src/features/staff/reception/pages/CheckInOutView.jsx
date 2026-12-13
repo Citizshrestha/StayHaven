@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { ExpressCheckOutModalWrapped } from './ActionModals';
 import { useTheme } from '../../../../core/hooks/useTheme';
+import useModalA11y from '../../../../shared/hooks/useModalA11y';
 import useGuestPhotoUpdates, { isSameGuest } from '../lib/useGuestPhotoUpdates';
 import {
   Search,
@@ -30,13 +31,80 @@ import { toast } from 'react-toastify';
 import './CheckInOutView.css';
 import { bookingRef } from '../../../../core/utils/bookingRef';
 
+const roomDetails = (room, fallback = {}) => ({
+  type: room?.type || room?.roomName || fallback.type || '',
+  number: String(room?.roomNumber ?? room?.number ?? fallback.number ?? ''),
+});
+
+const mapArrival = (a, i) => {
+  const statusRaw = String(a.status || '').toLowerCase();
+  const mappedStatus = statusRaw === 'checked-in'
+    ? 'checked-in'
+    : statusRaw === 'arrived'
+      ? 'arrived'
+      : 'expected';
+
+  return {
+    id: a.bookingId || `ARR-${i}`,
+    recordId: a._id || '',
+    bookingId: a.bookingId || '',
+    guest: {
+      name: a.guest?.name || a.guestInfo?.name || 'Unknown',
+      email: a.guest?.email || a.guestInfo?.email || '',
+      phone: a.guest?.phone || a.guestInfo?.phone || '',
+      avatar: a.guest?.avatarUrl || a.guest?.avatar || null,
+      initials: (a.guest?.name || a.guestInfo?.name || 'U').split(' ').map(n => n[0]).join(''),
+    },
+    room: roomDetails(a.room),
+    expectedTime: a.expectedTime || a.expectedArrivalTime || '',
+    nights: a.durationNights || 1,
+    status: mappedStatus,
+    specialRequests: a.earlyCheckinRequested ? 'Early check-in requested' : null,
+    paymentStatus: a.paymentStatus || 'pending',
+  };
+};
+
+const mapDeparture = (d, i) => {
+  const statusRaw = String(d.status || '').toLowerCase();
+  const mappedStatus = statusRaw === 'checked-out' ? 'checked-out' : statusRaw === 'checking-out' ? 'checking-out' : 'in-room';
+
+  return {
+    id: d.bookingId || `DEP-${i}`,
+    recordId: d._id || '',
+    bookingId: d.bookingId || '',
+    guest: {
+      name: d.guest?.name || d.guestInfo?.name || 'Unknown',
+      email: d.guest?.email || d.guestInfo?.email || '',
+      phone: d.guest?.phone || d.guestInfo?.phone || '',
+      avatar: d.guest?.avatarUrl || d.guest?.avatar || null,
+      initials: (d.guest?.name || d.guestInfo?.name || 'U').split(' ').map(n => n[0]).join(''),
+    },
+    room: roomDetails(d.room),
+    checkOutTime: d.checkOutTime || '11:00',
+    // Still in after their check-out date: listed so they can be checked out.
+    overdue: Boolean(d.overdue),
+    dueOut: d.dueOut || null,
+    stayDuration: d.stayDuration || d.durationNights || 1,
+    status: mappedStatus,
+    balance: d.balance ?? 0,
+    balanceRoom: d.balanceRoom ?? d.balance ?? 0,
+    balanceRoomService: d.balanceRoomService ?? 0,
+    kitchenOrders: d.kitchenOrders ?? 0,
+    minibarCharges: 0,
+  };
+};
+
 const CheckInOutView = () => {
   const { isDark } = useTheme();
   const [activeTab, setActiveTab] = useState('arrivals');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [showStatusDropdown, setShowStatusDropdown] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [loadState, setLoadState] = useState({ arrivals: 'loading', departures: 'loading' });
+  const requests = useRef({ arrivals: 0, departures: 0 });
+  const isLoading = loadState[activeTab] === 'loading';
+  const loadError = loadState[activeTab] === 'error';
+  const ready = loadState[activeTab] === 'ready';
   const [data, setData] = useState({ arrivals: [], departures: [] });
   // A guest changed their photo: update their arrival / departure card.
   useGuestPhotoUpdates((update) => {
@@ -48,9 +116,14 @@ const CheckInOutView = () => {
   const [showModal, setShowModal] = useState(false);
   const [actionType, setActionType] = useState(null);
   const [processingAction, setProcessingAction] = useState(false);
+  const dialogRef = useRef(null);
+  useModalA11y(dialogRef, {
+    isOpen: showModal && !!selectedGuest,
+    onClose: () => setShowModal(false),
+    canClose: !processingAction,
+  });
   const [roomProblem, setRoomProblem] = useState(null); // booked room can't take the guest
   const [chosenRoom, setChosenRoom] = useState({ id: '', number: '' }); // '' = the booked room
-  const [loadError, setLoadError] = useState('');
   const [selectedBookingIds, setSelectedBookingIds] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [bulkResult, setBulkResult] = useState(null);
@@ -60,94 +133,29 @@ const CheckInOutView = () => {
   const [sendCommunication, setSendCommunication] = useState(false);
   const [sendingCommunication, setSendingCommunication] = useState(false);
 
-  const loadData = async () => {
-    setIsLoading(true);
-    setLoadError('');
+  const loadTab = useCallback(async (tab) => {
+    const request = ++requests.current[tab];
+    const arrivals = tab === 'arrivals';
+    setLoadState(prev => ({ ...prev, [tab]: 'loading' }));
+    if (arrivals) setSelectedBookingIds([]);
     try {
-      const [arrivalsRes, departuresRes] = await Promise.allSettled([
-        receptionApi.getTodayArrivals(),
-        receptionApi.getTodayDepartures(),
-      ]);
-
-      const mapArrival = (a, i) => {
-        const statusRaw = String(a.status || '').toLowerCase();
-        const mappedStatus = statusRaw === 'checked-in'
-          ? 'checked-in'
-          : statusRaw === 'arrived'
-            ? 'arrived'
-            : 'expected';
-
-        return {
-          id: a.bookingId || `ARR-${i}`,
-          recordId: a._id || '',
-          bookingId: a.bookingId || '',
-          guest: {
-            name: a.guest?.name || a.guestInfo?.name || 'Unknown',
-            email: a.guest?.email || a.guestInfo?.email || '',
-            phone: a.guest?.phone || a.guestInfo?.phone || '',
-            avatar: a.guest?.avatarUrl || a.guest?.avatar || null,
-            initials: (a.guest?.name || a.guestInfo?.name || 'U').split(' ').map(n => n[0]).join(''),
-          },
-          room: { type: a.room?.type || '', number: a.room?.number || '' },
-          expectedTime: a.expectedTime || a.expectedArrivalTime || '',
-          nights: a.durationNights || 1,
-          status: mappedStatus,
-          specialRequests: a.earlyCheckinRequested ? 'Early check-in requested' : null,
-          paymentStatus: a.paymentStatus || 'pending',
-        };
-      };
-
-      const mapDeparture = (d, i) => {
-        const statusRaw = String(d.status || '').toLowerCase();
-        const mappedStatus = statusRaw === 'checked-out' ? 'checked-out' : statusRaw === 'checking-out' ? 'checking-out' : 'in-room';
-
-        return {
-          id: d.bookingId || `DEP-${i}`,
-          recordId: d._id || '',
-          bookingId: d.bookingId || '',
-          guest: {
-            name: d.guest?.name || d.guestInfo?.name || 'Unknown',
-            email: d.guest?.email || d.guestInfo?.email || '',
-            phone: d.guest?.phone || d.guestInfo?.phone || '',
-            avatar: d.guest?.avatarUrl || d.guest?.avatar || null,
-            initials: (d.guest?.name || d.guestInfo?.name || 'U').split(' ').map(n => n[0]).join(''),
-          },
-          room: { type: d.room?.type || '', number: d.room?.number || '' },
-          checkOutTime: d.checkOutTime || '11:00',
-          // Still in after their check-out date: listed so they can be checked out.
-          overdue: Boolean(d.overdue),
-          dueOut: d.dueOut || null,
-          stayDuration: d.stayDuration || d.durationNights || 1,
-          status: mappedStatus,
-          balance: d.balance ?? 0,
-          balanceRoom: d.balanceRoom ?? d.balance ?? 0,
-          balanceRoomService: d.balanceRoomService ?? 0,
-          kitchenOrders: d.kitchenOrders ?? 0,
-          minibarCharges: 0,
-        };
-      };
-
-      const arrs = arrivalsRes.status === 'fulfilled' && arrivalsRes.value?.success
-        ? (arrivalsRes.value.data || []).map(mapArrival) : [];
-      const deps = departuresRes.status === 'fulfilled' && departuresRes.value?.success
-        ? (departuresRes.value.data || []).map(mapDeparture) : [];
-
-      if ((arrivalsRes.status === 'rejected' || !arrivalsRes.value?.success) && (departuresRes.status === 'rejected' || !departuresRes.value?.success)) {
-        setLoadError('Unable to load arrivals/departures. Please try again.');
-      }
-
-      setData({ arrivals: arrs, departures: deps });
-      setSelectedBookingIds([]);
+      const result = await (arrivals ? receptionApi.getTodayArrivals() : receptionApi.getTodayDepartures());
+      if (request !== requests.current[tab]) return;
+      if (!result?.success || !Array.isArray(result.data)) throw new Error('Invalid guest list');
+      const rows = result.data.map(arrivals ? mapArrival : mapDeparture);
+      setData(prev => ({ ...prev, [tab]: rows }));
+      setLoadState(prev => ({ ...prev, [tab]: 'ready' }));
     } catch {
-      setLoadError('Unable to load arrivals/departures. Please try again.');
-    } finally {
-      setIsLoading(false);
+      if (request === requests.current[tab]) setLoadState(prev => ({ ...prev, [tab]: 'error' }));
     }
-  };
-
-  useEffect(() => {
-    loadData();
   }, []);
+
+  const loadData = useCallback(() => {
+    loadTab('arrivals');
+    loadTab('departures');
+  }, [loadTab]);
+
+  useEffect(loadData, [loadData]);
 
   useEffect(() => {
     const loadTemplates = async () => {
@@ -173,7 +181,11 @@ const CheckInOutView = () => {
     return () => document.removeEventListener('click', handleClickOutside);
   }, []);
 
-  const currentData = activeTab === 'arrivals' ? data.arrivals : data.departures;
+  const tabCount = tab => {
+    if (loadState[tab] === 'error') return <AlertCircle size={14} aria-label="Load failed" />;
+    return loadState[tab] === 'loading' ? '…' : data[tab].length;
+  };
+  const currentData = data[activeTab];
 
   const filteredData = useMemo(() => {
     return currentData.filter(item => {
@@ -182,7 +194,7 @@ const CheckInOutView = () => {
         const matches =
           item.guest.name.toLowerCase().includes(query) ||
           item.bookingId.toLowerCase().includes(query) ||
-          item.room.number.includes(query);
+          item.room.number.toLowerCase().includes(query);
         if (!matches) return false;
       }
 
@@ -345,14 +357,14 @@ const CheckInOutView = () => {
     try {
       if (actionType === 'checkin') {
         const res = await receptionApi.performCheckIn(selectedGuest.recordId || selectedGuest.id, extra);
-        const movedTo = res?.movedFrom ? (roomNumber || res?.data?.room?.roomNumber) : null;
+        const room = roomDetails(res?.data?.room, { type: selectedGuest.room.type, number: roomNumber || selectedGuest.room.number });
         setData(prev => ({
           ...prev,
           arrivals: prev.arrivals.map(a =>
-            a.id === selectedGuest.id ? { ...a, status: 'checked-in', ...(movedTo ? { room: movedTo, roomNumber: movedTo } : {}) } : a
+            getBookingKey(a) === getBookingKey(selectedGuest) ? { ...a, status: 'checked-in', room } : a
           )
         }));
-        if (movedTo) toast.success(`Checked in to room ${movedTo} (moved from room ${res.movedFrom})`, { theme: isDark ? 'dark' : 'light' });
+        if (res?.movedFrom && room.number) toast.success(`Checked in to room ${room.number} (moved from room ${res.movedFrom})`, { theme: isDark ? 'dark' : 'light' });
         else if (res?.endedPreviousStay) toast.success(`Earlier stay ${res.endedPreviousStay} ended and the new stay checked in`, { theme: isDark ? 'dark' : 'light' });
         if (res?.endedPreviousStay) loadData();
         setRoomProblem(null);
@@ -432,20 +444,8 @@ const CheckInOutView = () => {
 
   return (
     <div className={`checkinout-view ${isDark ? 'dark' : ''}`}>
-      {!!loadError && (
-        <div style={{ marginBottom: 16, padding: '12px 14px', borderRadius: 10, border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <span style={{ fontSize: 13, fontWeight: 500 }}>{loadError}</span>
-          <button
-            onClick={loadData}
-            style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#991b1b', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
       {/* Stats Cards */}
-      <div className="cio-stats-grid grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+      {ready && <div className="cio-stats-grid grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         {activeTab === 'arrivals' ? (
           <>
             <div className="cio-stat-card flex items-center gap-4 p-4 rounded-xl transition-all duration-200">
@@ -525,7 +525,7 @@ const CheckInOutView = () => {
             </div>
           </>
         )}
-      </div>
+      </div>}
 
       {/* Tab Navigation */}
       <div className="cio-tabs flex gap-2 mb-6">
@@ -535,7 +535,7 @@ const CheckInOutView = () => {
         >
           <LogIn size={18} />
           <span><span className="cio-tab-today">Today's </span>Arrivals</span>
-          <span className="cio-tab-count px-2 py-0.5 rounded-full text-xs font-semibold">{data.arrivals.length}</span>
+          <span className="cio-tab-count px-2 py-0.5 rounded-full text-xs font-semibold">{tabCount('arrivals')}</span>
         </button>
         <button
           className={`cio-tab flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-medium transition-all duration-200 ${activeTab === 'departures' ? 'active' : ''}`}
@@ -543,7 +543,7 @@ const CheckInOutView = () => {
         >
           <LogOut size={18} />
           <span><span className="cio-tab-today">Today's </span>Departures</span>
-          <span className="cio-tab-count px-2 py-0.5 rounded-full text-xs font-semibold">{data.departures.length}</span>
+          <span className="cio-tab-count px-2 py-0.5 rounded-full text-xs font-semibold">{tabCount('departures')}</span>
         </button>
       </div>
 
@@ -587,7 +587,7 @@ const CheckInOutView = () => {
         </div>
       </div>
 
-      {activeTab === 'arrivals' && (
+      {ready && activeTab === 'arrivals' && (
         <div className="cio-bulk-toolbar">
           <div className="cio-bulk-toolbar-left">
             <button
@@ -621,7 +621,7 @@ const CheckInOutView = () => {
         </div>
       )}
 
-      {bulkResult && (
+      {ready && activeTab === 'arrivals' && bulkResult && (
         <div className="cio-bulk-result">
           Bulk check-in completed — Success: <strong>{bulkResult.success}</strong>, Failed: <strong>{bulkResult.failed}</strong>
         </div>
@@ -635,8 +635,15 @@ const CheckInOutView = () => {
         </div>
       )}
 
+      {loadError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">
+          <span>Unable to load today’s {activeTab}.</span>
+          <button type="button" onClick={() => loadTab(activeTab)} className="min-h-[44px] px-3 font-semibold underline">Retry</button>
+        </div>
+      )}
+
       {/* Empty State */}
-      {!isLoading && filteredData.length === 0 && (
+      {ready && filteredData.length === 0 && (
         <div className="cio-empty-state flex flex-col items-center justify-center py-20 text-center">
           {activeTab === 'arrivals' ? <LogIn size={48} className="mb-5 opacity-50 text-slate-400" /> : <LogOut size={48} className="mb-5 opacity-50 text-slate-400" />}
           <h3 className="text-lg font-semibold mb-2">No {activeTab} found</h3>
@@ -645,7 +652,7 @@ const CheckInOutView = () => {
       )}
 
       {/* Cards Grid */}
-      {!isLoading && filteredData.length > 0 && (
+      {ready && filteredData.length > 0 && (
         <div className="cio-cards-grid grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))' }}>
           {filteredData.map(item => (
             <div key={item.id} className="cio-card rounded-xl p-5 transition-all duration-200 hover:shadow-lg">
@@ -783,8 +790,10 @@ const CheckInOutView = () => {
       {/* Check-In/Check-Out Modal */}
       {showModal && selectedGuest && (
         <div className="cio-modal-overlay fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => !processingAction && setShowModal(false)}>
-          <div className="cio-modal w-full max-w-lg rounded-2xl p-6 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+          <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="cio-dialog-title" tabIndex={-1}
+            className="cio-modal w-full max-w-lg rounded-2xl p-6 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <button
+              aria-label="Close"
               className="cio-modal-close absolute top-4 right-4 w-9 h-9 rounded-lg flex items-center justify-center transition-all duration-200"
               onClick={() => !processingAction && setShowModal(false)}
               disabled={processingAction}
@@ -796,7 +805,7 @@ const CheckInOutView = () => {
               <div className={`cio-modal-icon ${actionType} w-14 h-14 rounded-full mx-auto mb-4 flex items-center justify-center`}>
                 {actionType === 'checkin' ? <LogIn size={28} /> : <LogOut size={28} />}
               </div>
-              <h2 className="text-xl font-bold mb-1">{actionType === 'checkin' ? 'Guest Check-In' : 'Guest Check-Out'}</h2>
+              <h2 id="cio-dialog-title" className="text-xl font-bold mb-1">{actionType === 'checkin' ? 'Guest Check-In' : 'Guest Check-Out'}</h2>
               <p className="text-sm text-slate-500" title={selectedGuest.bookingId}>{bookingRef(selectedGuest.bookingId)}</p>
             </div>
 

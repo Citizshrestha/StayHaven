@@ -91,6 +91,30 @@ test('public hotel API never leaks private data and lists only bookable hotels',
       await Hotel.deleteMany({ name: /^Extra/ });
     });
 
+    await t.test('date search requires a free room for the entire party and shows its price', async () => {
+      const day = n => new Date(Date.now() + n * 86400000);
+      const query = { checkIn: day(8).toISOString(), checkOut: day(10).toISOString(), guests: '4' };
+      const search = async () => (await call(hotels.getAllHotels, { query })).body;
+      assert.equal((await search()).total, 0, 'the only room sleeps three');
+      const family = await Room.create({ hotel: f.hotel._id, company: f.company, roomName: 'Family', roomNumber: '202',
+        type: 'double', price: 2300, maxGuests: 4, status: 'available' });
+      try {
+        const result = await search();
+        assert.equal(result.total, 1);
+        assert.deepEqual(result.hotels[0].priceRange, { min: 2300, max: 2300 });
+        assert.equal((await call(hotels.getAllHotels, { query: { ...query, maxPrice: '2000' } })).body.total, 0);
+        assert.equal((await call(hotels.getAllHotels, { query: { ...query, guests: '2.5' } })).status, 400);
+        await f.booking({ room: family._id, status: 'Confirmed', checkIn: day(8), checkOut: day(10) });
+        assert.equal((await search()).total, 0, 'the smaller room remains free');
+        query.checkIn = day(12).toISOString();
+        query.checkOut = day(13).toISOString();
+        assert.equal((await search()).total, 1);
+      } finally {
+        await Booking.deleteMany({ room: family._id });
+        await Room.deleteOne({ _id: family._id });
+      }
+    });
+
     await t.test('date search and room availability ignore expired holds and respect live ones', async () => {
       const day = (n) => new Date(Date.now() + n * 86400000);
       const stay = { checkIn: day(20).toISOString(), checkOut: day(22).toISOString() };
@@ -150,6 +174,86 @@ test('booking creation prices on the server and holds inventory', { timeout: 600
     const setup = async () => { await db.reset(); return walletFixtures(); };
     const day = (n) => new Date(Date.now() + n * 86400000).toISOString();
     const bank = (extra = {}) => ({ accountName: 'Payer Name', accountNumber: '123456789', bankName: 'Test Bank', transactionId: `TXN-${Math.random().toString(36).slice(2, 10)}`, ...extra });
+
+    const hold = (f, user, key, dates) => call(pub.createBookingWithPayment, {
+      user, get: (name) => name === 'Idempotency-Key' ? key : undefined,
+      body: { hotelId: String(f.hotel._id), roomId: String(f.room._id), ...dates, guests: { adults: 2 },
+        paymentMethod: 'bank-transfer', holdOnly: true, totalAmount: 1 },
+    });
+    const submit = (user, bookingId, details) => call(pub.submitBookingReceipt, {
+      user, params: { bookingId }, body: { bankTransferDetails: details, totalAmount: 1 },
+    });
+
+    await t.test('the last room and its quote are held before payment, with one receipt across retries', async () => {
+      const f = await setup();
+      const start = new Date(day(10));
+      start.setUTCHours(12, 0, 0, 0);
+      const dates = { checkIn: start.toISOString(), checkOut: new Date(+start + 2 * 86400000 + 1).toISOString() };
+      const key = 'direct-hold-test-0001';
+      const contenders = [f.user, f.stranger];
+      const results = await Promise.all(contenders.map((user) => hold(f, user, key, dates)));
+      assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+      const winner = results.findIndex((result) => result.status === 200);
+      const owner = contenders[winner];
+      const booked = results[winner].body.data.booking;
+      assert.equal(booked.totalAmount, 2260);
+      assert.equal((await Booking.findById(booked._id)).durationNights, 2);
+      assert.ok(new Date(booked.paymentHoldExpiresAt) > Date.now());
+      assert.ok(new Date(booked.paymentHoldExpiresAt) <= Date.now() + 15 * 60000);
+      assert.equal(await PaymentTransaction.countDocuments(), 0);
+      assert.equal(String((await hold(f, owner, key, dates)).body.data.booking._id), String(booked._id));
+      assert.equal((await hold(f, owner, key, { ...dates, checkOut: day(14) })).status, 409);
+      const { updateStayCharges } = await import('../services/bookingCharges.js');
+      await assert.rejects(updateStayCharges(await Booking.findById(booked._id), 3000), /bank payment quote/);
+      assert.equal((await submit(contenders[1 - winner], booked._id, bank())).status, 404);
+      assert.equal((await submit(owner, booked._id, bank({ proofId: '' }))).status, 400);
+      assert.equal(await PaymentTransaction.countDocuments(), 0);
+      assert.equal((await Booking.findById(booked._id)).confirmationCode, booked.confirmationCode);
+      await Room.updateOne({ _id: f.room._id }, { price: 2000 });
+      const { body } = await withProof({ user: owner, body: { bankTransferDetails: bank() } });
+      const details = body.bankTransferDetails;
+      const [sent, duplicate] = await Promise.all([submit(owner, booked._id, details), submit(owner, booked._id, details)]);
+      assert.equal(sent.status, 200, sent.body.message);
+      assert.equal(duplicate.status, 200, duplicate.body.message);
+      assert.equal(duplicate.body.data.transaction.transactionId, sent.body.data.transaction.transactionId);
+      assert.ok(new Date(sent.body.data.booking.paymentHoldExpiresAt) > Date.now() + 47 * 3600000);
+      const replay = await submit(owner, booked._id, details);
+      assert.equal(replay.body.data.transaction.transactionId, sent.body.data.transaction.transactionId);
+      assert.equal((await submit(owner, booked._id, bank())).status, 409);
+      assert.equal(await PaymentTransaction.countDocuments(), 1);
+      assert.equal((await PaymentTransaction.findOne()).amount, 2260);
+      assert.ok((await hold(f, owner, key, dates)).body.data.booking.directReceiptAt);
+    });
+
+    await t.test('a receipt during the cleanup grace period cannot extend an expired hold', async () => {
+      const f = await setup();
+      const dates = { checkIn: day(15), checkOut: day(16) };
+      const original = (await hold(f, f.user, 'direct-hold-grace-0001', dates)).body.data.booking;
+      const expiredAt = new Date(Date.now() - 60000);
+      await Booking.updateOne({ _id: original._id }, { paymentHoldExpiresAt: expiredAt });
+      const late = await submit(f.user, original._id, bank());
+      assert.equal(late.status, 200, late.body.message);
+      assert.equal(+new Date(late.body.data.booking.paymentHoldExpiresAt), +expiredAt);
+      assert.equal((await hold(f, f.stranger, 'direct-hold-grace-0002', dates)).status, 200);
+    });
+
+    await t.test('an expired hold permits another guest to book and still accepts late evidence for review', async () => {
+      const f = await setup();
+      const dates = { checkIn: day(15), checkOut: day(16) };
+      const first = await hold(f, f.user, 'direct-hold-test-0002', dates);
+      const original = first.body.data.booking;
+      const expiredAt = new Date(Date.now() - 20 * 60000);
+      await Booking.updateOne({ _id: original._id }, { paymentHoldExpiresAt: expiredAt });
+      const { releaseExpiredHolds } = await import('../services/bookingHolds.js');
+      await releaseExpiredHolds();
+      assert.equal((await hold(f, f.stranger, 'direct-hold-test-0003', dates)).status, 200);
+      const late = await submit(f.user, original._id, bank());
+      assert.equal(late.status, 200, late.body.message);
+      assert.equal(late.body.data.booking.status, 'Cancelled');
+      assert.equal(late.body.data.booking.confirmationCode, original.confirmationCode);
+      assert.equal(+new Date(late.body.data.booking.paymentHoldExpiresAt), +expiredAt);
+      assert.equal(await PaymentTransaction.countDocuments({ booking: original._id, status: 'pending' }), 1);
+    });
 
     await t.test('client-sent price/status/currency fields are ignored; the server quote wins', async () => {
       const f = await setup();

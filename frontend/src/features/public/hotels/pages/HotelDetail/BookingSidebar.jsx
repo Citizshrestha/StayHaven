@@ -1,3 +1,4 @@
+import { getGuestAccessToken } from '../../../../../core/utils/authSession';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Calendar, Users, ShieldCheck, Lock, Minus, Plus, Receipt } from 'lucide-react';
@@ -6,7 +7,7 @@ import PropTypes from 'prop-types';
 import BookingPaymentModal from '../../components/BookingPaymentModal';
 import Sheet from '../../lib/Sheet';
 import { cancellationNote, formatRs, nightsBetween, quoteStay, toLocalISODate } from '../../lib/money';
-import { readPendingBooking, clearPendingBooking, readStayChoice, saveStayChoice } from '../../lib/pendingBooking';
+import { readPendingBooking, clearPendingBooking, readStayChoice, saveStayChoice, stayFromSearch } from '../../lib/pendingBooking';
 
 const MAX_STAY_NIGHTS = 365;
 // No focus ring of its own: the date box's single border turns teal instead
@@ -54,7 +55,7 @@ Stepper.propTypes = {
 
 const BookingSidebar = ({
   pricePerNight, hotelName, hotelAddress, hotelImage, hotelId, roomId, roomName,
-  maxGuests = 2, soldOut = false, onDatesChange, onRoomsChanged, taxRate = null, memberDiscount = null,
+  checking, availabilityError, onRetry, onPartySizeChange, onDatesChange, onRoomsChanged, taxRate = null, memberDiscount = null,
   cancellationRule = null,
 }) => {
   const navigate = useNavigate();
@@ -62,7 +63,7 @@ const BookingSidebar = ({
   const resumeFromState = location.state?.resumeBooking;
   // A booking interrupted by sign-in first, else the dates last chosen here.
   const [pending] = useState(() => readPendingBooking(hotelId, resumeFromState));
-  const [remembered] = useState(() => (pending ? null : readStayChoice(hotelId)));
+  const [start] = useState(() => pending || stayFromSearch(location.search, readStayChoice(hotelId)));
   useEffect(() => {
     if (!pending) return;
     clearPendingBooking();
@@ -75,7 +76,6 @@ const BookingSidebar = ({
     }
   }, [pending, resumeFromState, location.pathname, location.search, location.state, navigate]);
   const today = toLocalISODate();
-  const start = pending || remembered;
   const [checkIn, setCheckIn] = useState(start?.checkIn && start.checkIn >= today ? start.checkIn : '');
   const [checkOut, setCheckOut] = useState(start?.checkIn && start.checkIn >= today ? start.checkOut || '' : '');
   const [adults, setAdults] = useState(Number.isInteger(start?.guests?.adults) ? start.guests.adults : 2);
@@ -91,15 +91,9 @@ const BookingSidebar = ({
     phone: pending?.guestPhone || '',
   });
 
-  const capacity = Math.max(1, Number(maxGuests) || 2);
-  // Keep the party inside the room's capacity when the guest switches rooms.
   useEffect(() => {
-    if (adults + children > capacity) {
-      const nextAdults = Math.min(adults, capacity);
-      setAdults(nextAdults);
-      setChildren(Math.max(0, Math.min(children, capacity - nextAdults)));
-    }
-  }, [capacity, adults, children]);
+    onPartySizeChange(adults + children);
+  }, [adults, children, onPartySizeChange]);
 
   const nights = nightsBetween(checkIn, checkOut);
   const datesValid = nights > 0 && nights <= MAX_STAY_NIGHTS;
@@ -127,12 +121,9 @@ const BookingSidebar = ({
       toast.error(`Stays are limited to ${MAX_STAY_NIGHTS} nights`);
       return;
     }
-    if (soldOut) {
-      toast.error('This room is not available for those dates. Try other dates or another room.');
-      return;
-    }
+    if (!roomId) return;
 
-    if (!localStorage.getItem('accessToken')) {
+    if (!getGuestAccessToken()) {
       // Keep what was chosen and bring the guest back to this hotel after signing in.
       sessionStorage.setItem('pendingBooking', JSON.stringify({
         hotelId, roomId, checkIn, checkOut, guests: { adults, children },
@@ -148,6 +139,7 @@ const BookingSidebar = ({
 
   const handleGuestFormSubmit = (e) => {
     e.preventDefault();
+    if (!roomId || !datesValid) return;
     const name = guestInfo.name.trim();
     if (name.length < 2) {
       toast.error('Please enter your full name');
@@ -193,16 +185,16 @@ const BookingSidebar = ({
     <>
       <div className="w-full lg:max-w-[430px] lg:sticky lg:top-[100px] z-40">
         <div className="rounded-[20px] p-5 sm:p-7 bg-white border border-[rgba(0,191,166,0.2)] shadow-[0_20px_60px_rgba(0,191,166,0.2)]">
-          <div className="mb-5">
+          {roomId && <div className="mb-5">
             <div className="flex items-baseline gap-2">
               <span className="text-3xl font-extrabold text-[#263238] leading-none tabular-nums">{formatRs(pricePerNight)}</span>
               <span className="text-base font-medium text-[#546E7A]">/ night</span>
             </div>
             {roomName && <p className="text-sm text-[#546E7A] mt-1 truncate">{roomName}</p>}
             <p className="text-sm text-[#00A896] font-semibold mt-1">{quote.taxKnown ? `+ ${quote.taxRate}% VAT at checkout` : '+ VAT, shown at checkout'}</p>
-          </div>
+          </div>}
 
-          <hr className="border-[rgba(0,191,166,0.15)] mb-4" />
+          {roomId && <hr className="border-[rgba(0,191,166,0.15)] mb-4" />}
 
           <div className="mb-5">
             <div className="flex bg-white rounded-t-[12px] border-[1.5px] border-[rgba(0,191,166,0.3)] focus-within:border-[#00BFA6] transition-colors">
@@ -243,14 +235,13 @@ const BookingSidebar = ({
             <div className="rounded-b-[12px] border-[1.5px] border-t-0 border-[rgba(0,191,166,0.3)] p-3 space-y-1">
               <p className="flex items-center gap-1.5 text-[11px] font-bold text-[#546E7A] uppercase tracking-wider">
                 <Users className="w-3.5 h-3.5 text-[#00BFA6]" aria-hidden="true" /> Guests
-                <span className="normal-case font-medium tracking-normal">(up to {capacity})</span>
               </p>
-              <Stepper label="Adults" hint="Age 13+" value={adults} min={1} max={Math.max(1, capacity - children)} onChange={setAdults} />
-              <Stepper label="Children" hint="Under 13" value={children} min={0} max={Math.max(0, capacity - adults)} onChange={setChildren} />
+              <Stepper label="Adults" hint="Age 13+" value={adults} min={1} max={10} onChange={setAdults} />
+              <Stepper label="Children" hint="Under 13" value={children} min={0} max={8} onChange={setChildren} />
             </div>
           </div>
 
-          <div className="mb-5" aria-live="polite">
+          {roomId && <div className="mb-5" aria-live="polite">
             <p className="text-xs font-bold text-[#546E7A] uppercase tracking-wider mb-3 flex items-center gap-1.5">
               <Receipt className="w-3.5 h-3.5" aria-hidden="true" /> Price summary
             </p>
@@ -285,24 +276,30 @@ const BookingSidebar = ({
                   : 'Choose your check-in and check-out dates to see the total.'}
               </p>
             )}
-          </div>
+          </div>}
 
-          {soldOut && (
+          {checking && <p role="status" className="mb-3 text-sm text-[#546E7A]">Checking available rooms…</p>}
+          {availabilityError && (
+            <p role="alert" className="mb-3 text-sm text-red-700">
+              Could not check room availability. <button type="button" onClick={onRetry} className="min-h-[44px] px-2 font-semibold underline">Retry</button>
+            </p>
+          )}
+          {!roomId && !checking && !availabilityError && (
             <p role="alert" className="mb-3 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-sm font-semibold text-red-700">
-              This room is not available for those dates. Try different dates or another room.
+              No room is available for {guestsLabel}{datesValid ? ' on these dates. Try different dates or another hotel.' : '. Try another hotel.'}
             </p>
           )}
 
           <button
             type="button"
             onClick={handleBookNowClick}
-            disabled={soldOut}
+            disabled={!roomId}
             className="w-full min-h-[48px] text-white font-bold text-lg py-3 rounded-[14px] shadow-lg shadow-[#00BFA6]/30 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ background: 'linear-gradient(135deg, #00BFA6, #00E5CC)' }}
           >
-            {datesValid ? `Book now \u00b7 ${formatRs(quote.total)}` : 'Check availability'}
+            {roomId && datesValid ? `Book now \u00b7 ${formatRs(quote.total)}` : 'Check availability'}
           </button>
-          <p className="mt-2 text-center text-xs text-[#546E7A]">You will confirm your details and pay on the next steps.</p>
+          {roomId && <p className="mt-2 text-center text-xs text-[#546E7A]">You will confirm your details and pay on the next steps.</p>}
 
           <div className="mt-4 space-y-2 text-center">
             <div className="flex items-center justify-center gap-2 text-[#00A896]">
@@ -368,6 +365,7 @@ const BookingSidebar = ({
       </Sheet>
 
       <BookingPaymentModal
+        key={JSON.stringify([localStorage.getItem('userId'), hotelId, roomId, checkIn, checkOut, adults, children, guestInfo])}
         isOpen={showPaymentModal}
         onClose={() => setShowPaymentModal(false)}
         bookingData={{
@@ -403,8 +401,10 @@ BookingSidebar.propTypes = {
   hotelId: PropTypes.string,
   roomId: PropTypes.string,
   roomName: PropTypes.string,
-  maxGuests: PropTypes.number,
-  soldOut: PropTypes.bool,
+  checking: PropTypes.bool,
+  availabilityError: PropTypes.bool,
+  onRetry: PropTypes.func.isRequired,
+  onPartySizeChange: PropTypes.func.isRequired,
   onDatesChange: PropTypes.func,
   onRoomsChanged: PropTypes.func,
 };

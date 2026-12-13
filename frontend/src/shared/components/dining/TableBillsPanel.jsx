@@ -236,7 +236,7 @@ const DiscountDialog = ({ session, onClose, onDone }) => {
           <input id="tb-disc" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
         </div>
         <div className="tb-field">
-          <label htmlFor="tb-disc-reason">Reason (kept in the audit log)</label>
+          <label htmlFor="tb-disc-reason">Discount reason</label>
           <input id="tb-disc-reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
         </div>
         {error && <div className="tb-alert error" role="alert">{error}</div>}
@@ -303,7 +303,7 @@ const RefundDialog = ({ session, payment, onClose, onDone }) => {
           <input id="tb-rf-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </div>
         <div className="tb-field">
-          <label htmlFor="tb-rf-reason">Reason (kept in the audit log)</label>
+          <label htmlFor="tb-rf-reason">Refund reason</label>
           <input id="tb-rf-reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
         </div>
         {payment.method !== "cash" && (

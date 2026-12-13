@@ -8,17 +8,19 @@
  *
  * Returns
  *   ids     the methods to list (ones still loading or failed stay visible)
+ *   selected  the requested method if usable, otherwise the first usable one
  *   single  the one method to open directly, when it is the only one and
  *           nothing else is still loading; otherwise null
  *   none    true when everything has loaded and the hotel takes no payment
  */
-export function paymentChoices(availability) {
+export function paymentChoices(availability, requested) {
   const entries = Object.entries(availability || {});
   const ids = entries.filter(([, state]) => state !== 'no').map(([id]) => id);
   const settled = entries.every(([, state]) => state === 'yes' || state === 'no');
   const usable = entries.filter(([, state]) => state === 'yes').map(([id]) => id);
   return {
     ids,
+    selected: usable.includes(requested) ? requested : usable[0] ?? null,
     single: settled && usable.length === 1 ? usable[0] : null,
     none: settled && usable.length === 0,
   };

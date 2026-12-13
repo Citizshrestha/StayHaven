@@ -1,3 +1,4 @@
+import { getGuestAccessToken } from '../../../../core/utils/authSession';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Building2, Heart, MapPin, Star, SlidersHorizontal, X } from 'lucide-react';
@@ -81,6 +82,14 @@ const FilteredHotels = () => {
   const destination = searchParams.get('destination')?.trim() || '';
   const checkIn = searchParams.get('checkIn') || '';
   const checkOut = searchParams.get('checkOut') || '';
+  const guests = searchParams.get('guests') || '';
+  const stayParams = new URLSearchParams();
+  if (checkIn && checkOut) {
+    stayParams.set('checkIn', checkIn);
+    stayParams.set('checkOut', checkOut);
+  }
+  if (guests) stayParams.set('guests', guests);
+  const stayQuery = stayParams.size ? `?${stayParams}` : '';
   // Property type from the home page's "Get inspired" tiles (Hotel, Resort, ...).
   const categoryParam = (searchParams.get('category') || '').trim().slice(0, 40);
   const [city, setCity] = useState(destination);
@@ -106,11 +115,11 @@ const FilteredHotels = () => {
 
   useEffect(() => { window.scrollTo(0, 0); }, []);
   // A new destination from the landing search / destination picker replaces the city filter.
-  useEffect(() => { setCity(destination); setPage(1); }, [destination, hotelSearch]);
+  useEffect(() => { setCity(destination); setPage(1); }, [destination, hotelSearch, checkIn, checkOut, guests]);
   useEffect(() => { setCategory(categoryParam); setPage(1); }, [categoryParam]);
 
   useEffect(() => {
-    if (!localStorage.getItem('accessToken')) return;
+    if (!getGuestAccessToken()) return;
     getWishlist().then(({ wishlist }) => setSaved((wishlist || []).map(String))).catch(() => setSaved([]));
   }, []);
 
@@ -129,6 +138,7 @@ const FilteredHotels = () => {
         if (city.trim()) filters.destination = city.trim();
         if (category) filters.category = category;
         if (checkIn && checkOut) { filters.checkIn = checkIn; filters.checkOut = checkOut; }
+        if (guests) filters.guests = guests;
         if (rating) filters.minRating = rating;
         if (selectedAmenityIds.length) filters.amenities = selectedAmenityIds.join(',');
         const data = await getAllHotels(filters);
@@ -147,14 +157,14 @@ const FilteredHotels = () => {
     // Debounce typing in the city box / dragging the slider.
     const t = setTimeout(load, 250);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [hotelSearch, checkIn, checkOut, city, category, rating, price, selectedAmenityIds, page, sortBy, reload]);
+  }, [hotelSearch, checkIn, checkOut, guests, city, category, rating, price, selectedAmenityIds, page, sortBy, reload]);
 
   const clearFilters = useCallback(() => { setCity(''); setCategory(''); setRating(null); setPrice(PRICE_MAX); setAmenities({}); setPage(1); }, []);
   const change = (setter) => (value) => { setter(value); setPage(1); };
   const toggleAmenity = (id) => { setAmenities((prev) => ({ ...prev, [id]: !prev[id] })); setPage(1); };
 
   const toggleSaved = async (id) => {
-    if (!localStorage.getItem('accessToken')) { toast.info('Please sign in to save hotels'); return; }
+    if (!getGuestAccessToken()) { toast.info('Please sign in to save hotels'); return; }
     try {
       const { wishlist, message } = await toggleWishlist(id);
       setSaved((wishlist || []).map(String));
@@ -188,6 +198,7 @@ const FilteredHotels = () => {
                 <p className="mt-1 text-sm text-gray-600" aria-live="polite">
                   {!isLoading && !error ? `${total} hotel${total === 1 ? '' : 's'} found` : '\u00a0'}
                   {checkIn && checkOut ? ` \u00b7 available ${checkIn} to ${checkOut}` : ''}
+                  {guests && ` · ${guests} guest${guests === '1' ? '' : 's'}`}
                 </p>
               </div>
               <div className="flex w-full sm:w-auto items-center gap-2">
@@ -237,7 +248,7 @@ const FilteredHotels = () => {
               {!isLoading && !error && hotels.length === 0 && (
                 <div className="col-span-full rounded-xl bg-white p-8 text-center">
                   <p className="text-lg font-semibold text-gray-900 mb-1">No hotels match these filters</p>
-                  <p className="text-gray-600 mb-4">Try another city, a lower rating, or fewer amenities.</p>
+                  <p className="text-gray-600 mb-4">{guests ? 'Try different dates or a nearby destination for your group.' : 'Try another city, a lower rating, or fewer amenities.'}</p>
                   <button type="button" onClick={() => { clearFilters(); }} className="min-h-[44px] px-5 rounded-lg bg-teal-500 text-white font-semibold">Clear filters</button>
                 </div>
               )}
@@ -247,7 +258,6 @@ const FilteredHotels = () => {
                 const image = hotel.images?.[0];
                 const place = [hotel.location?.address, hotel.location?.city].filter(Boolean).join(', ') || '-';
                 const isSaved = saved.includes(id);
-                const query = checkIn && checkOut ? `?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}` : '';
                 return (
                   <article key={id} className="relative bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-lg transition-shadow">
                     <div className="relative aspect-[16/10] bg-gray-200 overflow-hidden">
@@ -257,7 +267,7 @@ const FilteredHotels = () => {
                       <div className="flex items-start justify-between gap-2 mb-2">
                         <h2 className="text-lg font-bold text-gray-900 leading-snug break-words min-w-0" style={{ fontFamily: 'Nunito, sans-serif' }}>
                           {/* The whole card is the tap target: the link's ::after covers it. */}
-                          <Link to={`/hotels/${id}${query}`} className="after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-teal-500 focus-visible:after:rounded-2xl">{hotel.name}</Link>
+                          <Link to={`/hotels/${id}${stayQuery}`} className="after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-teal-500 focus-visible:after:rounded-2xl">{hotel.name}</Link>
                         </h2>
                         <span className="flex items-center gap-1 shrink-0 text-sm font-semibold text-gray-900"><Star className="w-4 h-4 text-amber-300 fill-amber-300" aria-hidden="true" />{Number(hotel.rating || 0).toFixed(1)}</span>
                       </div>

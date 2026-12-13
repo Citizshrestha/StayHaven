@@ -139,7 +139,6 @@ const StaffOnboard = () => {
   const switchAccount = async () => {
     setBusy(true);
     try { await guestLogout(); } catch { /* signed out locally either way */ }
-    for (const key of ["accessToken", "userId", "role", "username", "fullname", "email", "profilePicture", "userRole"]) localStorage.removeItem(key);
     setBusy(false);
     load();
   };

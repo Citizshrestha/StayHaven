@@ -6,7 +6,7 @@ import mongoose from "mongoose";
  *
  * States:
  *   pending → captured → settled
- *   captured → refund-requested → refunded
+ *   refund-requested → refund-approved → refunded (confirmed return only)
  *   captured → disputed → resolved
  */
 const paymentTransactionSchema = new mongoose.Schema(
@@ -52,6 +52,10 @@ const paymentTransactionSchema = new mongoose.Schema(
         "captured",      // payment confirmed
         "settled",       // reconciled / end-of-day
         "refund-requested",
+        "refund-approved",
+        "refund-failed",
+        "refund-uncertain",
+        "refund-review",
         "refunded",
         "disputed",
         "resolved",      // dispute resolved
@@ -63,7 +67,15 @@ const paymentTransactionSchema = new mongoose.Schema(
     // Refund / dispute metadata
     // A refund row points at the capture it gives money back from.
     refundOf: { type: mongoose.Schema.Types.ObjectId, ref: "PaymentTransaction" },
-    // On a capture: how much of it is refunded or waiting for approval.
+    cancellationRefund: { type: mongoose.Schema.Types.ObjectId, ref: "Refund" },
+    approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    approvedAt: Date,
+    payoutMethod: { type: String, enum: ["cash", "card", "bank-transfer", "khalti", "esewa", "upi"] },
+    payoutReference: { type: String, maxlength: 100 },
+    payoutOutcome: { type: String, enum: ["sent", "failed", "uncertain"] },
+    payoutRecordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    payoutRecordedAt: Date,
+    // On a capture: confirmed returns plus all outstanding refund requests.
     refundReserved: { type: Number, default: 0, min: 0 },
     refundReason: { type: String, maxlength: 500 },
     disputeReason: { type: String, maxlength: 500 },

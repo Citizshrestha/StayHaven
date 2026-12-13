@@ -1,3 +1,4 @@
+import { stayNights } from '../utils/stayNights.js';
 import mongoose from "mongoose";
 import { normalizeRule, ruleForHotel } from "../utils/cancellationPolicy.js";
 import { randomUUID } from "node:crypto";
@@ -83,6 +84,9 @@ const bookingSchema = new mongoose.Schema({
   paidAmount: { type: Number, default: 0 },
   paidAt: { type: Date },
   paymentHoldExpiresAt: { type: Date },
+  directHoldKey: { type: String, unique: true, sparse: true },
+  directHoldFingerprint: { type: String, select: false },
+  directReceiptAt: { type: Date },
   paymentLockVersion: { type: Number, default: 0 },
   priceBreakdown: {
     subtotalPaisa: Number,
@@ -125,6 +129,16 @@ const bookingSchema = new mongoose.Schema({
   },
   cancelledAt: {
     type: Date,
+  },
+  // Preserve the decision even when the amount is zero or the stay is later refunded.
+  cancellationRefund: {
+    type: new mongoose.Schema({
+      amount: { type: Number, required: true, min: 0 },
+      percentage: { type: Number, required: true, min: 0, max: 100 },
+      policy: { type: String, required: true },
+      byHotel: { type: Boolean, required: true },
+    }, { _id: false }),
+    default: undefined,
   },
   cancelledBy: {
     type: mongoose.Schema.Types.ObjectId,
@@ -175,8 +189,9 @@ bookingSchema.pre("save", async function (next) {
       this.cancellationRule = ruleForHotel(null);
     }
   }
-  if (this.checkIn && this.checkOut) {
-    this.durationNights = Math.max(1, Math.ceil((this.checkOut - this.checkIn) / (1000 * 60 * 60 * 24)));
+  if (this.checkIn && this.checkOut && !this.isModified('durationNights') &&
+      (this.isNew || this.isModified('checkIn') || this.isModified('checkOut') || !this.durationNights)) {
+    this.durationNights = stayNights(this.checkIn, this.checkOut);
   }
   next();
 });

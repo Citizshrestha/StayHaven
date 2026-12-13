@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // The Content-Security-Policy is the main guard for the 24-hour sign-in tokens
 // kept in the browser: it stops injected scripts from running at all.
@@ -39,10 +43,33 @@ test('the two policies only differ in where the API lives', () => {
     if (name === 'connect-src') continue;
     assert.deepEqual(v[name], n[name], `${name} matches`);
   }
-  // Vercel calls the API on Render; Docker proxies it on the same origin.
+  // Vercel pins the API in vercel.json. Docker fills in the sources at build time.
   assert.ok(v['connect-src'].some((s) => s.startsWith('https://')) && v['connect-src'].some((s) => s.startsWith('wss://')));
   const apiBase = 'https://stayhaven-pey7.onrender.com';
   assert.ok(v['connect-src'].includes(apiBase), `update vercel.json connect-src if the API moves from ${apiBase}`);
+});
+
+test('the Docker build emits exact API and Socket.IO sources in both Nginx policies', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'stayhaven-nginx-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const render = fileURLToPath(new URL('../config/renderNginx.mjs', import.meta.url));
+  for (const [api, socket, expected] of [
+    ['https://stay.example.test', '', ['https://stay.example.test', 'wss://stay.example.test']],
+    ['https://api.example.test:8443/', '', ['https://api.example.test:8443', 'wss://api.example.test:8443']],
+    ['https://api.example.test', 'https://live.example.test', ['https://api.example.test', 'https://live.example.test', 'wss://live.example.test']],
+  ]) {
+    execFileSync(process.execPath, [render], { cwd, env: {
+      VITE_API_BASE_URL: api, VITE_API_URL: new URL('/api/v1', api).href, VITE_SOCKET_URL: socket,
+    } });
+    const output = readFileSync(join(cwd, 'default.conf.template'), 'utf8');
+    assert.ok(output.includes('${BACKEND_HOST}:${BACKEND_PORT}'));
+    assert.ok(!output.includes('__CONNECT_SOURCES__'));
+    const headers = [...output.matchAll(/add_header Content-Security-Policy "([^"]+)" always;/g)];
+    assert.equal(headers.length, 2);
+    for (const [, csp] of headers) {
+      assert.deepEqual(parse(csp)['connect-src'], ["'self'", ...expected, 'https://accounts.google.com/gsi/']);
+    }
+  }
 });
 
 test('payment and sign-in providers stay allowed', () => {

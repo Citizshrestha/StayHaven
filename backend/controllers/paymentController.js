@@ -7,7 +7,7 @@ import { ActivityLog } from "../models/activityLog.schema.js";
 import { emitToHotel } from "../config/socket.js";
 import { sendEmail } from "../config/nodemailer.js";
 import { getReceptionScope, scopeFilter, inScope } from "./receptionScope.js";
-import { decidePaymentRefund, listPendingRefunds } from "../services/paymentRefunds.js";
+import { decidePaymentRefund, listPendingRefunds, OPEN_REFUNDS, recordRefundPayout } from "../services/paymentRefunds.js";
 
 const escapeHtml = (value) =>
   String(value ?? "")
@@ -212,39 +212,45 @@ export const confirmPayment = async (req, res) => {
   }
 };
 
-/**
- * Approve or reject a pending refund (managers). Body: { refundId, action:
- * "approve" | "reject", rejectionReason }. Only one decision ever applies.
- */
-export const approveRefund = async (req, res) => {
+const refundMessages = {
+  "refund-approved": "Refund approved. Awaiting payout.",
+  failed: "Refund rejected.",
+  "refund-failed": "Return failed. The refund is still due.",
+  "refund-uncertain": "Return unconfirmed. Verify with the provider before sending any more money.",
+  "refund-review": "Original payment needs review. Check the ledger before taking further action.",
+  refunded: "Confirmed return recorded.",
+};
+
+const refundHandler = (record) => async (req, res) => {
   try {
     const { userId, userName } = getCtx(req);
-    const { refundId, action, rejectionReason } = req.body || {};
-    const { refund } = await decidePaymentRefund({
-      refundId, action, rejectionReason, staff: req.user, scope: (hotel) => inScope(req, hotel),
-    });
+    const { refund } = await record(req, { staff: req.user, scope: hotel => inScope(req, hotel) });
+    const event = refund.status === "failed" ? "refund-rejected" : refund.status;
+    const message = refundMessages[refund.status];
     await logActivity({
-      hotel: refund.hotel,
-      company: refund.company,
-      entityType: "payment",
-      entityId: refund.transactionId,
-      action: action === "approve" ? "refund-approved" : "refund-rejected",
-      description: action === "approve"
-        ? `Refund of <strong>${refund.amount}</strong> approved`
-        : `Refund of <strong>${refund.amount}</strong> rejected: ${refund.resolution}`,
-      icon: action === "approve" ? "CheckCircle" : "XCircle",
-      color: action === "approve" ? "#10b981" : "#ef4444",
-      actor: userId,
-      actorName: userName,
-    }).catch(() => {});
-    emitToHotel(String(refund.hotel), "payment-update", { type: action === "approve" ? "refunded" : "refund-rejected", txn: refund });
-    res.json({ success: true, message: `Refund ${action === "approve" ? "approved" : "rejected"}`, data: refund });
+      hotel: refund.hotel, company: refund.company, entityType: "payment", entityId: refund.transactionId,
+      action: event, description: `Refund of <strong>${refund.amount}</strong>. ${message}`,
+      icon: "RotateCcw", actor: userId, actorName: userName,
+      metadata: { outcome: refund.payoutOutcome, method: refund.payoutMethod },
+    });
+    emitToHotel(String(refund.hotel), "payment-update", { type: event, txn: refund });
+    res.json({ success: true, message, data: refund });
   } catch (err) {
     const status = Number.isInteger(err.statusCode) ? err.statusCode : Number.isInteger(err.status) ? err.status : 500;
-    if (status >= 500) console.error("[payments] refund decision failed:", err?.message);
-    res.status(status).json({ success: false, message: status >= 500 ? "Could not record the decision. Try again." : err.message });
+    if (status >= 500) console.error("[payments] refund update failed:", err?.code);
+    res.status(status).json({ success: false, message: status >= 500 ? "Check the refund status before taking further action." : err.message });
   }
 };
+
+export const approveRefund = refundHandler((req, context) => {
+  const { refundId, action, rejectionReason } = req.body || {};
+  return decidePaymentRefund({ ...context, refundId, action, rejectionReason });
+});
+
+export const recordPaymentRefundPayout = refundHandler((req, context) => {
+  const { outcome, method, reference } = req.body || {};
+  return recordRefundPayout({ ...context, refundId: req.params.refundId, outcome, method, reference });
+});
 
 /**
  * Pending refund requests, one page at a time: ?limit=25&cursor=<nextCursor>.
@@ -374,7 +380,7 @@ export const getPaymentSummary = async (req, res) => {
 
     const captures = transactions.filter((t) => t.type === "capture" && ["captured", "settled"].includes(t.status));
     const refunds = transactions.filter((t) => t.type === "refund" && t.status === "refunded");
-    const pendingRefunds = transactions.filter((t) => t.status === "refund-requested");
+    const pendingRefunds = transactions.filter((t) => t.type === "refund" && OPEN_REFUNDS.includes(t.status));
 
     const totalCaptured = captures.reduce((sum, t) => sum + t.amount, 0);
     const totalRefunded = refunds.reduce((sum, t) => sum + t.amount, 0);
@@ -394,7 +400,7 @@ export const getPaymentSummary = async (req, res) => {
           totalRefunded,
           netAmount: totalCaptured - totalRefunded,
           pendingRefundAmount,
-          remainingBalance: Math.max(0, booking.totalAmount - totalCaptured),
+          remainingBalance: invoice?.balance ?? Math.max(0, booking.totalAmount - totalCaptured + totalRefunded),
         },
         transactions: {
           captures,

@@ -1,4 +1,5 @@
 import express from "express";
+import { validateCsrfToken, validateLogoutCsrf } from "../middleware/csrf.js";
 import {
   listManagedStaff,
   editManagedStaff,
@@ -104,7 +105,7 @@ router.use(sanitizeAll());
 // PUBLIC ROUTES (No authentication required)
 // Rate-limited auth endpoints to prevent brute force attacks
 router.post("/login", authLimiter, staffLogin);
-router.post("/refresh-token", authLimiter, refreshAccessToken);
+router.post("/refresh-token", validateCsrfToken, authLimiter, refreshAccessToken);
 router.get("/verify-invite/:token", verifyInviteToken);
 router.post("/complete-onboard", authLimiter, completeOnBoarding);
 router.post("/complete-onboard/google", authLimiter, completeOnBoardingWithGoogle);
@@ -115,7 +116,7 @@ router.post("/reset-password/check", passwordResetVerifyLimiter, checkResetToken
 router.post("/reset-password", passwordResetVerifyLimiter, resetPassword);
 // Logout identifies the session itself (an expired access token or the refresh
 // cookie is enough) so the server-side refresh token is always revoked.
-router.post("/logout", staffLogout);
+router.post("/logout", validateLogoutCsrf, staffLogout);
 
 
 // PROTECTED ROUTES (Requires valid access token from a staff account)

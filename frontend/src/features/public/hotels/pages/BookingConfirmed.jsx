@@ -1,3 +1,4 @@
+import { getGuestAccessToken } from '../../../../core/utils/authSession';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle, Clock, Download, Calendar, Users, Home, MapPin, CreditCard, Copy, Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -307,7 +308,7 @@ const BookingConfirmed = () => {
                     const target = bookingId
                       ? `/guest-dashboard/bookings?booking=${encodeURIComponent(bookingId)}`
                       : '/guest-dashboard/bookings';
-                    const token = localStorage.getItem('accessToken');
+                    const token = getGuestAccessToken();
                     if (token || server) {
                       navigate(target);
                     } else {

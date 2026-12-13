@@ -1,6 +1,7 @@
+import { stayNights } from '../utils/stayNights.js';
 import mongoose from "mongoose";
 import { operationKeyFrom } from "../middleware/idempotency.js";
-import { requestPaymentRefund } from "../services/paymentRefunds.js";
+import { OPEN_REFUNDS, requestPaymentRefund } from "../services/paymentRefunds.js";
 import { describeRule, ruleForBooking } from "../utils/cancellationPolicy.js";
 import { sendStayBill, recordDeskPayment } from "../services/stayBill.js";
 import { notifyGuestBooking } from "../services/bookingAlerts.js";
@@ -108,6 +109,17 @@ const renderTemplate = (text, variables) => {
    DASHBOARD
    ═══════════════════════════════════════ */
 
+// A refund can be paid in a later reporting period than it was requested.
+const ledgerEntries = (from, to) => {
+  const range = { $gte: from, $lte: to };
+  return { $or: [
+    { type: "capture", status: { $in: ["captured", "settled"] }, ...(from && { createdAt: range }) },
+    { type: "refund", status: "refunded", ...(from && {
+      $or: [{ payoutRecordedAt: range }, { payoutRecordedAt: null, createdAt: range }],
+    }) },
+  ] };
+};
+
 export const getDashboardSummary = async (req, res) => {
   try {
     // scopeFilter() already holds ObjectIds, so it works inside $match.
@@ -203,20 +215,13 @@ export const getDashboardSummary = async (req, res) => {
     // ledger. Room prices of bookings touched that day were counted before,
     // which left out food and taxes and counted a booking again whenever it
     // was edited.
-    const moneyIn = (from, to) => ({
-      createdAt: { $gte: from, $lte: to },
-      $or: [
-        { type: "capture", status: { $in: ["captured", "settled"] } },
-        { type: "refund", status: "refunded" },
-      ],
-    });
     const revenueFacet = { today: [], yesterday: [], allTime: [] };
     const sumNet = [{ $group: { _id: null, total: { $sum: { $cond: [{ $eq: ["$type", "refund"] }, { $multiply: ["$amount", -1] }, "$amount"] } } } }];
-    revenueFacet.today = [{ $match: moneyIn(start, end) }, ...sumNet];
-    revenueFacet.yesterday = [{ $match: moneyIn(yesterday, yesterdayEnd) }, ...sumNet];
+    revenueFacet.today = [{ $match: ledgerEntries(start, end) }, ...sumNet];
+    revenueFacet.yesterday = [{ $match: ledgerEntries(yesterday, yesterdayEnd) }, ...sumNet];
     // Everything the hotel has ever received, net of refunds.
-    revenueFacet.allTime = [{ $match: { $or: moneyIn(start, end).$or } }, ...sumNet];
-    sparkDayBounds.forEach((d, idx) => { revenueFacet[`d_${idx}`] = [{ $match: moneyIn(d.dayStart, d.dayEnd) }, ...sumNet]; });
+    revenueFacet.allTime = [{ $match: ledgerEntries() }, ...sumNet];
+    sparkDayBounds.forEach((d, idx) => { revenueFacet[`d_${idx}`] = [{ $match: ledgerEntries(d.dayStart, d.dayEnd) }, ...sumNet]; });
     const [revenueResult] = await PaymentTransaction.aggregate([
       { $match: filter },
       { $facet: revenueFacet },
@@ -355,11 +360,7 @@ const collectedRevenue = async (hotelFilter, from, to) => {
     {
       $match: {
         ...hotelFilter,
-        createdAt: { $gte: from, $lte: to },
-        $or: [
-          { type: "capture", status: { $in: ["captured", "settled"] } },
-          { type: "refund", status: "refunded" },
-        ],
+        ...ledgerEntries(from, to),
       },
     },
     {
@@ -461,7 +462,7 @@ export const getTodayArrivals = async (req, res) => {
         number: b.room?.roomNumber || "",
       },
       expectedTime: b.expectedArrivalTime || stayTime(b.checkIn, timezone, policies.get(String(b.hotel))?.checkIn, "2:00 PM"),
-      nights: b.durationNights || Math.ceil((b.checkOut - b.checkIn) / (1000 * 60 * 60 * 24)),
+      nights: b.durationNights || stayNights(b.checkIn, b.checkOut),
       // Checked out the same day: already handled, like a checked-in arrival.
       status: b.status === "Confirmed" ? "expected" : "checked-in",
       source: b.bookingSource || "web",
@@ -528,7 +529,7 @@ export const getTodayDepartures = async (req, res) => {
         number: b.room?.roomNumber || "",
       },
       checkOutTime: stayTime(b.checkOut, timezone, policies.get(String(b.hotel))?.checkOut, "12:00 PM"),
-      stayDuration: b.durationNights || Math.ceil((b.checkOut - b.checkIn) / (1000 * 60 * 60 * 24)),
+      stayDuration: b.durationNights || stayNights(b.checkIn, b.checkOut),
       status: b.status === "Checked-Out" ? "checked-out" : "in-room",
       overdue: b.status === "Checked-In" && new Date(b.checkOut) < start,
       dueOut: b.checkOut,
@@ -1222,7 +1223,7 @@ export const getReservations = async (req, res) => {
       checkIn: b.checkIn,
       checkOut: b.checkOut,
       status: b.status.replace("-", " "),
-      nights: b.durationNights || Math.ceil((b.checkOut - b.checkIn) / (1000 * 60 * 60 * 24)),
+      nights: b.durationNights || stayNights(b.checkIn, b.checkOut),
       source: b.bookingSource || "web",
       totalAmount: b.totalAmount,
       paymentStatus: b.paymentStatus,
@@ -2607,9 +2608,13 @@ export const refundPayment = async (req, res) => {
     const { id } = req.params;
     const { reason, amount } = req.body || {};
     const { userId, userName } = getCtx(req);
+    const operationKey = operationKeyFrom(req, "refund-request");
+    if (!operationKey && (req.headers?.["idempotency-key"] || req.headers?.["x-idempotency-key"])) {
+      return res.status(400).json({ success: false, message: "Invalid Idempotency-Key header" });
+    }
     const { refund, replayed } = await requestPaymentRefund({
       captureId: id, amount, reason, staff: req.user, scope: (hotel) => inScope(req, hotel),
-      operationKey: operationKeyFrom(req, "refund-request"),
+      operationKey,
     });
     if (!replayed) {
       await logActivity({
@@ -2669,7 +2674,7 @@ export const getBookingPayments = async (req, res) => {
     const summary = {
       totalCaptured: txns.filter(t => ["captured", "settled"].includes(t.status)).reduce((s, t) => s + t.amount, 0),
       totalRefunded: txns.filter(t => t.status === "refunded").reduce((s, t) => s + t.amount, 0),
-      pendingRefunds: txns.filter(t => t.status === "refund-requested").reduce((s, t) => s + t.amount, 0),
+      pendingRefunds: txns.filter(t => t.type === "refund" && OPEN_REFUNDS.includes(t.status)).reduce((s, t) => s + t.amount, 0),
       disputes: txns.filter(t => t.status === "disputed").length,
     };
 

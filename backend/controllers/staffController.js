@@ -234,7 +234,7 @@ const finishStaffLogin = async (req, res, user) => {
   const redirectPath = staffHomeRoute(userRoleName) || "/staff/login";
 
   // Audit log successful login
-  req.audit?.loginSuccess(user._id, user.email);
+  await req.audit?.loginSuccess(user._id);
 
   return res.status(200).json({
     success: true,
@@ -300,7 +300,7 @@ export const staffLogin = asyncHandler(async (req, res) => {
     .populate("assignedProperties");
 
   if (!user) {
-    req.audit?.loginFailure(identifier, "User not found");
+    await req.audit?.loginFailure();
     return res.status(401).json({
       success: false,
       message: "Invalid credentials",
@@ -310,7 +310,7 @@ export const staffLogin = asyncHandler(async (req, res) => {
   // Check if account is locked due to brute force
   if (user.isLocked) {
     const lockRemaining = Math.ceil((user.lockUntil - Date.now()) / 60000);
-    req.audit?.accountLocked(user.email, `${lockRemaining} minutes remaining`);
+    await req.audit?.accountLocked(user._id);
     return res.status(423).json({
       success: false,
       message: `Account is temporarily locked due to too many failed login attempts. Please try again in ${lockRemaining} minute(s).`,
@@ -322,7 +322,7 @@ export const staffLogin = asyncHandler(async (req, res) => {
   if (!isMatch) {
     // Increment failed login attempts
     await user.incrementLoginAttempts();
-    req.audit?.loginFailure(user.email, "Invalid password");
+    await req.audit?.loginFailure(user._id);
     return res.status(401).json({
       success: false,
       message: "Invalid credentials",
@@ -612,8 +612,6 @@ const identifyLogoutUser = (req) => {
 export const staffLogout = asyncHandler(async (req, res) => {
   const userId = req.user?._id || identifyLogoutUser(req);
   if (userId) {
-    // Audit log logout
-    req.audit?.logout(userId);
     // clear refresh token in db
     await User.findByIdAndUpdate(userId, {
       refreshToken: null,
@@ -621,6 +619,7 @@ export const staffLogout = asyncHandler(async (req, res) => {
   }
   // The access token lasts 24 hours; end it now rather than when it expires.
   await revokeAccessToken(accessTokenFrom(req));
+  if (userId) await req.audit?.logout(userId);
 
   // Cookie options matching login for proper clearing
   const cookieOptions = { ...authCookieBase(), expires: new Date(0) };
@@ -931,7 +930,6 @@ export const completeOnBoarding = asyncHandler(async (req, res) => {
   user.password = password;
   markAccepted(user);
   await user.save();
-  req.audit?.loginSuccess?.(user._id, user.email);
   return finishStaffLogin(req, res, await loadForLogin(user._id));
 });
 
@@ -1251,7 +1249,7 @@ export const changePassword = asyncHandler(async (req, res) => {
   await currentUser.save();
 
   // Audit log password change
-  req.audit?.passwordChanged(currentUser._id);
+  await req.audit?.passwordChanged(currentUser._id);
 
   return res.status(200).json({
     success: true,
@@ -1410,7 +1408,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   }
 
   // Audit log password reset request
-  req.audit?.passwordResetRequested(user.email);
+  await req.audit?.passwordResetRequested(user._id);
   await sendStaffResetLink(user);
 
   return res.status(200).json({
@@ -1492,7 +1490,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
   user.lockUntil = undefined;
   await user.save({ validateModifiedOnly: true });
 
-  req.audit?.passwordResetCompleted(user._id);
+  await req.audit?.passwordResetCompleted(user._id);
 
   return res.status(200).json({
     success: true,

@@ -1,3 +1,4 @@
+import { stayNights } from '../utils/stayNights.js';
 import mongoose from 'mongoose';
 import { ensureBookingGuest } from './guestRecords.js';
 import crypto from 'node:crypto';
@@ -206,7 +207,7 @@ export async function createWalletBooking({ user, body, idempotencyKey }) {
   const start = new Date(body.checkIn); const end = new Date(body.checkOut);
   const today = new Date(); today.setUTCHours(0, 0, 0, 0);
   if (!Number.isFinite(+start) || !Number.isFinite(+end) || start < today || end <= start) throw new AppError('Invalid check-in/check-out dates', 400);
-  const nights = Math.ceil((end - start) / 86400000);
+  const nights = stayNights(start, end);
   if (nights > 365) throw new AppError('Booking duration exceeds 365 nights', 400);
   const adults = body.guests?.adults ?? 2; const children = body.guests?.children ?? 0;
   if (!Number.isInteger(adults) || adults < 1 || adults > 10 || !Number.isInteger(children) || children < 0 || children > 8) throw new AppError('Invalid guest count', 400);
@@ -475,7 +476,7 @@ async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
       // Paid after the hold ran out and someone else took the room meanwhile:
       // move the booking to another free room at the price paid, instead of
       // refunding. Only when no room is free does it go to review.
-      const nights = Math.max(1, Math.round((target.checkOut - target.checkIn) / 86400000));
+      const nights = target.durationNights || stayNights(target.checkIn, target.checkOut);
       const quote = target.priceBreakdown || {};
       const paidNightly = (quote.listPricePaisa || quote.subtotalPaisa || 0) / nights / 100;
       try {

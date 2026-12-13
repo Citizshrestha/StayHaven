@@ -1,5 +1,5 @@
 import express from 'express';
-import { createBookingWithPayment, getBookingDetails, generateBookingConfirmationPDF } from '../controllers/publicBookingController.js';
+import { submitBookingReceipt, createBookingWithPayment, getBookingDetails, generateBookingConfirmationPDF } from '../controllers/publicBookingController.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { sanitizeAll } from '../middleware/sanitization.js';
 import { bookingValidation } from '../middleware/validation.js';
@@ -25,6 +25,8 @@ router.use(sanitizeAll());
 // POST /api/public/bookings/create-with-payment
 router.post('/create-with-payment', protect, csrfProtection, paymentLimiter, bookingValidation.create, (req, res, next) =>
   isWallet(req.body.paymentMethod) ? createWalletBookingHandler(req, res, next) : createBookingWithPayment(req, res, next));
+
+router.post('/:bookingId/receipt', protect, csrfProtection, paymentLimiter, submitBookingReceipt);
 
 // Get booking details by ID (for confirmation page - PUBLIC)
 // GET /api/public/bookings/:bookingId

@@ -1,12 +1,6 @@
 /**
- * Persistent 24-hour browser session helpers for Staff and Guest portals.
- *
- * Both portals persist in `localStorage` under strictly separate keys so:
- *  - Closing Chrome, opening a new tab, or restarting the device keeps users
- *    signed in for 24 hours (like social apps) without extra login prompts.
- *  - Staff and Guest sessions never collide or overwrite each other.
- *  - Explicit Logout immediately clears the active portal's keys and prevents
- *    auto-revival, while leaving the other portal and user preferences intact.
+ * Only profile data and the session window persist. Access tokens live in
+ * this page and are restored from the portal's HttpOnly refresh cookie.
  */
 
 export const SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -58,39 +52,46 @@ const safeRemove = (storage, key) => {
   }
 };
 
-export const tokenExpiresAt = (token) => {
+const tokenPayload = (token) => {
   if (typeof token !== "string") return null;
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
-    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return Number.isFinite(payload.exp) ? payload.exp * 1000 : null;
+    return JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
   } catch {
     return null;
   }
 };
 
-// One-time seamless migration for tabs that signed in before staff sessions
-// moved from sessionStorage to persistent localStorage.
-export const migrateLegacyStaffSession = () => {
-  if (typeof window === "undefined") return;
-  const existing = safeGet(localStorage, "staffAccessToken");
-  if (existing) return;
-  const legacyToken = safeGet(sessionStorage, "staffAccessToken");
-  if (!legacyToken) return;
+export const tokenExpiresAt = (token) => {
+  const exp = tokenPayload(token)?.exp;
+  return Number.isFinite(exp) ? exp * 1000 : null;
+};
 
-  for (const key of ["staffAccessToken", "staffUser", "staffUserId", "staffRole", "activeProperty"]) {
-    const val = safeGet(sessionStorage, key);
-    if (val !== null) {
-      safeSet(localStorage, key, val);
-      safeRemove(sessionStorage, key);
-    }
+const tokens = new Map();
+export const discardStoredTokens = () => {
+  for (const key of ["accessToken", "guestToken", "staffAccessToken", "refreshToken"]) {
+    safeRemove(localStorage, key);
+    safeRemove(sessionStorage, key);
   }
-  const exp = tokenExpiresAt(legacyToken);
-  const expiresAt = exp && exp > Date.now()
-    ? Math.max(exp, Date.now() + SESSION_DURATION_MS)
-    : Date.now() + SESSION_DURATION_MS;
-  safeSet(localStorage, "staffSessionExpiresAt", String(expiresAt));
+};
+
+export const sessionUserId = (scope) => safeGet(localStorage, scope === "staff" ? "staffUserId" : "userId");
+const rememberToken = (scope, token) => tokens.set(scope, { token, id: sessionUserId(scope) });
+
+export const acceptRefreshedToken = (scope, token) => {
+  // A cookie changed in another tab must never pair a different account with this profile.
+  const payload = tokenPayload(token);
+  if (payload?.type !== "access" || !payload.id || payload.id !== sessionUserId(scope)) {
+    throw Object.assign(new Error("The refreshed session does not match this account."), { code: "SESSION_MISMATCH" });
+  }
+  rememberToken(scope, token);
+};
+
+const currentToken = (scope) => {
+  const entry = tokens.get(scope);
+  if (entry && entry.id !== sessionUserId(scope)) tokens.delete(scope);
+  return tokens.get(scope)?.token || null;
 };
 
 const isMarkedExpired = (expiresKey) => {
@@ -101,7 +102,7 @@ const isMarkedExpired = (expiresKey) => {
 };
 
 /* ───────────────────────────────────────────────────────────────────────────
- * Staff session (persistent 24h in localStorage)
+ * Staff session
  * ─────────────────────────────────────────────────────────────────────────── */
 
 export const touchStaffSessionExpiry = () => {
@@ -109,6 +110,7 @@ export const touchStaffSessionExpiry = () => {
 };
 
 export const clearStaffSession = () => {
+  tokens.delete("staff");
   for (const key of STAFF_STORAGE_KEYS) {
     safeRemove(localStorage, key);
     safeRemove(sessionStorage, key);
@@ -118,11 +120,11 @@ export const clearStaffSession = () => {
 
 export const storeStaffSession = (data) => {
   if (!data?.success || !data.user) return;
-  // Clean up any legacy tab-only keys so localStorage is the single source of truth
+  // Never copy a legacy tab's credentials into a new session.
   for (const key of STAFF_STORAGE_KEYS) safeRemove(sessionStorage, key);
 
-  if (data.accessToken) safeSet(localStorage, "staffAccessToken", data.accessToken);
   if (data.user._id) safeSet(localStorage, "staffUserId", data.user._id);
+  rememberToken("staff", data.accessToken);
   safeSet(localStorage, "staffUser", JSON.stringify(data.user));
   if (data.user.role) safeSet(localStorage, "staffRole", data.user.role);
   if (data.user.activeProperty) {
@@ -156,16 +158,14 @@ export const setActiveProperty = (property) => {
 };
 
 export const getStaffAccessToken = () => {
-  migrateLegacyStaffSession();
   if (isMarkedExpired("staffSessionExpiresAt")) {
     clearStaffSession();
     return null;
   }
-  return safeGet(localStorage, "staffAccessToken");
+  return currentToken("staff");
 };
 
 export const getStaffUser = () => {
-  migrateLegacyStaffSession();
   if (isMarkedExpired("staffSessionExpiresAt")) {
     clearStaffSession();
     return null;
@@ -181,7 +181,6 @@ export const getStaffUser = () => {
 };
 
 export const getStaffRole = () => {
-  migrateLegacyStaffSession();
   if (isMarkedExpired("staffSessionExpiresAt")) {
     clearStaffSession();
     return null;
@@ -190,7 +189,6 @@ export const getStaffRole = () => {
 };
 
 export const getActiveProperty = () => {
-  migrateLegacyStaffSession();
   if (isMarkedExpired("staffSessionExpiresAt")) {
     clearStaffSession();
     return null;
@@ -223,7 +221,7 @@ export const getActiveHotelId = () => {
 export const isStaffSessionValid = () => Boolean(getStaffAccessToken() && getStaffUser());
 
 /* ───────────────────────────────────────────────────────────────────────────
- * Guest session (persistent 24h in localStorage)
+ * Guest session
  * ─────────────────────────────────────────────────────────────────────────── */
 
 export const touchGuestSessionExpiry = () => {
@@ -231,8 +229,10 @@ export const touchGuestSessionExpiry = () => {
 };
 
 export const clearGuestSession = () => {
+  tokens.delete("guest");
   for (const key of GUEST_STORAGE_KEYS) {
     safeRemove(localStorage, key);
+    safeRemove(sessionStorage, key);
   }
 };
 
@@ -242,8 +242,8 @@ export const storeGuestSession = (data) => {
   const user = data?.user || data;
   const userId = user?._id || user?.id;
 
-  safeSet(localStorage, "accessToken", token);
   if (userId) safeSet(localStorage, "userId", userId);
+  rememberToken("guest", token);
   if (user?.email) safeSet(localStorage, "email", user.email);
   if (user?.username) safeSet(localStorage, "username", user.username);
   if (user?.fullname) safeSet(localStorage, "fullname", user.fullname);
@@ -257,7 +257,7 @@ export const getGuestAccessToken = () => {
     clearGuestSession();
     return null;
   }
-  return safeGet(localStorage, "accessToken");
+  return currentToken("guest");
 };
 
 export const isGuestSessionValid = () => {

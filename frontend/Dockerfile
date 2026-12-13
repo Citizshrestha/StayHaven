@@ -40,7 +40,7 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
     VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID \
     ALLOW_LOCAL_API_IN_PROD_BUILD=$ALLOW_LOCAL_API_IN_PROD_BUILD
 
-RUN npm run build
+RUN npm run build && node config/renderNginx.mjs
 
 # ── Production stage (serves static SPA + proxies /api and /socket.io via Nginx) ──
 FROM nginx:1.27-alpine AS production
@@ -49,7 +49,7 @@ ENV BACKEND_HOST=backend \
     BACKEND_PORT=3000 \
     NGINX_ENVSUBST_FILTER=^BACKEND_
 
-COPY frontend/nginx.conf /etc/nginx/templates/default.conf.template
+COPY --from=builder /app/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 EXPOSE 80

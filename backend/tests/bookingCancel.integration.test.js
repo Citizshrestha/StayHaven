@@ -48,15 +48,17 @@ test('cancel is refused once the guest is checked in', { timeout: 600000 }, asyn
 
 // Refunds follow the money actually paid, the hotel cancelling refunds it all,
 // and the front desk's bulk tool can't undo or skip those rules.
-test('cancel refunds what was paid and bulk status is guarded', { timeout: 600000 }, async () => {
+test('cancel refunds what was paid and bulk status is guarded', { timeout: 600000 }, async t => {
   await withEphemeralWalletDatabase(async () => {
     const { User } = await import('../models/user.schema.js');
     const { Hotel } = await import('../models/hotel.schema.js');
     const { Room } = await import('../models/room.schema.js');
     const { Booking } = await import('../models/booking.schema.js');
     const { Refund } = await import('../models/refund.model.js');
+    const { PaymentTransaction } = await import('../models/paymentTransaction.schema.js');
     const { Notification } = await import('../models/notification.schema.js');
-    const { cancelBooking } = await import('../controllers/bookingController.js');
+    const { cancelBooking, requestRefund } = await import('../controllers/bookingController.js');
+    const { getUserBookings } = await import('../controllers/guestDashboardController.js');
     const { bulkUpdateStatus } = await import('../controllers/batchController.js');
     await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
 
@@ -120,6 +122,116 @@ test('cancel refunds what was paid and bulk status is guarded', { timeout: 60000
     assert.equal(free.status, 200);
     assert.equal(free.body.refund.amount, 0);
     assert.equal(await Refund.countDocuments({ booking: unpaid._id }), 0);
+
+    const read = (b, user = guest) => call(requestRefund, { user, params: { id: b.id }, body: { amount: 99999, byHotel: true } });
+    const cancel = b => call(cancelBooking, { user: guest, params: { id: b.id } });
+    const capture = b => PaymentTransaction.create({ hotel: hotel._id, company, booking: b._id,
+      type: 'capture', method: 'cash', status: 'captured', amount: b.paidAmount });
+    const failWrite = st => st.mock.method(Refund, 'create', async () => { throw new Error('Refund write failed'); }, { times: 1 });
+
+    await t.test('a failed obligation write rolls back the cancellation and capture reservation, then retry works', async st => {
+      const stay = await book({ paymentStatus: 'paid', paidAmount: 2260 });
+      const payment = await capture(stay);
+      failWrite(st);
+      assert.equal((await cancel(stay)).status, 500);
+      const unchanged = await Booking.findById(stay._id);
+      assert.equal(unchanged.status, 'Confirmed');
+      assert.equal(unchanged.cancellationRefund, undefined);
+      assert.equal((await PaymentTransaction.findById(payment._id)).refundReserved, 0);
+      assert.equal(await Refund.countDocuments({ booking: stay._id }), 0);
+      assert.equal((await read(stay)).status, 400);
+      const retry = await cancel(stay);
+      assert.equal(retry.status, 200, retry.body.message);
+      assert.equal((await read(stay)).body.refund.id.toString(), retry.body.refund.id.toString());
+      assert.equal((await PaymentTransaction.findById(payment._id)).refundReserved, 2260);
+      assert.equal(await Refund.countDocuments({ booking: stay._id }), 1);
+    });
+
+    await t.test('the actual hotel decision survives a later request, even after processing', async () => {
+      assert.equal(cancelled.cancellationRefund.byHotel, true);
+      assert.equal(cancelled.cancellationRefund.amount, 2260);
+      const result = await read(paid);
+      assert.equal(result.body.refund.amount, 2260);
+      assert.equal(result.body.refund.status, 'requested');
+      assert.equal((await read(paid, desk)).status, 403);
+      const history = async (user = guest) => (await call(getUserBookings, { user, query: { status: 'Cancelled' } })).body.data;
+      const refundFor = async booking => (await history()).find(b => b._id.equals(booking._id)).refund;
+      assert.equal((await refundFor(paid)).status, 'requested');
+      assert.equal((await refundFor(unpaid)).status, 'none');
+      assert.deepEqual(await history(desk), []);
+      const processedAt = new Date();
+      // A persisted payout must be visible even when no notification was sent.
+      await Refund.updateOne({ _id: refunds[0]._id }, {
+        status: 'processed', processedAt, refundMethod: 'bank-transfer', refundReference: 'return-123',
+      });
+      await Booking.updateOne({ _id: paid._id }, { paidAmount: 0, paymentStatus: 'refunded' });
+      const again = await read(paid);
+      assert.equal(again.body.refund.status, 'processed');
+      assert.equal(again.body.refund.amount, 2260);
+      assert.equal(again.body.refund.reference, 'return-123');
+      const shown = await refundFor(paid);
+      assert.equal(shown.status, 'processed');
+      assert.equal(shown.amount, 2260);
+      assert.equal(shown.reference, 'return-123');
+      assert.equal(shown.method, 'bank-transfer');
+      assert.equal(shown.processedAt.getTime(), processedAt.getTime());
+      assert.equal(await Refund.countDocuments({ booking: paid._id }), 1);
+    });
+
+    await t.test('unpaid and late cancellations have no pending refund or note', async () => {
+      const late = await book({ paymentStatus: 'paid', paidAmount: 2260, specialRequests: 'Keep this' }, 0.25);
+      assert.equal((await cancel(late)).body.refund.amount, 0);
+      for (const stay of [unpaid, late]) {
+        const response = await read(stay);
+        assert.equal(response.status, 200);
+        assert.equal(response.body.refund.status, 'none');
+        assert.equal(response.body.refund.recorded, false);
+        assert.equal(await Refund.countDocuments({ booking: stay._id }), 0);
+      }
+      assert.equal((await Booking.findById(late._id)).specialRequests, 'Keep this');
+    });
+
+    await t.test('legacy recovery uses the cancellation time and serializes simultaneous retries after a failed write', async st => {
+      const legacy = await book({ status: 'Cancelled', paymentStatus: 'partial', paidAmount: 600, specialRequests: 'Original',
+        cancelledBy: guest._id, cancelledAt: new Date(Date.now() - day) }, 0.5);
+      const payment = await capture(legacy);
+      const before = await Booking.findById(legacy._id).lean();
+      assert.equal((await read(legacy, desk)).status, 403);
+      failWrite(st);
+      assert.equal((await read(legacy)).status, 500);
+      assert.deepEqual(await Booking.findById(legacy._id).lean(), before);
+      assert.equal((await PaymentTransaction.findById(payment._id)).refundReserved, 0);
+      const results = await Promise.all([read(legacy), read(legacy), read(legacy)]);
+      for (const result of results) {
+        assert.equal(result.status, 200, result.body.message);
+        assert.equal(result.body.refund.amount, 300);
+        assert.equal(result.body.refund.status, 'requested');
+      }
+      assert.equal(new Set(results.map(r => String(r.body.refund.id))).size, 1);
+      assert.equal(await Refund.countDocuments({ booking: legacy._id }), 1);
+      assert.equal((await Booking.findById(legacy._id)).specialRequests, 'Original');
+      assert.equal((await PaymentTransaction.findById(payment._id)).refundReserved, 300);
+    });
+
+    await t.test('ambiguous legacy cancellations need review, and a saved amount takes precedence', async () => {
+      const stay = await book({ status: 'Cancelled', paymentStatus: 'paid', paidAmount: 2260 }, 0.25);
+      assert.equal((await read(stay)).status, 409);
+      await stay.updateOne({ cancelledAt: new Date(), cancelledBy: desk._id });
+      assert.equal((await read(stay)).status, 409);
+      assert.equal(await Refund.countDocuments({ booking: stay._id }), 0);
+      await stay.updateOne({ cancellationRefund: { amount: 565, percentage: 25, policy: 'Saved decision', byHotel: false } });
+      const result = await read(stay);
+      assert.equal(result.body.refund.amount, 565);
+      assert.equal((await Refund.findOne({ booking: stay._id })).amount, 565);
+    });
+
+    await t.test('desk cancellation records money owed to a guest without a user account', async () => {
+      const stay = await book({ user: null, guestInfo: { name: 'Desk guest' }, paymentStatus: 'partial', paidAmount: 500 });
+      const result = await call(cancelBooking, { user: desk, params: { id: stay.id }, body: { reason: 'Room unavailable', byHotel: true } });
+      assert.equal(result.status, 200, result.body.message);
+      assert.equal(result.body.refund.recorded, true);
+      assert.equal((await Refund.findOne({ booking: stay._id })).amount, 500);
+    });
 
     // Bulk tool guards.
     const bulk = (bookingIds, newStatus, reason = 'front desk') => call(bulkUpdateStatus, { user: desk, body: { bookingIds: bookingIds.map(String), newStatus, reason } });

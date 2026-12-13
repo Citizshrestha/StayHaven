@@ -109,6 +109,17 @@ const pickSettingsUpdates = (body = {}) => {
   return { updates };
 };
 
+const saveAuditedSettings = (req, updates, action) => PlatformSettings.db.transaction(async (session) => {
+  const before = await PlatformSettings.findById("singleton").session(session).lean();
+  const settings = await PlatformSettings.findOneAndUpdate(
+    { _id: "singleton" },
+    { $set: { ...updates, updatedBy: req.user._id } },
+    { upsert: true, new: true, runValidators: true, session }
+  );
+  await logAudit(req.user._id, action, "platformSettings", "singleton", before, settings.toObject(), req, session);
+  return settings;
+});
+
 export const updatePlatformSettings = async (req, res) => {
   try {
     const { updates, error } = pickSettingsUpdates(req.body);
@@ -117,22 +128,8 @@ export const updatePlatformSettings = async (req, res) => {
       return res.status(400).json({ success: false, message: "No editable settings in the request" });
     }
 
-    const existingSettings = await PlatformSettings.findById("singleton");
-    const before = existingSettings ? existingSettings.toObject() : null;
-
-    const settings = await PlatformSettings.findOneAndUpdate(
-      { _id: "singleton" },
-      {
-        $set: {
-          ...updates,
-          updatedBy: req.user._id,
-        },
-      },
-      { upsert: true, new: true, runValidators: true }
-    );
-
+    const settings = await saveAuditedSettings(req, updates, "update_platform_settings");
     if (updates.bookingTaxRate !== undefined) clearBookingTaxRateCache();
-    await logAudit(req.user._id, "update_platform_settings", "platformSettings", null, before, settings.toObject(), req);
 
     const maskedSettings = maskSensitiveFields(settings.toObject());
 
@@ -141,8 +138,8 @@ export const updatePlatformSettings = async (req, res) => {
       message: "Platform settings updated successfully",
       data: maskedSettings,
     });
-  } catch (error) {
-    console.error("[system] Failed to update platform settings:", error?.message);
+  } catch {
+    console.error("[system] Failed to update platform settings");
     res.status(500).json({
       success: false,
       message: "Failed to update platform settings",
@@ -165,31 +162,11 @@ export const toggleMaintenanceMode = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid scheduled end date" });
     }
 
-    const existingSettings = await PlatformSettings.findById("singleton");
-    const before = existingSettings ? existingSettings.toObject() : null;
-
-    const settings = await PlatformSettings.findOneAndUpdate(
-      { _id: "singleton" },
-      {
-        $set: {
-          maintenanceMode: enabled,
-          maintenanceMessage: (typeof message === "string" && message.trim()) || "Under maintenance. We'll be back soon!",
-          maintenanceScheduledEnd: end,
-          updatedBy: req.user._id,
-        },
-      },
-      { upsert: true, new: true }
-    );
-
-    await logAudit(
-      req.user._id,
-      enabled ? "enable_maintenance_mode" : "disable_maintenance_mode",
-      "platformSettings",
-      null,
-      before,
-      settings.toObject(),
-      req
-    );
+    const settings = await saveAuditedSettings(req, {
+      maintenanceMode: enabled,
+      maintenanceMessage: (typeof message === "string" && message.trim()) || "Under maintenance. We'll be back soon!",
+      maintenanceScheduledEnd: end,
+    }, enabled ? "enable_maintenance_mode" : "disable_maintenance_mode");
 
     res.json({
       success: true,
@@ -200,11 +177,10 @@ export const toggleMaintenanceMode = async (req, res) => {
         maintenanceScheduledEnd: settings.maintenanceScheduledEnd,
       },
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({
       success: false,
       message: "Failed to toggle maintenance mode",
-      error: error.message,
     });
   }
 };
@@ -310,6 +286,8 @@ export const testSmtp = async (req, res) => {
   }
 };
 
+const rolePolicyMessage = "Role permissions are read-only. The server enforces access through role and property checks.";
+
 export const getRolesPermissions = async (req, res) => {
   try {
     const roles = {
@@ -352,7 +330,7 @@ export const getRolesPermissions = async (req, res) => {
           "users.view",
           "system.view_settings",
         ],
-        locked: false,
+        locked: true,
       },
       hotel_manager: {
         name: "Hotel Manager",
@@ -363,17 +341,19 @@ export const getRolesPermissions = async (req, res) => {
           "bookings.edit",
           "reviews.view",
         ],
-        locked: false,
+        locked: true,
       },
       staff: {
         name: "Staff",
         permissions: ["bookings.view", "reviews.view"],
-        locked: false,
+        locked: true,
       },
     };
 
     res.json({
       success: true,
+      readOnly: true,
+      message: rolePolicyMessage,
       data: roles,
     });
   } catch (error) {
@@ -385,33 +365,9 @@ export const getRolesPermissions = async (req, res) => {
   }
 };
 
-export const updateRolePermissions = async (req, res) => {
-  try {
-    const { role } = req.params;
-    const { permissions } = req.body;
-
-    if (role === "superadmin") {
-      return res.status(403).json({
-        success: false,
-        message: "Super admin permissions cannot be modified",
-      });
-    }
-
-    await logAudit(req.user._id, "update_role_permissions", "role", null, null, { role, permissions }, req);
-
-    res.json({
-      success: true,
-      message: `Permissions for ${role} updated successfully`,
-      data: { role, permissions },
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: "Failed to update role permissions",
-      error: error.message,
-    });
-  }
-};
+// Older clients may still submit edits to this route.
+export const updateRolePermissions = (_req, res) =>
+  res.status(403).json({ success: false, message: rolePolicyMessage });
 
 export const getAuditLogs = async (req, res) => {
   try {

@@ -1,3 +1,4 @@
+import { stayNights } from '../utils/stayNights.js';
 import { Booking } from '../models/booking.schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 
@@ -21,7 +22,7 @@ export function validateStayDates(checkIn, checkOut) {
   const start = new Date(checkIn);
   const end = new Date(checkOut);
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  if (!Number.isFinite(+start) || !Number.isFinite(+end) || end <= start || start < today || end - start > 365 * 86400000) {
+  if (!Number.isFinite(+start) || !Number.isFinite(+end) || end <= start || start < today || stayNights(start, end) > 365) {
     throw new AppError('Stay must start today or later and last between 1 and 365 nights', 400);
   }
   return { start, end };

@@ -1,3 +1,4 @@
+import { stayNights } from '../utils/stayNights.js';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { Booking } from '../models/booking.schema.js';
@@ -118,7 +119,7 @@ export const maskEmail = (email) => {
 
 const dateLabel = (date, tz) => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: tz }).format(new Date(date));
 const rupees = (n) => `Rs ${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const nightsOf = (b) => Math.max(1, Math.round((new Date(b.checkOut) - new Date(b.checkIn)) / DAY));
+const nightsOf = (b) => b.durationNights || stayNights(b.checkIn, b.checkOut);
 
 /** Builds subject, plain text and HTML for one reminder. Every guest- or hotel-typed value is escaped. */
 export function reminderEmail(kind, { booking, hotel, tz, balance, canReview, email }) {
@@ -252,7 +253,7 @@ export async function plannedReminders({ now = new Date(), hotelFilter = {}, hor
   const out = [];
   for (const kind of REMINDER_KINDS) {
     const bookings = await Booking.find({ ...hotelFilter, ...CANDIDATE_RANGE[kind](t) })
-      .select('hotel company user guest guestInfo checkIn checkOut status createdAt confirmationCode bookingId')
+      .select('hotel company user guest guestInfo checkIn checkOut durationNights status createdAt confirmationCode bookingId')
       .populate('guest', 'fullName email').populate('user', 'fullname email')
       .sort(kind === 'arrival' ? { checkIn: 1 } : { checkOut: 1 }).limit(limit).lean();
     if (!bookings.length) continue;

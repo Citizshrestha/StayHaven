@@ -99,6 +99,29 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       assert.equal(settled.balance, 0);
     });
 
+    await scenario('a concurrent stay price change rejects the stale invoice payment without consuming its receipt', async (f, st) => {
+      const { PaymentProof } = await import('../models/paymentProof.schema.js');
+      const booking = await f.booking();
+      const invoice = await f.invoice(booking);
+      const req = await withProof({ params: { id: String(invoice._id) }, user: f.user, body: {
+        paymentMethod: 'bank', bankTransferDetails: {
+          accountName: 'Test Guest', accountNumber: '12345678', bankName: 'Test Bank', transactionId: 'slip-stale-invoice',
+        },
+      } });
+      // The edit commits between the initial balance read and the receipt's first write.
+      const lock = Invoice.findOneAndUpdate.bind(Invoice);
+      st.mock.method(Invoice, 'findOneAndUpdate', async (...args) => {
+        await invoice.updateOne({ $inc: { balance: 1130, 'charges.total': 1130, 'charges.room': 1000, 'charges.tax': 130 } });
+        return lock(...args);
+      }, { times: 1 });
+      const res = { status(code) { this.code = code; return this; }, json(value) { this.body = value; } };
+      await payOrder(req, res, error => { throw error; });
+      assert.equal(res.code, 409, res.body.message);
+      assert.equal(await Txn.countDocuments({ invoice: invoice._id }), 0);
+      assert.equal((await Invoice.findById(invoice._id)).balance, 3130);
+      assert.ok(!(await PaymentProof.findById(req.body.bankTransferDetails.proofId)).usedAt);
+    });
+
     await scenario('bank transfer cannot be submitted without a configured receiving account', async f => {
       await Hotel.updateOne({ _id: f.hotel._id }, { $set: { 'bankTransferAccount.enabled': false } });
       const order = await f.order();
@@ -115,8 +138,9 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       assert.equal(await Txn.countDocuments({ order: order._id }), 0);
     });
 
-    await scenario('approving a booking bank transfer confirms the booking, invoice and reserves the room', async f => {
-      const booking = await f.booking();
+    await scenario('approving a bank transfer for an arrival today confirms the booking, invoice and reserves the room', async f => {
+      const { Room } = await import('../models/room.schema.js');
+      const booking = await f.booking({ checkIn: new Date(), checkOut: new Date(Date.now() + 2 * 86400000) });
       const txn = await pendingBookingTxn(f, booking);
       const { transaction, fulfillment } = await bankTransfer.approveBankTransfer({ transactionId: txn._id, staffUser: staff });
       assert.equal(transaction.status, 'captured');
@@ -128,6 +152,7 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       assert.equal(confirmed.paymentStatus, 'paid');
       assert.equal(confirmed.paymentMethod, 'bank-transfer');
       assert.equal(confirmed.paidAmount, booking.totalAmount);
+      assert.equal((await Room.findById(f.room._id)).status, 'reserved');
 
       const invoice = await Invoice.findOne({ booking: booking._id });
       assert.ok(invoice, 'approval must create an invoice');
@@ -135,6 +160,39 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
 
       const log = await Activity.findOne({ action: 'bank-transfer-approved' });
       assert.ok(log);
+    });
+
+    await scenario('future bank approval leaves the room ready for a walk-in ending at check-in, never for overlapping dates', async f => {
+      const { checkInWalkInGuest, getAvailableRooms } = await import('../controllers/bookingController.js');
+      const { Room } = await import('../models/room.schema.js');
+      const booking = await f.booking();
+      const txn = await pendingBookingTxn(f, booking);
+      await bankTransfer.approveBankTransfer({ transactionId: txn._id, staffUser: staff });
+
+      const hotelId = String(f.hotel._id);
+      const roomId = String(f.room._id);
+      const user = { ...staff, company: f.company, companyRole: 'owner' };
+      const call = (handler, req) => new Promise(resolve => handler({ user, ...req }, {
+        status(code) { this.code = code; return this; },
+        json(body) { resolve({ status: this.code, body }); },
+      }, error => resolve({ status: error.statusCode || error.status, body: { message: error.message } })));
+      const walkIn = checkOutDate => call(checkInWalkInGuest, { body: {
+        hotelId, roomId, guestName: 'Walk In', guestPhone: '9800000010', paymentMethod: 'cash', checkOutDate,
+      } });
+      const ready = checkOut => call(getAvailableRooms, { params: { hotelId },
+        query: { checkIn: new Date().toISOString(), checkOut, ready: '1' } });
+      const boundary = booking.checkIn.toISOString();
+      const overlap = booking.checkOut.toISOString();
+      assert.equal((await ready(overlap)).body.count, 0);
+      const denied = await walkIn(overlap);
+      assert.equal(denied.status, 409, denied.body.message);
+      assert.equal((await Room.findById(roomId)).status, 'available');
+      assert.equal(await Booking.countDocuments({ room: roomId }), 1);
+      assert.equal((await ready(boundary)).body.count, 1);
+      const admitted = await walkIn(boundary);
+      assert.equal(admitted.status, 201, admitted.body.message);
+      assert.equal((await Room.findById(roomId)).status, 'occupied');
+      assert.equal((await Booking.findById(booking._id)).status, 'Confirmed');
     });
 
     await scenario('a room occupied today still takes a future booking; a taken room moves the booking', async f => {
@@ -158,6 +216,7 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
       const moved = await Booking.findById(second._id);
       assert.equal(moved.status, 'Confirmed');
       assert.equal(String(moved.room), String(added._id));
+      assert.equal((await Room.findById(added._id)).status, 'available');
       assert.equal((await Invoice.findOne({ booking: second._id })).room.number, '102');
 
       // Nothing free: refused with what to do, and the booking stays payable.

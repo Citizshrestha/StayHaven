@@ -6,19 +6,19 @@ const FOCUSABLE = [
   '[contenteditable="true"]',
 ].join(',');
 
-// Body scroll lock is reference-counted so stacked modals restore correctly.
-let lockCount = 0;
+// Only the top dialog handles keys, including checkout opened from a blocked check-in.
+const dialogs = new Set();
 let savedOverflow = '';
-const lockScroll = () => {
-  if (lockCount === 0) {
+const lockScroll = (ref) => {
+  if (!dialogs.size) {
     savedOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
   }
-  lockCount += 1;
+  dialogs.add(ref);
 };
-const unlockScroll = () => {
-  lockCount = Math.max(0, lockCount - 1);
-  if (lockCount === 0) document.body.style.overflow = savedOverflow;
+const unlockScroll = (ref) => {
+  dialogs.delete(ref);
+  if (!dialogs.size) document.body.style.overflow = savedOverflow;
 };
 
 /**
@@ -41,7 +41,7 @@ export default function useModalA11y(containerRef, { isOpen, onClose, canClose =
   useEffect(() => {
     if (!isOpen) return undefined;
     const opener = document.activeElement;
-    lockScroll();
+    lockScroll(containerRef);
 
     const focusFirst = () => {
       const node = containerRef.current;
@@ -52,6 +52,7 @@ export default function useModalA11y(containerRef, { isOpen, onClose, canClose =
     const frame = requestAnimationFrame(focusFirst);
 
     const onKeyDown = (event) => {
+      if ([...dialogs].at(-1) !== containerRef) return;
       const node = containerRef.current;
       if (!node) return;
       if (event.key === 'Escape') {
@@ -83,7 +84,7 @@ export default function useModalA11y(containerRef, { isOpen, onClose, canClose =
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener('keydown', onKeyDown, true);
-      unlockScroll();
+      unlockScroll(containerRef);
       if (opener && typeof opener.focus === 'function' && document.contains(opener)) {
         opener.focus({ preventScroll: true });
       }

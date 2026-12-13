@@ -1,3 +1,4 @@
+import { getGuestAccessToken } from '../../../../core/utils/authSession';
 import { useEffect, useState } from 'react';
 import { getMyMembership } from '../../../../core/api/services/membership.service';
 
@@ -26,7 +27,7 @@ export const useMemberDiscount = () => {
   const [discount, setDiscount] = useState(null);
   useEffect(() => {
     const userId = localStorage.getItem('userId');
-    if (!localStorage.getItem('accessToken') || !userId || localStorage.getItem('role') !== 'guest') {
+    if (!getGuestAccessToken() || !userId || localStorage.getItem('role') !== 'guest') {
       setDiscount(null);
       return undefined;
     }

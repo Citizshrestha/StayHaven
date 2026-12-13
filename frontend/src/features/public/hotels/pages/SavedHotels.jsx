@@ -1,3 +1,4 @@
+import { getGuestAccessToken } from '../../../../core/utils/authSession';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Heart, MapPin, Star, ArrowLeft, Loader } from 'lucide-react';
@@ -33,7 +34,7 @@ const SavedHotels = () => {
     const loadSavedHotels = async () => {
       setIsLoading(true);
       try {
-        const token = localStorage.getItem('accessToken');
+        const token = getGuestAccessToken();
         if (!token) {
           navigate('/guest/login', { state: { from: '/saved-hotels', message: 'Sign in to see your saved hotels' } });
           return;

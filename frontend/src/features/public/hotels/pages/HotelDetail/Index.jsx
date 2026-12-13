@@ -1,5 +1,6 @@
+import { getGuestAccessToken } from '../../../../../core/utils/authSession';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useLocation, useNavigate } from 'react-router-dom';
 import { Check, ExternalLink, Home, MapPin, Star, X, Clock, ShieldCheck, PawPrint, ScrollText } from 'lucide-react';
 import { toast } from 'react-toastify';
 import HotelImageGallery from './HotelImageGallery';
@@ -28,6 +29,7 @@ const AMENITY_LABELS = {
 };
 
 const REVIEWS_PAGE = 5;
+const roomKey = room => String(room._id || room.id);
 
 const formatReviewDate = (value) => {
   const d = new Date(value);
@@ -36,6 +38,7 @@ const formatReviewDate = (value) => {
 
 const HotelDetail = () => {
   const { id } = useParams();
+  const { search } = useLocation();
   const navigate = useNavigate();
   const memberDiscount = useMemberDiscount();
   const [activeTab, setActiveTab] = useState('overview');
@@ -49,7 +52,8 @@ const HotelDetail = () => {
   const [notFound, setNotFound] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [dates, setDates] = useState(null);
-  const [availability, setAvailability] = useState(null); // { [roomId]: boolean } for the chosen dates
+  const [partySize, setPartySize] = useState(2);
+  const [availability, setAvailability] = useState(null);
   const [availabilityVersion, setAvailabilityVersion] = useState(0); // bumped when a booking finds rooms changed
   const [reviews, setReviews] = useState({ items: [], total: 0, distribution: null, page: 0, loading: true, error: false });
 
@@ -119,15 +123,18 @@ const HotelDetail = () => {
   useEffect(() => {
     if (!dates || !id) { setAvailability(null); return undefined; }
     const controller = new AbortController();
+    const save = result => {
+      if (!controller.signal.aborted) setAvailability({ id, dates, version: availabilityVersion, ...result });
+    };
     fetchRoomAvailability(id, dates, { signal: controller.signal })
-      .then((rows) => { if (!controller.signal.aborted) setAvailability(Object.fromEntries(rows.map((r) => [r.roomId, r.available]))); })
-      .catch(() => { if (!controller.signal.aborted) setAvailability(null); });
+      .then(rows => save({ free: new Set(rows.filter(r => r.available === true).map(r => String(r.roomId))) }))
+      .catch(() => save({ error: true }));
     return () => controller.abort();
   }, [id, dates, availabilityVersion]);
 
   useEffect(() => {
     const loadFavorite = async () => {
-      if (!localStorage.getItem('accessToken')) return;
+      if (!getGuestAccessToken()) return;
       try {
         const { wishlist } = await getWishlist();
         setIsFavorite((wishlist || []).includes(String(id)));
@@ -139,7 +146,7 @@ const HotelDetail = () => {
   }, [id]);
 
   const handleToggleFavorite = async () => {
-    if (!localStorage.getItem('accessToken')) {
+    if (!getGuestAccessToken()) {
       toast.info('Please sign in to save hotels');
       navigate('/guest/login', { state: { from: window.location.pathname } });
       return;
@@ -179,21 +186,16 @@ const HotelDetail = () => {
   }, [mobileBookingOpen]);
 
   const rooms = useMemo(() => hotel?.rooms || [], [hotel]);
-  const roomKey = (room) => String(room._id || room.id);
-  const isSoldOut = (room) => availability?.[roomKey(room)] === false;
-
-  // The room actually being booked. Every price the guest sees comes from THIS room.
-  const selectedRoom = useMemo(() => {
-    if (!rooms.length) return null;
-    const picked = rooms.find((r) => roomKey(r) === selectedRoomId);
-    if (picked) return picked;
-    // No room picked (or picking is switched off): hold the cheapest room
-    // that is free for the chosen dates.
-    const byPrice = [...rooms].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
-    return byPrice.find((r) => availability?.[roomKey(r)] !== false) || byPrice[0];
-  }, [rooms, selectedRoomId, availability]);
-
-  const pricePerNight = selectedRoom?.price ?? hotel?.priceRange?.min ?? 0;
+  const current = availability?.id === id && availability?.dates === dates && availability?.version === availabilityVersion
+    ? availability : null;
+  const checking = Boolean(dates && !current);
+  const fits = room => Number(room.maxGuests) >= partySize;
+  const isSoldOut = room => current?.free && !current.free.has(roomKey(room));
+  const eligible = rooms.filter(room => fits(room) && (!dates || current?.free?.has(roomKey(room))));
+  const selectedRoom = eligible.find(room => roomKey(room) === selectedRoomId)
+    ?? eligible.reduce((best, room) => !best || room.price < best.price ? room : best, null);
+  const pricePerNight = selectedRoom?.price;
+  const retryAvailability = () => setAvailabilityVersion(v => v + 1);
   const houseRules = String(hotel?.policies?.houseRules || '').split(/\n+/)
     .map((l) => l.replace(/^[\s•\-*]+/, '').trim()).filter(Boolean);
   const reviewAverage = Number(hotel?.rating ?? 0).toFixed(1);
@@ -207,9 +209,9 @@ const HotelDetail = () => {
   const distribution = reviews.distribution;
   const totalForBars = distribution ? Object.values(distribution).reduce((a, b) => a + b, 0) : 0;
 
-  const sidebar = hotel && selectedRoom && (
+  const sidebar = hotel && (
     <BookingSidebar
-      key={hotel._id}
+      key={hotel._id + search}
       pricePerNight={Number(pricePerNight) || 0}
       taxRate={Number.isFinite(hotel.bookingTaxRate) ? hotel.bookingTaxRate : null}
       cancellationRule={hotel.policies?.refund || null}
@@ -218,12 +220,14 @@ const HotelDetail = () => {
       hotelAddress={[hotel.location?.address, hotel.location?.city].filter(Boolean).join(', ')}
       hotelImage={hotel.images?.[0]}
       hotelId={hotel._id}
-      roomId={roomKey(selectedRoom)}
-      roomName={SHOW_ROOM_CHOICE ? (selectedRoom.roomName || selectedRoom.title) : 'Room given at check-in'}
-      maxGuests={selectedRoom.maxGuests || 2}
-      soldOut={isSoldOut(selectedRoom)}
+      roomId={selectedRoom && roomKey(selectedRoom)}
+      roomName={SHOW_ROOM_CHOICE ? (selectedRoom?.roomName || selectedRoom?.title) : 'Room given at check-in'}
+      checking={checking}
+      availabilityError={current?.error}
+      onRetry={retryAvailability}
+      onPartySizeChange={setPartySize}
       onDatesChange={setDates}
-      onRoomsChanged={() => { setSelectedRoomId(null); setAvailabilityVersion((v) => v + 1); }}
+      onRoomsChanged={() => { setSelectedRoomId(null); retryAvailability(); }}
     />
   );
 
@@ -376,12 +380,12 @@ const HotelDetail = () => {
                                 </div>
                                 <button
                                   type="button"
-                                  disabled={soldOut}
+                                  disabled={soldOut || !fits(room) || checking || current?.error}
                                   aria-pressed={isSelected}
                                   onClick={() => { setSelectedRoomId(key); if (window.matchMedia('(max-width: 1023px)').matches) setMobileBookingOpen(true); }}
                                   className={`min-h-[44px] px-5 rounded-xl text-sm font-bold transition disabled:opacity-50 disabled:cursor-not-allowed ${isSelected ? 'bg-[#00BFA6] text-white' : 'border-2 border-[#00BFA6] text-[#00A896] hover:bg-[#00BFA6]/10'}`}
                                 >
-                                  {soldOut ? 'Unavailable' : isSelected ? (<span className="inline-flex items-center gap-1.5"><Check className="w-4 h-4" aria-hidden="true" /> Selected &middot; Reserve</span>) : 'Select & reserve'}
+                                  {!fits(room) ? 'Too small' : soldOut ? 'Unavailable' : isSelected ? (<span className="inline-flex items-center gap-1.5"><Check className="w-4 h-4" aria-hidden="true" /> Selected &middot; Reserve</span>) : 'Select & reserve'}
                                 </button>
                               </div>
                             </div>
@@ -533,12 +537,20 @@ const HotelDetail = () => {
             </div>
 
             {/* Sticky reserve bar for phones/tablets */}
-            {!mobileBookingOpen && selectedRoom && (
+            {!mobileBookingOpen && (
               <div data-bottom-bar="booking" className="lg:hidden fixed bottom-0 inset-x-0 z-[90] bg-white/95 backdrop-blur border-t border-[rgba(0,191,166,0.25)] shadow-[0_-8px_24px_rgba(0,0,0,0.08)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs text-[#546E7A] truncate">{SHOW_ROOM_CHOICE ? (selectedRoom.roomName || selectedRoom.title || 'Room') : 'Room given at check-in'}</p>
-                    <p className="text-lg font-extrabold text-[#263238] tabular-nums">{formatRs(pricePerNight)}<span className="text-sm font-medium text-[#546E7A]"> / night</span></p>
+                    {selectedRoom ? (
+                      <>
+                        <p className="text-xs text-[#546E7A] truncate">{SHOW_ROOM_CHOICE ? (selectedRoom.roomName || selectedRoom.title || 'Room') : 'Room given at check-in'}</p>
+                        <p className="text-lg font-extrabold text-[#263238] tabular-nums">{formatRs(pricePerNight)}<span className="text-sm font-medium text-[#546E7A]"> / night</span></p>
+                      </>
+                    ) : (
+                      <p role="status" className="text-sm font-semibold text-[#263238]">
+                        {checking ? 'Checking rooms…' : current?.error ? 'Could not check rooms' : `No room available for ${partySize} guest${partySize === 1 ? '' : 's'}`}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -546,7 +558,7 @@ const HotelDetail = () => {
                     className="min-h-[48px] px-6 rounded-xl text-white font-bold shadow-lg shadow-[#00BFA6]/30 whitespace-nowrap"
                     style={{ background: 'linear-gradient(135deg, #00BFA6, #00E5CC)' }}
                   >
-                    {isSoldOut(selectedRoom) ? 'Change dates' : 'Reserve'}
+                    {selectedRoom ? 'Reserve' : 'Edit stay'}
                   </button>
                 </div>
               </div>

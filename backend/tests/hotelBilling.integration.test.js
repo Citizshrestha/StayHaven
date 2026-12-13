@@ -10,7 +10,7 @@ const DAY = 86400000;
 const NPT = 345 * 60000;
 const npt = (y, m, d, h = 12) => new Date(Date.UTC(y, m - 1, d, h) - NPT);
 
-test('monthly StayHaven bills to hotels', { timeout: 600000 }, async () => {
+test('monthly StayHaven bills to hotels', { timeout: 600000 }, async (suite) => {
   await withEphemeralWalletDatabase(async () => {
     Object.assign(process.env, { SMTP_HOST: 'smtp.tests.invalid', SMTP_USER: 'bills@tests.invalid', SMTP_PASS: 'x', CLIENT_URL: 'https://app.tests.invalid' });
     const { User } = await import('../models/user.schema.js');
@@ -186,6 +186,22 @@ test('monthly StayHaven bills to hotels', { timeout: 600000 }, async () => {
     // Recalculate after a late correction: old bill void, new number, new amount.
     await stay(newbie, npt(2026, 10, 25), 1130, { priceBreakdown: { subtotalPaisa: 100000, taxRate: 13 } });
     const nBill = await HotelBill.findOne({ hotel: newbie._id, status: 'due' });
+    await suite.test('a failed replacement leaves the original invoice payable', async (st) => {
+      st.mock.method(HotelBill, 'create', async () => { throw new Error('replacement write failed'); }, { times: 1 });
+      await assert.rejects(billing.recalculateBill(nBill._id, sa, issued), /replacement write failed/);
+      const original = await HotelBill.findById(nBill._id).lean();
+      assert.equal(original.status, 'due');
+      assert.equal(original.voidedAt, undefined);
+      assert.equal(original.totalPaisa, nBill.totalPaisa);
+      assert.equal(await HotelBill.countDocuments({ hotel: newbie._id }), 1);
+    });
+    await suite.test('a hotel no longer eligible for a bill retains its existing invoice', async () => {
+      const zero = await HotelBill.findOne({ hotel: free._id });
+      await Hotel.updateOne({ _id: free._id }, { status: 'pending' });
+      await assert.rejects(billing.recalculateBill(zero._id, sa, issued), /No replacement/);
+      assert.equal((await HotelBill.findById(zero._id)).status, 'no_charge');
+      await Hotel.updateOne({ _id: free._id }, { status: 'approved' });
+    });
     const recalc = await call(ctrl.adminRecalculate, { user: sa, params: { id: String(nBill._id) } });
     assert.equal(recalc.status, 200);
     assert.match(recalc.body.data.number, /-2$/);
@@ -195,6 +211,7 @@ test('monthly StayHaven bills to hotels', { timeout: 600000 }, async () => {
 
     // Reminders: 3 days before, on the day, and once overdue (also tells superadmins).
     const live = await HotelBill.findOne({ hotel: newbie._id, status: 'due' });
+    assert.ok(live.replaces.equals(nBill._id));
     await billing.deliverBill(live._id);
     const due = live.dueAt.getTime();
     await waitFor(() => mails.some((m) => /Payment received/.test(m.subject)));
@@ -264,6 +281,31 @@ test('monthly StayHaven bills to hotels', { timeout: 600000 }, async () => {
     assert.ok(await HotelBill.countDocuments({ periodKey: '2026-11' }) >= 4);
     await billing.hotelBillingTick(npt(2026, 12, 1, 2));
     assert.equal(await HotelBill.countDocuments({ periodKey: '2026-11', 'email.sentAt': null }), 0, 'all emailed');
+    await suite.test('catch-up checkpoints complete months and retries partially billed months across a year boundary', async (st) => {
+      const resume = npt(2027, 3, 1, 0);
+      const checkpoint = async () => (await billing.getBillingSettings()).lastGeneratedPeriod;
+      const count = (periodKey) => HotelBill.countDocuments({ periodKey });
+      const eligible = await count('2026-11');
+      const create = HotelBill.create.bind(HotelBill);
+      let january = 0;
+      const write = st.mock.method(HotelBill, 'create', async (docs, options) => {
+        if (docs[0].periodKey === '2027-01' && ++january === 2) throw new Error('January interrupted');
+        return create(docs, options);
+      });
+      await assert.rejects(billing.hotelBillingTick(resume), /January interrupted/);
+      write.mock.restore();
+      assert.equal(await checkpoint(), '2026-12');
+      assert.equal(await count('2026-12'), eligible);
+      assert.equal(await count('2027-01'), 1);
+      assert.equal(await count('2027-02'), 0);
+      const partial = await HotelBill.findOne({ periodKey: '2027-01' });
+      await Promise.all([billing.hotelBillingTick(resume), billing.hotelBillingTick(resume)]);
+      await billing.hotelBillingTick(resume);
+      assert.equal(await checkpoint(), '2027-02');
+      assert.ok(await HotelBill.exists({ _id: partial._id, status: partial.status }));
+      for (const key of ['2026-12', '2027-01', '2027-02']) assert.equal(await count(key), eligible);
+      assert.equal(await count('2027-03'), 0);
+    });
     void pending;
   });
 });

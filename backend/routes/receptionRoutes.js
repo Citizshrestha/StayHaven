@@ -123,6 +123,7 @@ import {
 import {
   confirmPayment,
   approveRefund,
+  recordPaymentRefundPayout,
   getPendingRefunds,
   getPaymentSummary,
 } from "../controllers/paymentController.js";
@@ -675,7 +676,7 @@ router.post(
   "/payments/:id/refund",
   paymentLimiter,
   authorize("receptionist", "manager", "hoteladmin", "owner"),
-  idempotencyGuard,
+  // The refund transaction owns replay and checks the original details.
   paymentValidation.refund,
   paymentSanitization.refund,
   refundPayment
@@ -688,6 +689,14 @@ router.post(
   authorize("manager", "hoteladmin", "owner"),
   idempotencyGuard,
   approveRefund
+);
+
+router.post(
+  "/payments/refunds/:refundId/payout",
+  paymentLimiter,
+  authorize("manager", "hoteladmin", "owner"),
+  idempotencyGuard,
+  recordPaymentRefundPayout
 );
 
 // Get pending refund requests

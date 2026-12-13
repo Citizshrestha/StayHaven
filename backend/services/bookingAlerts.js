@@ -8,6 +8,7 @@
  * most once per stage, so payment retries never repeat it.
  */
 
+import { stayNights } from '../utils/stayNights.js';
 import { Booking } from "../models/booking.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { User } from "../models/user.schema.js";
@@ -79,7 +80,7 @@ export async function announceNewBooking(bookingOrId, { stage = "paid" } = {}) {
     const tz = company?.settings?.timezone || DEFAULT_TZ;
 
     const guestName = String(booking.guestInfo?.name || booking.user?.fullname || "A guest").trim();
-    const nights = Math.max(1, Number(booking.durationNights) || Math.round((new Date(booking.checkOut) - new Date(booking.checkIn)) / 86400000));
+    const nights = booking.durationNights || stayNights(booking.checkIn, booking.checkOut);
     const roomLabel = booking.room?.roomNumber ? `Room ${booking.room.roomNumber}` : (booking.room?.roomName || "a room");
     const stay = `${dayLabel(booking.checkIn, tz)} – ${dayLabel(booking.checkOut, tz)} · ${nights} night${nights === 1 ? "" : "s"} · ${guestCount(booking.guests)}`;
     const awaiting = stage === "awaiting_transfer";
@@ -136,8 +137,10 @@ export async function announceRefundDue(refund, booking) {
       userId,
       type: "booking_cancelled",
       priority: "high",
-      title: `Refund to send: ${money(refund.amount)}`.slice(0, 100),
-      message: `${guest} cancelled${ref ? ` booking ${ref}` : ""}. The guest paid your hotel, so send ${money(refund.amount)} back and mark it as returned in Billing.`.slice(0, 500),
+      title: `${refund.allocations?.length ? "Refund to send" : "Review refund"}: ${money(refund.amount)}`.slice(0, 100),
+      message: refund.allocations?.length
+        ? `${guest} cancelled${ref ? ` booking ${ref}` : ""}. The guest paid your hotel, so send ${money(refund.amount)} back and mark it as returned in Billing.`.slice(0, 500)
+        : `Check the original payments and outstanding refunds for booking ${ref} before sending money.`,
       actionUrl: desk.has(String(userId)) ? "/reception-dashboard#billing" : "/hoteladmin-dashboard#billing",
       payload: { refundId: String(refund._id), bookingId: String(refund.booking) },
     }).catch(() => null)));
@@ -209,7 +212,7 @@ export async function notifyGuestBooking(bookingOrId, { outcome = "confirmed", r
     const tz = company?.settings?.timezone || DEFAULT_TZ;
     const hotelName = hotel?.name || "the hotel";
     const ref = booking.confirmationCode || booking.bookingId || "";
-    const nights = Math.max(1, Number(booking.durationNights) || Math.round((new Date(booking.checkOut) - new Date(booking.checkIn)) / 86400000));
+    const nights = booking.durationNights || stayNights(booking.checkIn, booking.checkOut);
     const stay = `${dayLabel(booking.checkIn, tz)} – ${dayLabel(booking.checkOut, tz)} · ${nights} night${nights === 1 ? "" : "s"}`;
 
     const room = booking.room?.roomNumber ? `Room ${booking.room.roomNumber}` : "your room";

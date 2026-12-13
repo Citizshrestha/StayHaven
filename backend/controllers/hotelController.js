@@ -262,17 +262,39 @@ export const getAllHotels = asyncHandler(async (req, res) => {
 
   let hotels;
   let total;
-  if (checkIn !== undefined || checkOut !== undefined) {
-    // Date-aware search: keep hotels with at least one bookable room for the stay.
-    const dates = parseStayDates(checkIn, checkOut);
-    if (!dates) {
+  const hasDates = checkIn !== undefined || checkOut !== undefined;
+  if (hasDates || req.query.guests !== undefined) {
+    const dates = hasDates ? parseStayDates(checkIn, checkOut) : null;
+    if (hasDates && !dates) {
       return res.status(400).json({ success: false, message: 'Valid check-in and check-out dates are required' });
     }
+    const guests = req.query.guests === undefined ? null : finiteNumber(req.query.guests);
+    if (req.query.guests !== undefined && (!Number.isInteger(guests) || guests < 1 || guests > 18)) {
+      return res.status(400).json({ success: false, message: 'Enter a valid number of guests.' });
+    }
     const candidates = await Hotel.find(query).select(PUBLIC_HOTEL_EXCLUDE).sort(sortSpec).limit(500).lean();
-    const rooms = await Room.find({ hotel: { $in: candidates.map((h) => h._id) }, status: { $ne: 'maintenance' } }).select('_id hotel').lean();
-    const booked = await bookedRoomIdSet(rooms.map((r) => r._id), dates.start, dates.end);
-    const free = new Set(rooms.filter((r) => !booked.has(String(r._id))).map((r) => String(r.hotel)));
-    const available = candidates.filter((h) => free.has(String(h._id)));
+    const rooms = await Room.find({
+      hotel: { $in: candidates.map(h => h._id) }, status: { $ne: 'maintenance' },
+      ...(guests && { maxGuests: { $gte: guests } }),
+    }).select('_id hotel price').lean();
+    const booked = dates ? await bookedRoomIdSet(rooms.map(r => r._id), dates.start, dates.end) : new Set();
+    const ranges = new Map();
+    for (const room of rooms) {
+      if (booked.has(String(room._id))) continue;
+      const key = String(room.hotel);
+      const range = ranges.get(key) ?? { min: room.price, max: room.price };
+      range.min = Math.min(range.min, room.price);
+      range.max = Math.max(range.max, room.price);
+      ranges.set(key, range);
+    }
+    const available = [];
+    for (const hotel of candidates) {
+      const priceRange = ranges.get(String(hotel._id));
+      if (!priceRange || (maxP !== null && priceRange.min > maxP) || (minP !== null && priceRange.max < minP)) continue;
+      available.push({ ...hotel, priceRange });
+    }
+    const direction = sortSpec['priceRange.min'];
+    if (direction) available.sort((a, b) => direction * (a.priceRange.min - b.priceRange.min));
     total = available.length;
     hotels = available.slice(skip, skip + limit);
   } else {

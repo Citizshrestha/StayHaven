@@ -1,5 +1,11 @@
 # User Roles and Permissions
 
+Role permissions are fixed in server code. Assigning an existing role to a user is a separate operation.
+
+Superadmins can read the legacy role summary at `GET /api/v1/superadmin/system/roles`. It returns `readOnly: true` and marks every entry as locked. Route guards and property checks determine actual access. The summary alone cannot establish whether a particular request is allowed.
+
+`PUT /api/v1/superadmin/system/roles/:role` returns HTTP 403 even for superadmins. It leaves permissions unchanged and creates no permission-change audit entry.
+
 > Comprehensive documentation of all user roles, their responsibilities, and granular permissions in the StayHaven platform
 
 ---

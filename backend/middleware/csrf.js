@@ -186,6 +186,15 @@ export const validateOrigin = (req, res, next) => {
  */
 export const csrfProtection = [validateOrigin, validateCsrfToken];
 
+// Logout also supports API clients presenting only an explicit bearer.
+export const validateLogoutCsrf = (req, res, next) => {
+  const cookies = req.cookies || {};
+  if (cookies.guestRefreshToken || cookies.staffRefreshToken || cookies.refreshToken || cookies.accessToken) {
+    return validateCsrfToken(req, res, next);
+  }
+  return next();
+};
+
 export default {
   generateCsrfToken,
   validateCsrfToken,

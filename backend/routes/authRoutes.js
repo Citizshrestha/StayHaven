@@ -1,4 +1,5 @@
 import express from 'express';
+import { validateCsrfToken, validateLogoutCsrf } from '../middleware/csrf.js';
 import {
   loginUser,
   registerUser,
@@ -43,7 +44,7 @@ router.post("/register", signupLimiter, registerUser);
 router.post('/google-login', authLimiter, googleLogin);
 router.post('/google-register', authLimiter, googleRegister);
 router.post('/sendResetPasswordOtp', passwordResetLimiter, sendResetPasswordOtp);
-router.post('/refresh', authLimiter, refreshAccessToken);
+router.post('/refresh', validateCsrfToken, authLimiter, refreshAccessToken);
 
 // Public signup OTP routes (no auth required)
 router.post("/sendSignupOtp", otpLimiter, sendSignupOtp);
@@ -55,7 +56,7 @@ router.post('/resetPassword', passwordResetVerifyLimiter, resetPassword);
 
 // Logout identifies the session itself (an expired access token or the refresh
 // cookie is enough) so the server-side refresh token is always revoked.
-router.post('/logout', logoutUser);
+router.post('/logout', validateLogoutCsrf, logoutUser);
 
 // Protected routes
 router.get('/me', protect, getCurrentUser);

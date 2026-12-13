@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { validateProductionBuild } from './config/productionBuild.mjs';
 
 const root = fileURLToPath(new URL('./frontend', import.meta.url));
@@ -11,7 +12,15 @@ export default defineConfig(({ mode, command }) => {
     // for explicitly and are never the default (they used to be on unless
     // LIVE_BUILD=true was set, so ordinary deploys skipped every check).
     const allowLocalApi = process.env.ALLOW_LOCAL_API_IN_PROD_BUILD === 'true';
-    validateProductionBuild(loadEnv(mode, root, 'VITE_'), { allowLocalApi });
+    const sources = validateProductionBuild(loadEnv(mode, root, 'VITE_'), { allowLocalApi });
+    if (process.env.VERCEL === '1') {
+      const config = JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8'));
+      const policy = config.headers.flatMap(h => h.headers).find(h => h.key === 'Content-Security-Policy')?.value;
+      const allowed = policy?.match(/(?:^|;)\s*connect-src\s+([^;]+)/)?.[1].trim().split(/\s+/) || [];
+      if (sources.some(source => !allowed.includes(source))) {
+        throw new Error('Update vercel.json connect-src to match the configured API and Socket.IO origins');
+      }
+    }
     if (allowLocalApi) console.warn('[build] Sandbox overrides enabled. This artifact must not serve live customers.');
   }
   return {

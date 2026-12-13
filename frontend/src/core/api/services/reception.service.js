@@ -43,6 +43,8 @@ export const getPendingPaymentRefunds = ({ cursor, limit, hotelId } = {}) =>
   axiosClient.get(`${BASE}/payments/refunds/pending`, { params: hotelScope({ ...(cursor ? { cursor } : {}), ...(limit ? { limit } : {}) }, hotelId) }).then(r => r.data);
 export const decidePaymentRefund = (refundId, action, rejectionReason, { hotelId } = {}) =>
   axiosClient.post(`${BASE}/payments/refunds/approve`, { refundId, action, ...(rejectionReason ? { rejectionReason } : {}) }, { params: hotelScope({}, hotelId) }).then(r => r.data);
+export const recordRefundPayout = (refundId, details, { hotelId } = {}) =>
+  axiosClient.post(`${BASE}/payments/refunds/${encodeURIComponent(refundId)}/payout`, details, { params: hotelScope({}, hotelId) }).then(r => r.data);
 // Stays that still owe money (room and/or room service).
 export const getStaysDue = () =>
   axiosClient.get(`${BASE}/billing/stays-due`, { params: withHotelParam() }).then(r => r.data);
@@ -114,8 +116,8 @@ export const approveBankTransfer = (id, notes) =>
 export const rejectBankTransfer = (id, reason) =>
   axiosClient.post(`${BASE}/payments/bank-transfers/${id}/reject`, { reason }, { params: withHotelParam() }).then(r => r.data);
 // Refunds the hotel owes guests (the guest paid the hotel, so the hotel sends it back).
-export const getRefundsToReturn = () =>
-  axiosClient.get(`${BASE}/refunds`, { params: withHotelParam({ status: 'open' }) }).then(r => r.data);
+export const getRefundsToReturn = (page = 1) =>
+  axiosClient.get(`${BASE}/refunds`, { params: withHotelParam({ status: 'open', page }) }).then(r => r.data);
 export const markRefundReturned = (id, body) =>
   axiosClient.post(`${BASE}/refunds/${encodeURIComponent(id)}/returned`, body, { params: withHotelParam() }).then(r => r.data);
 

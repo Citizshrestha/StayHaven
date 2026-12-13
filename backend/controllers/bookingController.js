@@ -1,3 +1,4 @@
+import { stayNights } from '../utils/stayNights.js';
 import { Booking } from "../models/booking.schema.js";
 import { refreshGuestTotals } from "../services/guestRecords.js";
 import { bookingQuote } from '../utils/paymentMoney.js';
@@ -15,7 +16,9 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import { validateStayDates, findReservationConflict, activeReservationFilter } from "../services/bookingAvailability.js";
 import { updateStayCharges } from '../services/bookingCharges.js';
-import { refundFor, paidForBooking, ruleForBooking } from '../utils/cancellationPolicy.js';
+import { cancellationRefundView, reserveCancellation } from '../services/paymentRefunds.js';
+import { isCollectedByStayHaven } from '../services/platformFinance.js';
+import { normalizeRule, refundFor, paidForBooking, ruleForBooking } from '../utils/cancellationPolicy.js';
 
 const OPEN_REFUND = ['requested', 'under_review', 'approved'];
 import { syncRoomCardsSoon } from '../services/housekeepingBoard.js';
@@ -167,9 +170,7 @@ export const createNewBooking = asyncHandler(async (req, res) => {
   }
 
   // Calculate total amount
-  const checkInDate = new Date(checkIn);
-  const checkOutDate = new Date(checkOut);
-  const nights = Math.ceil((checkOutDate - checkInDate) / (1000 * 60 * 60 * 24));
+  const nights = stayNights(checkIn, checkOut);
   // Same quote as online bookings: nights x rate plus the platform VAT rate.
   const priceBreakdown = bookingQuote(room.price, nights, await getBookingTaxRate());
   const totalAmount = priceBreakdown.totalPaisa / 100;
@@ -363,7 +364,7 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
   }
 
   // Nights charged; a same-day stay counts as one.
-  const nights = Math.ceil((checkOut - checkInDate) / (1000 * 60 * 60 * 24)) || 1;
+  const nights = stayNights(checkInDate, checkOut, company?.settings?.timezone);
   const priceBreakdown = bookingQuote(room.price, nights, await getBookingTaxRate());
   const totalAmount = priceBreakdown.totalPaisa / 100;
 
@@ -374,6 +375,7 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
     room: roomId,
     checkIn: checkInDate,
     checkOut: checkOut,
+    durationNights: nights,
     guests: { adults: 1, children: 0 },
     totalAmount,
     priceBreakdown,
@@ -610,7 +612,7 @@ export const changeGuestRoom = asyncHandler(async (req, res) => {
   if (!oldRoom) throw Object.assign(new Error('Current room no longer exists'), { status: 409 });
 
   // Calculate price difference
-  const nights = Math.ceil((booking.checkOut - booking.checkIn) / (1000 * 60 * 60 * 24));
+  const nights = booking.durationNights || stayNights(booking.checkIn, booking.checkOut);
   const oldTotal = booking.totalAmount;
   const newTotal = Math.round((oldRoom.price > 0 ? oldTotal * newRoom.price / oldRoom.price : newRoom.price * nights) * 100) / 100;
   const priceDifference = newTotal - oldTotal;
@@ -812,14 +814,13 @@ export const modifyBooking = asyncHandler(async (req, res) => {
     }
 
     // Calculate new total amount
-    const newCheckIn = new Date(checkIn);
-    const newCheckOut = new Date(checkOut);
-    const nights = Math.ceil((newCheckOut - newCheckIn) / (1000 * 60 * 60 * 24));
-    const previousNights = Math.max(1, Math.ceil((booking.checkOut - booking.checkIn) / 86400000));
+    const nights = stayNights(checkIn, checkOut);
+    const previousNights = booking.durationNights || stayNights(booking.checkIn, booking.checkOut);
     const newTotal = Math.round(booking.totalAmount / previousNights * nights * 100) / 100;
 
     booking.checkIn = checkIn;
     booking.checkOut = checkOut;
+    booking.durationNights = nights;
     await updateStayCharges(booking, newTotal, session);
   }
 
@@ -853,6 +854,27 @@ export const modifyBooking = asyncHandler(async (req, res) => {
 // ============================================
 // 8. CANCEL BOOKING
 // ============================================
+const refundAtCancellation = (booking, at, byHotel) => ({
+  ...refundFor(paidForBooking(booking), (booking.checkIn - at) / 3600000, byHotel, ruleForBooking(booking)),
+  byHotel,
+});
+
+const cancellationRecord = (booking, session) => Refund.findOne({
+  booking: booking._id, hotel: booking.hotel,
+}).sort({ requestedAt: -1, _id: -1 }).session(session);
+
+async function createCancellationRefund(booking, decision, session) {
+  const payer = isCollectedByStayHaven(booking) ? 'stayhaven' : 'hotel';
+  const allocations = payer === 'hotel' ? await reserveCancellation(booking, decision.amount, session) : [];
+  const [record] = await Refund.create([{
+    booking: booking._id, hotel: booking.hotel, guest: booking.user, amount: decision.amount, allocations,
+    payer, currency: booking.currency || 'NPR', reason: decision.byHotel ? 'hotel_cancel' : 'guest_request',
+    reasonDetail: [decision.policy, booking.cancellationReason].filter(Boolean).join('. ').slice(0, 1000),
+    status: 'requested',
+  }], { session });
+  return record;
+}
+
 export const cancelBooking = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { reason } = req.body;
@@ -898,35 +920,26 @@ export const cancelBooking = asyncHandler(async (req, res) => {
   // "cancelled by the hotel"), the guest gets everything back; otherwise the
   // policy depends on how close check-in is.
   const byHotel = isStaff && !isOwner && req.body?.byHotel === true;
-  const paid = paidForBooking(booking);
-  const hoursUntilCheckIn = (new Date(booking.checkIn) - new Date()) / (1000 * 60 * 60);
-  const { percentage: refundPercentage, amount: refundAmount, policy: refundPolicy } = refundFor(paid, hoursUntilCheckIn, byHotel, ruleForBooking(booking));
+  const cancelledAt = new Date();
+  const decision = refundAtCancellation(booking, cancelledAt, byHotel);
+  const { amount: refundAmount, policy: refundPolicy } = decision;
   const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
   if (isStaff && !isOwner && cleanReason.length < 3) {
     throw Object.assign(new Error('Give a reason for cancelling (at least 3 characters)'), { status: 400 });
   }
 
-  // Only one cancel wins, even if two people press it at once.
-  const updated = await Booking.findOneAndUpdate(
-    { _id: booking._id, status: { $in: ['Pending', 'Confirmed'] } },
-    { $set: { status: 'Cancelled', cancellationReason: cleanReason || 'No reason given', cancelledAt: new Date(), cancelledBy: req.user._id } },
-    { new: true },
-  );
-  if (!updated) {
-    throw Object.assign(new Error('This booking changed just now. Reload and try again.'), { status: 409 });
-  }
-
-  // Record the refund the hotel sends back (guests pay hotels directly).
-  let refundRecord = null;
-  if (refundAmount > 0 && booking.user) {
-    refundRecord = await Refund.findOne({ booking: booking._id, status: { $nin: ['rejected'] } }).lean()
-      || await Refund.create({
-        booking: booking._id, hotel: booking.hotel._id, guest: booking.user, amount: refundAmount,
-        payer: 'hotel',
-        currency: booking.currency || 'NPR', reason: byHotel ? 'hotel_cancel' : 'guest_request',
-        reasonDetail: `${refundPolicy}. ${cleanReason}`.slice(0, 1000), status: 'requested',
-      });
-  }
+  // Commit the cancellation and its reservation against the original payments together.
+  const { updated, refundRecord } = await mongoose.connection.transaction(async session => {
+    const updated = await Booking.findOneAndUpdate(
+      { _id: booking._id, status: { $in: ['Pending', 'Confirmed'] }, updatedAt: booking.updatedAt },
+      { $set: { status: 'Cancelled', cancellationReason: cleanReason || 'No reason given', cancelledAt, cancelledBy: req.user._id, cancellationRefund: decision } },
+      { new: true, session },
+    );
+    if (!updated) throw Object.assign(new Error('This booking changed just now. Reload and try again.'), { status: 409 });
+    if (!refundAmount) return { updated };
+    const refundRecord = await cancellationRecord(updated, session) || await createCancellationRefund(updated, decision, session);
+    return { updated, refundRecord };
+  });
 
   // The guest paid the hotel directly: tell the front desk to send the refund back.
   if (refundRecord?.payer === 'hotel' && OPEN_REFUND.includes(refundRecord.status)) {
@@ -937,14 +950,14 @@ export const cancelBooking = asyncHandler(async (req, res) => {
   // The guest cancelled it themselves: the front desk frees the room and
   // stops expecting them. (A refund the hotel owes already said so above.)
   if (isOwner && !(refundRecord?.payer === 'hotel' && OPEN_REFUND.includes(refundRecord.status))) {
-    const { notifyDesk, deskMoney } = await import('../services/bookingAlerts.js');
+    const { notifyDesk } = await import('../services/bookingAlerts.js');
     const guest = booking.guestInfo?.name || 'A guest';
     const ref = booking.confirmationCode || booking.bookingId || '';
     const when = `${new Date(booking.checkIn).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${new Date(booking.checkOut).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
     await notifyDesk(booking.hotel?._id || booking.hotel, {
       type: 'booking_cancelled',
       title: `Booking cancelled: ${guest}`,
-      message: `${booking.room?.roomNumber ? `Room ${booking.room.roomNumber} · ` : ''}${when}${ref ? ` · ${ref}` : ''}. ${refundAmount > 0 ? `Send ${deskMoney(refundAmount)} back to the guest.` : 'No refund due.'}${cleanReason ? ` Reason: ${cleanReason}` : ''}`,
+      message: `${booking.room?.roomNumber ? `Room ${booking.room.roomNumber} · ` : ''}${when}${ref ? ` · ${ref}` : ''}. ${refundAmount > 0 ? 'Check the recorded refund before taking action.' : 'No refund due.'}${cleanReason ? ` Reason: ${cleanReason}` : ''}`,
       payload: { bookingId: String(booking._id), view: 'bookings' },
     });
   }
@@ -963,7 +976,7 @@ export const cancelBooking = asyncHandler(async (req, res) => {
   }
 
   // Update room status back to available if it was reserved
-  if (booking.room.status === 'reserved') {
+  if (booking.room?.status === 'reserved') {
     booking.room.status = 'available';
     await booking.room.save();
   }
@@ -972,14 +985,7 @@ export const cancelBooking = asyncHandler(async (req, res) => {
     success: true,
     message: 'Booking cancelled successfully',
     booking: updated,
-    refund: {
-      amount: refundAmount,
-      percentage: refundPercentage,
-      policy: refundPolicy,
-      recorded: Boolean(refundRecord),
-      // The hotel received the money, so the hotel sends it back.
-      payer: refundRecord?.payer || (refundAmount > 0 ? 'hotel' : undefined),
-    }
+    refund: cancellationRefundView(refundRecord, decision),
   });
 });
 
@@ -988,55 +994,49 @@ export const cancelBooking = asyncHandler(async (req, res) => {
 // ============================================
 export const requestRefund = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const { reason } = req.body;
+  if (!mongoose.isObjectIdOrHexString(id)) throw Object.assign(new Error('Invalid booking ID'), { status: 400 });
 
-  if (!id) {
-    throw Object.assign(new Error('Booking ID is required'), { status: 400 });
+  const result = await mongoose.connection.transaction(async session => {
+    const booking = await Booking.findById(id).session(session);
+    if (!booking) throw Object.assign(new Error('Booking not found'), { status: 404 });
+    if (String(booking.user) !== String(req.user._id)) {
+      throw Object.assign(new Error('Not authorized to request refund for this booking'), { status: 403 });
+    }
+    if (booking.status !== 'Cancelled') {
+      throw Object.assign(new Error('Only cancelled bookings can request refunds'), { status: 400 });
+    }
+
+    const existing = await cancellationRecord(booking, session);
+    if (existing) return { record: existing, decision: booking.cancellationRefund };
+
+    let decision = booking.cancellationRefund;
+    if (!decision) {
+      if (!paidForBooking(booking)) return {};
+      // Staff could cancel on a guest's behalf or waive the policy. Their ID alone cannot distinguish those cases.
+      const review = () => Object.assign(new Error('The original refund amount needs review. Contact the hotel with your booking reference.'), { status: 409 });
+      if (!booking.cancelledAt || !normalizeRule(booking.cancellationRule)) throw review();
+      decision = refundAtCancellation(booking, booking.cancelledAt, false);
+      if (String(booking.cancelledBy) !== String(booking.user) && decision.percentage !== 100) throw review();
+    }
+    if (!decision.amount) return { decision };
+
+    // Even without an eligible capture to reserve, concurrent retries must contend on the same booking.
+    await Booking.updateOne({ _id: booking._id }, {
+      $inc: { paymentLockVersion: 1 }, $set: { cancellationRefund: decision },
+    }, { session });
+    const record = await createCancellationRefund(booking, decision, session);
+    return { record, decision, recovered: true, booking };
+  });
+
+  const { record, decision } = result;
+  if (result.recovered && record.payer === 'hotel') {
+    const { announceRefundDue } = await import('../services/bookingAlerts.js');
+    await announceRefundDue(record, result.booking);
   }
-
-  // Find booking
-  const booking = await Booking.findById(id).populate('room hotel');
-  if (!booking) {
-    throw Object.assign(new Error('Booking not found'), { status: 404 });
-  }
-
-  // Check authorization
-  const isOwner = booking.user?.toString() === req.user._id.toString();
-  if (!isOwner) {
-    throw Object.assign(new Error('Not authorized to request refund for this booking'), { status: 403 });
-  }
-
-  // Check if booking is cancelled
-  if (booking.status !== 'Cancelled') {
-    throw Object.assign(
-      new Error('Only cancelled bookings can request refunds'),
-      { status: 400 }
-    );
-  }
-
-  // Calculate refund amount
-  const now = new Date();
-  const checkInDate = new Date(booking.checkIn);
-  const hoursUntilCheckIn = (checkInDate - now) / (1000 * 60 * 60);
-
-  // Same rule as cancelling, on the money actually paid (not the full price).
-  const { percentage: refundPercentage, amount: refundAmount } = refundFor(paidForBooking(booking), hoursUntilCheckIn, false, ruleForBooking(booking));
-
-  // Add refund request note
-  const note = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 300) : 'No reason provided';
-  booking.specialRequests = (booking.specialRequests || '') +
-    `\n[Refund Requested] ${note} - Amount: Rs ${refundAmount.toLocaleString('en-IN')}`;
-
-  await booking.save();
-
   res.status(200).json({
     success: true,
-    message: 'Refund request submitted successfully',
-    refund: {
-      amount: refundAmount,
-      percentage: refundPercentage,
-      status: 'pending'
-    }
+    message: record ? 'Refund status retrieved' : 'No refund is due for this cancellation.',
+    refund: cancellationRefundView(record, decision),
   });
 });
 
@@ -1300,7 +1300,7 @@ export const batchCreateBookings = asyncHandler(async (req, res) => {
       const room = roomMap.get(b.roomId);
       const checkInDate = new Date(b.checkIn);
       const checkOutDate = new Date(b.checkOut);
-      const nights = Math.max(1, Math.ceil((checkOutDate - checkInDate) / (1000 * 60 * 60 * 24)));
+      const nights = stayNights(checkInDate, checkOutDate);
       const priceBreakdown = bookingQuote(room.price, nights, bookingTaxRate);
       const totalAmount = priceBreakdown.totalPaisa / 100;
       const lockedRoom = await Room.findOneAndUpdate(

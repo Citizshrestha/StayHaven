@@ -358,7 +358,6 @@ The StayHaven Team 🌱
       },
       tokens: {
         accessToken,
-        refreshToken,
       },
     });
   } catch (error) {
@@ -911,7 +910,8 @@ export const logoutUser = asyncHandler(async (req, res) => {
       await User.updateOne({ _id: userId }, { $set: { refreshToken: null } });
     }
     // The access token lasts 24 hours; end it now rather than when it expires.
-    await revokeAccessToken(accessTokenFrom(req));
+    // The legacy access cookie is a staff credential. Guest logout revokes only its bearer.
+    if (req.headers.authorization?.startsWith("Bearer ")) await revokeAccessToken(accessTokenFrom(req));
     // Clear guest refresh cookie without disrupting a concurrent staff session
     clearScopedRefreshCookies(res, req, "guest");
 

@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import useModalA11y from '../../../../shared/hooks/useModalA11y';
+import { nightsBetween } from '../../../../shared/utils/stayNights.js';
 import SendBillButton from '../components/SendBillButton';
 import TakePaymentButton from '../components/TakePayment';
 import { recordBookingPayment, performCheckOut, sendGuestCommunication } from '../../../../core/api/services/reception.service';
@@ -31,15 +33,14 @@ import {
 // ============================================
 // MODAL OVERLAY COMPONENT
 // ============================================
-const ModalOverlay = ({ isOpen, onClose, children, isDark }) => {
+const ModalOverlay = ({ isOpen, onClose, children, isDark, busy }) => {
+  const overlayRef = React.useRef(null);
+  useModalA11y(overlayRef, { isOpen, onClose, canClose: !busy });
   useEffect(() => {
     if (!isOpen) return;
-    const prevOverflow = document.body.style.overflow;
     const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
     document.documentElement.style.overflow = 'hidden';
     return () => {
-      document.body.style.overflow = prevOverflow;
       document.documentElement.style.overflow = prevHtmlOverflow;
     };
   }, [isOpen]);
@@ -48,6 +49,8 @@ const ModalOverlay = ({ isOpen, onClose, children, isDark }) => {
 
   return (
     <div
+      ref={overlayRef}
+      tabIndex={-1}
       style={{
         position: 'fixed',
         top: 0,
@@ -63,7 +66,7 @@ const ModalOverlay = ({ isOpen, onClose, children, isDark }) => {
         padding: '24px',
         animation: 'fadeIn 0.2s ease-out'
       }}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onClick={(e) => !busy && e.target === e.currentTarget && onClose()}
     >
       <style>
         {`
@@ -85,10 +88,11 @@ const ModalOverlay = ({ isOpen, onClose, children, isDark }) => {
 // ============================================
 // SHARED COMPONENTS
 // ============================================
-const ModalContainer = ({ children, isDark, width = '560px' }) => (
+const ModalContainer = ({ children, isDark, width = '560px', label }) => (
   <div
     role="dialog"
     aria-modal="true"
+    aria-label={label}
     style={{
       background: isDark
         ? 'linear-gradient(135deg, #1e293b 0%, #1a2332 100%)'
@@ -164,6 +168,8 @@ const ModalHeader = ({ icon: Icon, title, subtitle, onClose, isDark, accentColor
     </div>
     <button
       onClick={onClose}
+      aria-label="Close"
+      disabled={!onClose}
       style={{
         width: '36px',
         height: '36px',
@@ -666,8 +672,8 @@ export const NewBookingModal = ({ isOpen, onClose, isDark, hotelId }) => {
   ];
 
   return (
-    <ModalOverlay isOpen={isOpen} onClose={handleClose} isDark={isDark}>
-      <ModalContainer isDark={isDark} width="600px">
+    <ModalOverlay isOpen={isOpen} onClose={handleClose} isDark={isDark} busy={loading}>
+      <ModalContainer isDark={isDark} width="600px" label="New booking">
         <ModalHeader
           icon={Calendar}
           title="New Booking"
@@ -1019,8 +1025,8 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
   });
 
   return (
-    <ModalOverlay isOpen={isOpen} onClose={handleClose} isDark={isDark}>
-      <ModalContainer isDark={isDark} width="520px">
+    <ModalOverlay isOpen={isOpen} onClose={handleClose} isDark={isDark} busy={loading}>
+      <ModalContainer isDark={isDark} width="520px" label="Walk-in guest">
         <ModalHeader
           icon={User}
           title="Walk-In Guest"
@@ -1367,8 +1373,8 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
     });
 
     return (
-      <ModalOverlay isOpen={isOpen} onClose={onClose} isDark={isDark}>
-        <ModalContainer isDark={isDark} width="520px">
+      <ModalOverlay isOpen={isOpen} onClose={onClose} isDark={isDark} busy={loading}>
+        <ModalContainer isDark={isDark} width="520px" label="Express Check-Out">
           <ModalHeader
             icon={CheckCircle}
             title="Express Check-Out"
@@ -1467,16 +1473,16 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
       <span style={{ fontSize: '14px', fontWeight: 600, color: value > 0 ? '#dc2626' : strong, fontVariantNumeric: 'tabular-nums' }}>{npr(value)}</span>
     </div>
   );
-  const nights = Math.ceil((new Date(bookingData?.checkOut) - new Date(bookingData?.checkIn)) / (1000 * 60 * 60 * 24));
+  const nights = bookingData?.durationNights || bookingData?.nights || nightsBetween(bookingData?.checkIn, bookingData?.checkOut);
 
   return (
-    <ModalOverlay isOpen={isOpen} onClose={onClose} isDark={isDark}>
-      <ModalContainer isDark={isDark} width="480px">
+    <ModalOverlay isOpen={isOpen} onClose={onClose} isDark={isDark} busy={loading}>
+      <ModalContainer isDark={isDark} width="480px" label="Express Check-Out">
         <ModalHeader
           icon={CheckCircle}
           title="Express Check-Out"
           subtitle="Complete guest departure process"
-          onClose={onClose}
+          onClose={loading ? undefined : onClose}
           isDark={isDark}
           accentColor="#f97316"
         />
@@ -1793,8 +1799,8 @@ export const RoomChangeModal = ({ isOpen, onClose, isDark, activeBookingId, hote
     });
 
     return (
-      <ModalOverlay isOpen={isOpen} onClose={onClose} isDark={isDark}>
-        <ModalContainer isDark={isDark} width="520px">
+      <ModalOverlay isOpen={isOpen} onClose={onClose} isDark={isDark} busy={loading}>
+        <ModalContainer isDark={isDark} width="520px" label="Room Change">
           <ModalHeader
             icon={ArrowRight}
             title="Room Change"
@@ -1881,7 +1887,7 @@ export const RoomChangeModal = ({ isOpen, onClose, isDark, activeBookingId, hote
   const selectedNewRoom = availableRooms.find(r => r._id === newRoomId);
   const currentRate = currentRoom?.price || 0;
   const newRate = selectedNewRoom?.price || 0;
-  const nights = Math.ceil((new Date(bookingData?.checkOut) - new Date(bookingData?.checkIn)) / (1000 * 60 * 60 * 24));
+  const nights = bookingData?.durationNights || bookingData?.nights || nightsBetween(bookingData?.checkIn, bookingData?.checkOut);
   const priceDiff = (newRate - currentRate) * nights;
   const isDowngrade = priceDiff < 0;
 
@@ -1894,8 +1900,8 @@ export const RoomChangeModal = ({ isOpen, onClose, isDark, activeBookingId, hote
     }));
 
   return (
-    <ModalOverlay isOpen={isOpen} onClose={onClose} isDark={isDark}>
-      <ModalContainer isDark={isDark} width="520px">
+    <ModalOverlay isOpen={isOpen} onClose={onClose} isDark={isDark} busy={loading}>
+      <ModalContainer isDark={isDark} width="520px" label="Room Change">
         <ModalHeader
           icon={ArrowRight}
           title="Room Change"

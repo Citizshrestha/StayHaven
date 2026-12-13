@@ -1,3 +1,4 @@
+import { stayNights } from '../utils/stayNights.js';
 import mongoose from "mongoose";
 import crypto from "crypto";
 import { claimProof } from "../services/paymentProof.js";
@@ -34,12 +35,104 @@ const generateConfirmationCode = () => {
 const validateDates = validateStayDates;
 
 
+const directBookingView = (booking) => ({
+  serverTime: new Date(),
+  _id: booking._id, bookingId: booking.bookingId, confirmationCode: booking.confirmationCode,
+  status: booking.status, paymentStatus: booking.paymentStatus, totalAmount: booking.totalAmount,
+  checkIn: booking.checkIn, checkOut: booking.checkOut, guests: booking.guests,
+  paymentHoldExpiresAt: booking.paymentHoldExpiresAt, directReceiptAt: booking.directReceiptAt,
+});
+
+// The slip belongs to the original quote even after expiry. Late evidence goes
+// to reception without reviving a cancelled booking or taking a new room.
+async function recordReceipt(booking, details, userId, session) {
+  const fields = ["accountName", "accountNumber", "bankName", "transactionId"];
+  if (fields.some((key) => typeof details?.[key] !== "string" || !details[key].trim() || details[key].length > 100)) {
+    throw Object.assign(new Error("Bank transfer details are required"), { status: 400 });
+  }
+  const reference = details.transactionId.trim().toUpperCase();
+  const proof = await claimProof({ proofId: details.proofId, userId, session });
+  const receivedAt = new Date();
+  const late = booking.status !== "Pending" || booking.paymentHoldExpiresAt <= receivedAt;
+  booking.paymentMethod = "bank-transfer";
+  booking.paymentReference = JSON.stringify({
+    transactionId: reference, accountName: details.accountName,
+    accountNumber: details.accountNumber, bankName: details.bankName,
+  });
+  booking.directReceiptAt = receivedAt;
+  if (!late) booking.paymentHoldExpiresAt = new Date(receivedAt.getTime() + 48 * 3600000);
+  await booking.save({ session });
+  const [transaction] = await PaymentTransaction.create([{
+    transactionId: 'BANK-' + crypto.randomUUID(), hotel: booking.hotel, company: booking.company,
+    booking: booking._id, amount: booking.totalAmount, currency: "NPR", method: "bank-transfer",
+    type: "capture", reference, proof, status: "pending",
+    ...(late && { notes: "Receipt received after hold expiry. Verify payment and room availability before confirmation." }),
+  }], { session });
+  return transaction;
+}
+
+export const submitBookingReceipt = asyncHandler(async (req, res) => {
+  const id = req.params.bookingId;
+  if (!mongoose.isValidObjectId(id)) throw Object.assign(new Error("Booking not found"), { status: 404 });
+  const details = req.body.bankTransferDetails;
+  let booking;
+  let transaction;
+  let replayed;
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      booking = await Booking.findOne({ _id: id, user: req.user._id, directHoldKey: { $exists: true } }).session(session);
+      if (!booking) throw Object.assign(new Error("Booking not found"), { status: 404 });
+      replayed = Boolean(booking.directReceiptAt);
+      if (replayed) {
+        transaction = await PaymentTransaction.findOne({
+          booking: id, method: "bank-transfer", type: "capture", reference: String(details?.transactionId || "").trim().toUpperCase(),
+        }).session(session);
+        if (!transaction) throw Object.assign(new Error("A different receipt was already submitted. Contact the hotel with your booking reference."), { status: 409 });
+        return;
+      }
+      if (booking.paymentStatus !== "unpaid" || !["Pending", "Cancelled"].includes(booking.status)) {
+        throw Object.assign(new Error("This booking has changed. Contact the hotel with your booking reference and receipt."), { status: 409 });
+      }
+      transaction = await recordReceipt(booking, details, req.user._id, session);
+    });
+  } catch (error) {
+    if (error.code === 11000) throw Object.assign(new Error("This receipt is already in use. Contact the hotel with your reference."), { status: 409 });
+    throw error;
+  }
+  if (!replayed) await announceNewBooking(booking._id, { stage: "awaiting_transfer" }).catch(() => logger.warn("Receipt notification failed"));
+  return res.status(200).json({
+    success: true, requiresVerification: transaction.status === "pending",
+    data: { booking: directBookingView(booking), transaction: { status: transaction.status, transactionId: transaction.transactionId } },
+  });
+});
+
 /**
  * Create booking with payment
  * REQUIRES AUTHENTICATION - User must be logged in
  * POST /api/public/bookings/create-with-payment
  */
 export const createBookingWithPayment = asyncHandler(async (req, res) => {
+  const holdOnly = req.body.holdOnly === true;
+  let directHoldKey;
+  let directHoldFingerprint;
+  if (holdOnly) {
+    const key = req.get("Idempotency-Key");
+    if (!req.user || typeof key !== "string" || !/^[a-z0-9-]{16,80}$/i.test(key)) {
+      throw Object.assign(new Error("A checkout key is required"), { status: 400 });
+    }
+    directHoldKey = String(req.user._id) + ":" + key;
+    const { hotelId, roomId, checkIn, checkOut, guests, guestName, guestEmail, guestPhone, specialRequests } = req.body;
+    directHoldFingerprint = crypto.createHash("sha256").update(JSON.stringify([
+      hotelId, roomId, checkIn, checkOut, guests?.adults, guests?.children, guestName, guestEmail, guestPhone, specialRequests,
+    ])).digest("hex");
+    const existing = await Booking.findOne({ user: req.user._id, directHoldKey }).select("+directHoldFingerprint");
+    if (existing) {
+      if (existing.directHoldFingerprint !== directHoldFingerprint) {
+        throw Object.assign(new Error("This checkout belongs to another stay. Check My bookings."), { status: 409 });
+      }
+      return res.status(200).json({ success: true, replayed: true, data: { booking: directBookingView(existing) } });
+    }
+  }
   const bookingTaxRate = await getBookingTaxRate();
   // A guest who gave up on a Khalti / eSewa checkout here and now pays another
   // way must not be locked out by their own unpaid hold when the hotel has no
@@ -179,9 +272,7 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
     // ============================================
     // 3. CALCULATE TOTAL AMOUNT
     // ============================================
-    const checkInDate = new Date(checkIn);
-    const checkOutDate = new Date(checkOut);
-    const nights = Math.ceil((checkOutDate - checkInDate) / (1000 * 60 * 60 * 24));
+    const nights = stayNights(checkIn, checkOut);
     // Members get their plan's discount off the room price, before VAT.
     const memberDiscount = await getMemberDiscount(authenticatedUser._id, { session });
     const priceBreakdown = bookingQuote(room.price, nights, bookingTaxRate, memberDiscount?.percent || 0);
@@ -213,10 +304,8 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
       },
       totalAmount,
       priceBreakdown,
-      // Every unpaid online booking holds its room only for a limited time: a bank transfer
-      // gets 48 hours to be verified. Without an expiry a single account could keep a room
-      // off the market forever with an unverified transfer.
-      paymentHoldExpiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
+      ...(holdOnly && { directHoldKey, directHoldFingerprint, paymentMethod: "bank-transfer" }),
+      paymentHoldExpiresAt: new Date(Date.now() + 15 * 60000),
       currency: "NPR",
       status: "Pending", // Will be updated to Confirmed after payment
       paymentStatus: "unpaid",
@@ -226,56 +315,14 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
 
     const [booking] = await Booking.create([bookingData], { session });
 
-    // ============================================
-    // 6. PROCESS PAYMENT
-    // ============================================
-    let transactionId = null;
+    if (holdOnly) {
+      await session.commitTransaction();
+      return res.status(200).json({ success: true, data: { booking: directBookingView(booking) } });
+    }
 
+    // Compatibility for existing clients that already have a receipt.
     try {
-      // Bank transfer - requires manual verification
-      const bankFields = ["accountName", "accountNumber", "bankName", "transactionId"];
-      if (
-        !bankTransferDetails ||
-        bankFields.some((f) => typeof bankTransferDetails[f] !== "string" || !bankTransferDetails[f].trim() || bankTransferDetails[f].length > 100)
-      ) {
-        throw Object.assign(new Error("Bank transfer details are required"), { status: 400 });
-      }
-
-      transactionId = `BANK-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
-      // Screenshot of the payment (required), shown to reception.
-      const proof = await claimProof({ proofId: bankTransferDetails.proofId, userId: req.user._id, session });
-
-      // Store bank transfer details in payment reference
-      booking.paymentMethod = "bank-transfer";
-      booking.paymentReference = JSON.stringify({
-        transactionId: bankTransferDetails.transactionId,
-        accountName: bankTransferDetails.accountName,
-        accountNumber: bankTransferDetails.accountNumber,
-        bankName: bankTransferDetails.bankName,
-      });
-      await booking.save({ session });
-
-      // Create payment transaction record (pending verification)
-      await PaymentTransaction.create(
-        [
-          {
-            transactionId,
-            hotel: hotelId,
-            company: hotel.company,
-            booking: booking._id,
-            amount: totalAmount,
-            currency: "NPR",
-            method: "bank-transfer",
-            type: "capture",
-            reference: bankTransferDetails.transactionId,
-            ...(proof ? { proof } : {}),
-            status: "pending", // Requires manual verification
-            processedAt: new Date(),
-          },
-        ],
-        { session }
-      );
-
+      const { transactionId } = await recordReceipt(booking, bankTransferDetails, req.user._id, session);
       await session.commitTransaction();
       // The front desk has a transfer to check and a booking to expect.
       announceNewBooking(booking._id, { stage: "awaiting_transfer" }).catch(() => {});
@@ -321,14 +368,18 @@ export const createBookingWithPayment = asyncHandler(async (req, res) => {
       const own = Number.isInteger(paymentError?.status) ? paymentError.status : paymentError?.statusCode;
       if (Number.isInteger(own) && own >= 400 && own < 500) throw Object.assign(paymentError, { status: own });
       // Anything else (gateway SDK, driver) can contain provider details; never echo it to the browser.
-      throw Object.assign(new Error("Payment could not be started. Please try again or choose another payment method."), { status: 502 });
+      throw Object.assign(new Error("Receipt could not be confirmed. Keep your payment reference and contact the hotel before sending any more money."), { status: 502 });
     }
   } catch (error) {
-    console.error("Booking creation error:", error);
-    console.error("Error stack:", error.stack);
+    logger.warn("Booking creation failed", { code: error.code, status: error.status });
     // Only abort if transaction is still active
     if (session.inTransaction()) {
       await session.abortTransaction();
+    }
+    if (holdOnly && (error.code === 11000 || error.hasErrorLabel?.("TransientTransactionError"))) {
+      const existing = await Booking.findOne({ user: req.user._id, directHoldKey, directHoldFingerprint });
+      if (existing) return res.status(200).json({ success: true, replayed: true, data: { booking: directBookingView(existing) } });
+      throw Object.assign(new Error("Room availability changed. Please check your dates."), { status: 409 });
     }
     if (error.hasErrorLabel?.("TransientTransactionError")) throw Object.assign(new Error("Room availability changed. Please try again."), { status: 409 });
     throw error;

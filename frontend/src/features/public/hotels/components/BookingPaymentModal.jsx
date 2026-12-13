@@ -4,23 +4,39 @@ import { toast } from 'react-toastify';
 import { useNavigate } from 'react-router-dom';
 import PropTypes from 'prop-types';
 import {
-  createBookingWithPayment, isAuthenticated,
+  createBookingWithPayment, submitBookingReceipt, isAuthenticated,
   getPaymentGatewayConfig, getCheckoutIdempotencyKey, rememberPaymentAttempt, redirectToWalletPayment,
 } from '../../../../core/api/services/publicBooking.service';
 import Sheet from '../lib/Sheet';
 import DirectPaymentPanel from '../../../../shared/components/payments/DirectPayment';
-import { useDirectPayment, directPaymentOptions, detailsForOption, validateDirectPayment } from '../../../../shared/components/payments/directPaymentData';
+import { useDirectPayment, directPaymentOptions, WALLETS, validateDirectPayment } from '../../../../shared/components/payments/directPaymentData';
 import { paymentChoices, directMethodCopy, directAvailability } from '../../../../shared/components/payments/paymentChoices';
 import { formatRs } from '../lib/money';
 
 const primaryBtn = 'w-full min-h-[48px] px-6 bg-gradient-to-r from-[#00BFA6] to-[#00E5CC] hover:from-[#00A896] hover:to-[#00D4BB] text-white font-semibold rounded-lg transition-all shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2';
 
-const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, onPaymentError, onRoomsChanged }) => {
+const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, onPaymentError, onRoomsChanged, recoveryBooking }) => {
   const navigate = useNavigate();
-  const [selectedMethod, setSelectedMethod] = useState('esewa');
+  const [requestedMethod, setRequestedMethod] = useState(null);
+  const [directHold, setDirectHold] = useState(null);
+  const hold = recoveryBooking || directHold;
+  const [expired, setExpired] = useState(false);
+  const [receiptOnly, setReceiptOnly] = useState(false);
+  useEffect(() => {
+    if (!hold || !isOpen) return undefined;
+    const remaining = (hold.deadline ?? Date.parse(hold.paymentHoldExpiresAt)) - Date.now();
+    setExpired(!Number.isFinite(remaining) || remaining <= 0 || hold.status !== 'Pending');
+    const timer = setTimeout(() => setExpired(true), Math.max(remaining, 0));
+    return () => clearTimeout(timer);
+  }, [hold, isOpen]);
   const [processing, setProcessing] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const resultRef = useRef(null);
+  // Submitting disables or removes the focused button. Keep keyboard users at the result.
+  useEffect(() => {
+    if (isOpen && !processing) resultRef.current?.focus();
+  }, [isOpen, processing, hold?._id, paymentStatus, errorMessage]);
   const [gatewayConfig, setGatewayConfig] = useState(null);
   const [configLoading, setConfigLoading] = useState(true);
   const [configError, setConfigError] = useState(false);
@@ -29,18 +45,15 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   const [submittedBooking, setSubmittedBooking] = useState(null);
   const submittingRef = useRef(false);
   const authenticated = isAuthenticated();
-  const walletSelected = selectedMethod === 'esewa' || selectedMethod === 'khalti';
-  const walletUnavailable = walletSelected && (configLoading || gatewayConfig?.[selectedMethod]?.enabled !== true);
   // The hotel's own receiving account and QR codes (never hard-coded). Needs a signed-in guest.
   const direct = useDirectPayment(bookingData?.hotelId, Boolean(isOpen && authenticated));
-  const bankUnavailable = direct.status !== 'ready';
-  const methodUnavailable = walletUnavailable || (selectedMethod === 'bank' && bankUnavailable);
-  const [bankTransferDetails, setBankTransferDetails] = useState({ accountName: '', accountNumber: '', bankName: '', transactionId: '' });
+  const [bankDraft, setBankDraft] = useState({ accountName: '', accountNumber: '', bankName: '', transactionId: '' });
   const [bankErrors, setBankErrors] = useState({});
   const [directOption, setDirectOption] = useState(null);
+  // A wallet QR supplies the bank name only for submission. Keep the guest's typed name.
+  const bankTransferDetails = WALLETS[directOption] ? { ...bankDraft, bankName: WALLETS[directOption] } : bankDraft;
   const chooseDirectOption = useCallback((id) => {
     setDirectOption(id);
-    setBankTransferDetails((d) => detailsForOption(id, d));
     setBankErrors({});
   }, []);
   // Default to the hotel's first way of paying once it has loaded.
@@ -51,7 +64,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   }, [direct, directOption, chooseDirectOption]);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen || recoveryBooking) return undefined;
     const controller = new AbortController();
     setConfigLoading(true);
     setConfigError(false);
@@ -62,29 +75,19 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
       .catch(() => { if (!controller.signal.aborted) setConfigError(true); })
       .finally(() => { if (!controller.signal.aborted) setConfigLoading(false); });
     return () => controller.abort();
-  }, [isOpen, configReload, bookingData?.hotelId]);
-
-  // Start on a method that can actually be used (wallets are often not configured).
-  const firstUsable = !configLoading && gatewayConfig
-    ? (gatewayConfig.esewa?.enabled ? 'esewa' : gatewayConfig.khalti?.enabled ? 'khalti' : direct.status === 'ready' ? 'bank' : null)
-    : null;
-  const [autoPicked, setAutoPicked] = useState(false);
-  useEffect(() => {
-    if (!isOpen) { setAutoPicked(false); return; }
-    if (autoPicked || !firstUsable) return;
-    setSelectedMethod(firstUsable);
-    setAutoPicked(true);
-  }, [isOpen, firstUsable, autoPicked]);
+  }, [isOpen, configReload, bookingData?.hotelId, recoveryBooking]);
 
   // Reset transient state each time the dialog opens.
   useEffect(() => {
     if (isOpen) return;
+    setRequestedMethod(null);
     setPaymentStatus(null);
     setErrorMessage('');
     setSubmittedBooking(null);
+    if (directHold) setReceiptOnly(true);
     submittingRef.current = false;
     setProcessing(false);
-  }, [isOpen]);
+  }, [isOpen, directHold]);
 
   const handleLoginRedirect = useCallback(() => {
     sessionStorage.setItem('pendingBooking', JSON.stringify({ ...bookingData, returnUrl: window.location.pathname }));
@@ -95,7 +98,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   if (!bookingData) return null;
 
   // The page's estimate; the server prices the stay when the guest pays.
-  const amount = Number(bookingData.totalAmount) || 0;
+  const amount = Number(hold?.totalAmount ?? bookingData.totalAmount) || 0;
 
   const directCopy = directMethodCopy(direct);
   const allMethods = [
@@ -105,11 +108,14 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
   ];
   // Only what this hotel actually takes is listed; if that is one way, it opens directly.
   const walletState = (id) => (configLoading ? 'loading' : gatewayConfig?.[id]?.enabled === true ? 'yes' : 'no');
-  const choices = paymentChoices({
+  const availability = {
     esewa: walletState('esewa'),
     khalti: walletState('khalti'),
     bank: directAvailability(direct.status),
-  });
+  };
+  const choices = paymentChoices(availability, requestedMethod);
+  const selectedMethod = hold ? 'bank' : choices.selected;
+  const walletSelected = selectedMethod === 'esewa' || selectedMethod === 'khalti';
   const paymentMethods = allMethods.filter((m) => choices.ids.includes(m.id));
 
   const availabilityNote = (id) => {
@@ -125,9 +131,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
     }
     return '';
   };
-  const isOptionDisabled = (id) => processing
-    || ((id === 'esewa' || id === 'khalti') && (configLoading || gatewayConfig?.[id]?.enabled !== true))
-    || (id === 'bank' && bankUnavailable);
+  const isOptionDisabled = (id) => processing || availability[id] !== 'yes';
 
   const validateBankTransferDetails = () => {
     const found = validateDirectPayment(bankTransferDetails);
@@ -138,11 +142,12 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
     return true;
   };
 
-  const handlePayment = async () => {
-    if (processing || submittingRef.current || methodUnavailable) return;
-    if (selectedMethod === 'bank' && !validateBankTransferDetails()) return;
+  const handlePayment = async (renew = false) => {
+    if (processing || submittingRef.current || !selectedMethod) return;
+    if (hold && !renew && !validateBankTransferDetails()) return;
 
     submittingRef.current = true;
+    setRequestedMethod(selectedMethod);
     setProcessing(true);
     setErrorMessage('');
     let isRedirecting = false;
@@ -151,7 +156,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
       const payload = {
         ...bookingData,
         paymentMethod: selectedMethod === 'bank' ? 'bank-transfer' : selectedMethod,
-        ...(selectedMethod === 'bank' && { bankTransferDetails }),
+        ...(selectedMethod === 'bank' && { holdOnly: true }),
       };
       delete payload.totalAmount; // the server prices the stay; never send our estimate
       delete payload.nights;
@@ -160,8 +165,31 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
       // string (400 "Validation failed"). An empty email used to make every such booking fail.
       Object.keys(payload).forEach((key) => { if (payload[key] === '') delete payload[key]; });
 
-      const idempotencyKey = walletSelected ? await getCheckoutIdempotencyKey('booking', payload) : undefined;
-      const result = await createBookingWithPayment(payload, idempotencyKey);
+      const submitReceipt = hold && !renew;
+      const idempotencyKey = submitReceipt ? undefined : await getCheckoutIdempotencyKey('booking', payload, renew);
+      const requestTime = Date.now();
+      const result = submitReceipt
+        ? await submitBookingReceipt(hold._id, bankTransferDetails)
+        : await createBookingWithPayment(payload, idempotencyKey);
+      if (!walletSelected && !submitReceipt) {
+        const reserved = result.data?.booking;
+        if (!reserved?._id || !reserved.paymentHoldExpiresAt) throw new Error('Check My bookings for your room hold.');
+        if (reserved.directReceiptAt) {
+          setSubmittedBooking(reserved);
+          setPaymentStatus('submitted');
+        } else {
+          const deadline = requestTime + (Date.parse(reserved.paymentHoldExpiresAt) - Date.parse(reserved.serverTime));
+          const ended = !Number.isFinite(deadline) || deadline <= Date.now() || reserved.status !== 'Pending';
+          setExpired(ended);
+          setDirectHold({ ...reserved, deadline });
+          setReceiptOnly(ended || Boolean(result.replayed));
+          if (renew) {
+            setBankDraft({});
+            setBankErrors({});
+          }
+        }
+        return;
+      }
 
       if (walletSelected) {
         if (!result.success) throw new Error(result.message || 'Payment could not be started. Please check again.');
@@ -183,6 +211,8 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
 
       if (result.requiresVerification) {
         setSubmittedBooking(result.data?.booking || null);
+        setDirectHold(null);
+        setBankDraft({});
         setPaymentStatus('submitted');
         return;
       }
@@ -195,6 +225,11 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
         throw new Error(result.message || 'Payment failed');
       }
     } catch (err) {
+      if (hold) {
+        setReceiptOnly(true);
+        setErrorMessage(err.response?.data?.message || (renew ? err.message : 'We could not confirm receipt. Check My bookings or resend these details.'));
+        return;
+      }
       // Refused before any payment started (no room free, the price changed,
       // an earlier payment of yours is still being checked): say exactly why.
       const refusedBeforePaying = err?.status >= 400 && err?.status < 500 && !walletAttemptId;
@@ -234,13 +269,15 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
       <button type="button" onClick={onClose} disabled={processing} className="min-h-[48px] px-5 border border-gray-300 text-gray-700 font-semibold rounded-lg hover:bg-gray-100 disabled:opacity-50">
         Cancel
       </button>
-      <button type="button" onClick={handlePayment} disabled={processing || methodUnavailable || choices.none} className={`${primaryBtn} flex-1`}>
+      <button type="button" onClick={() => handlePayment()} disabled={processing || !selectedMethod} className={`${primaryBtn} flex-1`}>
         {processing ? (
           <><Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" /> Processing...</>
+        ) : !selectedMethod ? (
+          configLoading || availability.bank === 'loading' ? 'Checking payment options…' : 'No payment options available'
         ) : walletSelected ? (
           <><ExternalLink className="w-5 h-5 shrink-0" aria-hidden="true" /> <span>Pay {formatRs(amount)} with {selectedMethod === 'khalti' ? 'Khalti' : 'eSewa'}</span></>
         ) : (
-          <><Lock className="w-5 h-5 shrink-0" aria-hidden="true" /> <span>Send payment details</span></>
+          <><Lock className="w-5 h-5 shrink-0" aria-hidden="true" /> <span>{hold ? 'Submit receipt' : 'Hold room and see payment details'}</span></>
         )}
       </button>
     </div>
@@ -269,18 +306,20 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
             <span className="text-base sm:text-lg font-semibold text-[#263238]">Total amount</span>
             <span className="text-xl sm:text-2xl font-bold text-[#00A896] tabular-nums">{formatRs(amount)}</span>
           </div>
-          <p className="mt-2 text-xs text-[#546E7A]">The final amount is confirmed by our server from the hotel&apos;s current rate when you pay.</p>
+          <p className="mt-2 text-xs text-[#546E7A]">{hold ? 'Amount from your booking reference' : 'The hotel’s current rate is confirmed before you pay.'}</p>
         </div>
 
         {paymentStatus === 'submitted' && (
-          <div role="status" className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3">
+          <div ref={resultRef} tabIndex={-1} role="status" className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3">
             <div className="flex items-start gap-3">
               <Landmark className="w-6 h-6 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <h3 className="font-semibold text-amber-900">Payment submitted</h3>
                 <p className="text-sm text-amber-900">
-                  Your room is held for 48 hours while the hotel matches your payment to its account.
-                  The booking is <strong>not confirmed</strong> until then, and you will get an email.
+                  {submittedBooking?.status === 'Pending' && Date.parse(submittedBooking.paymentHoldExpiresAt) > Date.now()
+                    ? 'Your room is held while the hotel checks the transfer.'
+                    : 'The hotel must check your transfer and room availability. Keep your receipt and contact the hotel.'}
+                  {' '}Please wait for confirmation. Do not send another payment.
                 </p>
                 {submittedBooking?.confirmationCode && <p className="text-sm text-amber-900 mt-2">Reference: <strong className="font-mono">{submittedBooking.confirmationCode}</strong></p>}
               </div>
@@ -296,7 +335,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
         )}
 
         {paymentStatus === 'success' && (
-          <div role="status" className="bg-green-50 border border-green-200 rounded-xl p-4 flex items-start gap-3">
+          <div ref={resultRef} tabIndex={-1} role="status" className="bg-green-50 border border-green-200 rounded-xl p-4 flex items-start gap-3">
             <CheckCircle2 className="w-6 h-6 text-green-600 shrink-0 mt-0.5" aria-hidden="true" />
             <div>
               <h3 className="font-semibold text-green-900 mb-1">Payment successful</h3>
@@ -316,7 +355,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
         )}
 
         {(paymentStatus === 'error' || paymentStatus === 'pending') && (
-          <div role="alert" className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+          <div ref={resultRef} tabIndex={-1} role="alert" className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
             <AlertCircle className="w-6 h-6 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="flex-1 space-y-2">
               <h3 className="font-semibold text-red-900">{walletSelected ? 'Payment status not confirmed' : 'Payment failed'}</h3>
@@ -360,11 +399,11 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
 
         {showMethodStep && (
           <>
-            <div>
+            {!hold && <div>
               <h3 className="text-sm font-semibold text-[#263238] mb-3 flex items-center gap-2"><Shield className="w-4 h-4 text-[#00BFA6]" aria-hidden="true" />{choices.single ? `Pay with ${allMethods.find((m) => m.id === choices.single)?.name}` : 'Select payment method'}</h3>
               {configError && (
                 <p className="text-sm text-amber-700 mb-3" role="status">
-                  Payment options could not be loaded.{' '}
+                  Wallet options could not be loaded.{' '}
                   <button type="button" disabled={processing} onClick={() => setConfigReload((v) => v + 1)} className="underline font-semibold min-h-[44px]">Retry</button>
                 </p>
               )}
@@ -388,7 +427,7 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      onClick={() => setSelectedMethod(method.id)}
+                      onClick={() => setRequestedMethod(method.id)}
                       disabled={isOptionDisabled(method.id)}
                       className={`relative min-h-[64px] p-4 rounded-xl border-2 transition-all text-left disabled:opacity-50 disabled:cursor-not-allowed ${selected ? 'border-[#00BFA6] bg-[#E5F5F2]' : 'border-[rgba(0,191,166,0.2)] hover:border-[#00BFA6]/50'}`}
                     >
@@ -411,9 +450,9 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
                 })}
               </div>
               )}
-            </div>
+            </div>}
 
-            {walletSelected && !walletUnavailable && (
+            {walletSelected && (
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
                 <ExternalLink className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
@@ -423,8 +462,32 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
               </div>
             )}
 
-            {selectedMethod === 'bank' && direct.status === 'ready' && (
+            {selectedMethod === 'bank' && !hold && direct.status === 'ready' && (
+              <p className="text-sm text-[#546E7A]">Hold a room for 15 minutes to see the exact amount and the hotel’s payment instructions.</p>
+            )}
+            {hold && (
+              <div className="space-y-3">
+                <div ref={resultRef} tabIndex={-1} className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="status">
+                  <p>Booking reference <strong>{hold.confirmationCode || hold.bookingId}</strong></p>
+                  <p>{expired || hold.status !== 'Pending'
+                    ? 'This hold has ended. If you already paid, send your receipt here for the hotel to review.'
+                    : 'Room held until ' + new Date(hold.paymentHoldExpiresAt).toLocaleString() + '.'}</p>
+                  <p>Already paid? Do not pay again. You can also submit your receipt from My bookings.</p>
+                  {errorMessage && <p role="alert" className="mt-2 font-semibold">{errorMessage}</p>}
+                  {!expired && receiptOnly && !recoveryBooking && !errorMessage && !bankTransferDetails.proofId && !bankTransferDetails.transactionId && (
+                    <button type="button" disabled={processing} className="min-h-[44px] font-semibold underline" onClick={() => setReceiptOnly(false)}>
+                      I haven’t paid. Show instructions
+                    </button>
+                  )}
+                  {expired && !recoveryBooking && (
+                    <button type="button" disabled={processing} className="min-h-[44px] font-semibold underline" onClick={() => handlePayment(true)}>
+                      I haven’t paid. Check availability again
+                    </button>
+                  )}
+                </div>
               <DirectPaymentPanel
+                key={hold._id}
+                receiptOnly={Boolean(recoveryBooking || receiptOnly || expired || hold.status !== 'Pending')}
                 theme="public"
                 idPrefix="bt"
                 account={direct.account}
@@ -432,16 +495,12 @@ const BookingPaymentModal = ({ isOpen, onClose, bookingData, onPaymentSuccess, o
                 amountText={formatRs(amount)}
                 option={directOption}
                 onOption={chooseDirectOption}
-                details={bankTransferDetails}
-                onDetails={setBankTransferDetails}
+                details={bankDraft}
+                onDetails={setBankDraft}
                 errors={bankErrors}
                 onClearError={(k) => setBankErrors((x) => ({ ...x, [k]: undefined }))}
-                holdNote={(
-                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
-                    <p className="text-xs text-amber-800"><strong>Important:</strong> your booking stays pending and the room is held for 48 hours until the hotel confirms your payment.</p>
-                  </div>
-                )}
               />
+              </div>
             )}
 
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3">
@@ -462,6 +521,7 @@ BookingPaymentModal.propTypes = {
   isOpen: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
   bookingData: PropTypes.object,
+  recoveryBooking: PropTypes.object,
   onPaymentSuccess: PropTypes.func.isRequired,
   onRoomsChanged: PropTypes.func,
   onPaymentError: PropTypes.func,

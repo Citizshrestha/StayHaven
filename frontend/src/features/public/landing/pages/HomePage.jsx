@@ -135,10 +135,9 @@ const HeroSearch = ({ ripples, onSearchRipple }) => {
           <div className={heroFieldShell}>
             <Users className="size-4 shrink-0 text-[#0ea5a0] sm:size-3.5" aria-hidden />
             <select value={guests} onChange={(e) => setGuests(e.target.value)} className={heroSelectClass} style={{ colorScheme: 'light' }} aria-label="Number of guests">
-              <option value="1">1 Guest</option>
-              <option value="2">2 Guests</option>
-              <option value="3">3 Guests</option>
-              <option value="4">4+ Guests</option>
+              {Array.from({ length: 10 }, (_, i) => (
+                <option key={i + 1} value={i + 1}>{i + 1} {i === 0 ? 'Guest' : 'Guests'}</option>
+              ))}
             </select>
           </div>
         </div>

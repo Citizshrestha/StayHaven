@@ -57,7 +57,7 @@ const Navbar = () => {
   // Load wishlist count from server when authenticated
   useEffect(() => {
     const init = async () => {
-      const token = localStorage.getItem("accessToken");
+      const token = getGuestAccessToken();
       if (!token) {
         setWishlistCount(0);
         return;
@@ -75,7 +75,7 @@ const Navbar = () => {
   // Listen for wishlist updates
   useEffect(() => {
     const handleWishlistUpdate = async () => {
-      const token = localStorage.getItem("accessToken");
+      const token = getGuestAccessToken();
       if (!token) {
         setWishlistCount(0);
         return;

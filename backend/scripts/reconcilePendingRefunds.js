@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import mongoose from "mongoose";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
+import { Refund } from "../models/refund.model.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -33,6 +34,20 @@ export async function planRefundReconciliation() {
   const unlinkedRefunds = await PaymentTransaction.find({ type: "refund", status: "refund-requested", refundOf: { $exists: false } }).lean();
   const fixes = [];
   const review = [];
+  // Never assign a historical payout to a capture by amount alone.
+  const unmatched = await PaymentTransaction.find({
+    type: "refund", status: "refunded", refundOf: null, booking: { $ne: null }, order: null, diningSession: null,
+  }).select("transactionId booking amount").lean();
+  for (const row of unmatched) {
+    review.push({ id: row._id, transactionId: row.transactionId, booking: row.booking, amount: row.amount,
+      why: "returned funds have no capture link; match the original receipt and cancellation before any further return" });
+  }
+  const unallocated = await Refund.find({ payer: "hotel", status: { $in: ["processed", "requested", "under_review", "approved"] },
+    "allocations.0": { $exists: false } }).select("booking amount status").lean();
+  for (const row of unallocated) {
+    review.push({ id: row._id, booking: row.booking, amount: row.amount,
+      why: `${row.status} cancellation without allocations; check booking ${row.booking} and its payment history (Rs ${row.amount})` });
+  }
   const reservedSoFar = new Map();
   const room = (capture) => r2(Number(capture.amount) - (Number(capture.refundReserved) || 0) - (reservedSoFar.get(String(capture._id)) || 0));
   const reserve = (capture, amount) => reservedSoFar.set(String(capture._id), (reservedSoFar.get(String(capture._id)) || 0) + amount);

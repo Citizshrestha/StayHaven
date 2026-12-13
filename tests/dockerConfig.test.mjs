@@ -7,6 +7,11 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const read = (relPath) => fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
 
+test('deployment checklist stops rollout when the API is not ready', () => {
+  const checklist = read('docs/09-devops/production-deployment-checklist.md');
+  assert.match(checklist, /curl -f\S* https:\/\/api\.stayhaven\.com\/health\/ready \|\| exit 1/);
+});
+
 test('Docker configuration files exist in expected locations', () => {
   for (const relPath of [
     '.dockerignore',
@@ -52,7 +57,8 @@ test('frontend Dockerfile builds via root Vite config and serves via Nginx with 
   assert.match(dockerfile, /COPY frontend \.\/frontend/);
   assert.match(dockerfile, /ARG VITE_API_BASE_URL/);
   assert.match(dockerfile, /ARG ALLOW_LOCAL_API_IN_PROD_BUILD=false/);
-  assert.match(dockerfile, /COPY frontend\/nginx\.conf \/etc\/nginx\/templates\/default\.conf\.template/);
+  assert.match(dockerfile, /RUN npm run build && node config\/renderNginx\.mjs/);
+  assert.match(dockerfile, /COPY --from=builder \/app\/default\.conf\.template \/etc\/nginx\/templates\/default\.conf\.template/);
   assert.match(dockerfile, /COPY --from=builder \/app\/dist \/usr\/share\/nginx\/html/);
   assert.match(dockerfile, /\/nginx-health/);
 });
@@ -84,6 +90,16 @@ test('production compose enforces required secrets and disables sandbox build ov
     'ALLOW_LOCAL_API_IN_PROD_BUILD: "false"',
   ]) {
     assert.ok(prod.includes(required), `docker-compose.prod.yml must contain: ${required}`);
+  }
+});
+
+test('Redis stays on the Compose network without publishing a host port', () => {
+  for (const relPath of ['docker-compose.yml', 'docker-compose.dev.yml', 'docker-compose.prod.yml']) {
+    const compose = read(relPath);
+    const redis = compose.split(/^  (?=\S)/m).find((section) => section.startsWith('redis:'));
+    assert.ok(redis, `${relPath}: missing Redis service`);
+    assert.doesNotMatch(redis, /^    ports\s*:/m, `${relPath}: Redis must stay private`);
+    assert.ok(compose.includes('REDIS_URL: ${REDIS_URL:-redis://redis:6379}'), `${relPath}: use internal Redis by default`);
   }
 });
 

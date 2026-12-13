@@ -69,8 +69,9 @@ MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/stayhaven
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `VITE_API_URL` | Yes | - | Backend API base URL |
-| `VITE_SOCKET_URL` | No | Same as API | Socket.IO server URL |
+| `VITE_API_BASE_URL` | Yes | - | HTTPS origin of the website proxy or the separate API |
+| `VITE_API_URL` | No | `${VITE_API_BASE_URL}/api/v1` | Full REST root on the configured API origin |
+| `VITE_SOCKET_URL` | No | Same as API | HTTPS origin for Socket.IO polling and WebSocket upgrades |
 
 ### Authentication
 

@@ -57,14 +57,7 @@ export const fromDateInputValue = (value) => {
   return date.getMonth() === m - 1 ? date : null;
 };
 
-export const nightsBetween = (checkIn, checkOut) => {
-  const a = toDate(checkIn);
-  const b = toDate(checkOut);
-  if (!a || !b) return 0;
-  const start = new Date(a.getFullYear(), a.getMonth(), a.getDate());
-  const end = new Date(b.getFullYear(), b.getMonth(), b.getDate());
-  return Math.max(0, Math.round((end - start) / 86400000));
-};
+export { nightsBetween } from '../../../../shared/utils/stayNights.js';
 
 /** Clock time in the viewer's locale, e.g. `2:05 PM`. */
 export const formatClock = (value) => {

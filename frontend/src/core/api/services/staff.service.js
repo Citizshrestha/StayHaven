@@ -10,8 +10,7 @@ import {
   storeStaffSession as persistStaffSession,
 } from "../../utils/authSession";
 
-// Persist the staff session for 24 hours in localStorage so closing Chrome or
-// restarting the laptop keeps staff signed in without affecting guest sessions.
+// Keep the staff identity separate from the guest booking session.
 export const storeStaffSession = (data) => persistStaffSession(data);
 
 // Staff Login

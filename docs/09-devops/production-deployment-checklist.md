@@ -97,8 +97,8 @@ aws cloudfront create-invalidation --distribution-id XXX --paths "/*"
 ### 3. Post-Deployment
 
 ```bash
-# Verify deployment
-curl -f https://api.stayhaven.com/health || echo "Health check failed!"
+# Stop before routing traffic if the API cannot reach MongoDB.
+curl -fsS https://api.stayhaven.com/health/ready || exit 1
 
 # Check logs
 pm2 logs stayhaven-api --lines 50

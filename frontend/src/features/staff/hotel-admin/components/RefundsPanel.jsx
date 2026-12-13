@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { toast } from 'react-toastify';
 import { RotateCcw, Undo2 } from 'lucide-react';
-import { Button, Badge, Table, THead, EmptyState, ErrorState, TableSkeleton, Modal, Input, Select, Segmented } from './ui';
+import { Button, Badge, Table, THead, EmptyState, ErrorState, TableSkeleton, Modal, Input, Select, Segmented, Pagination } from './ui';
 import { getHotelRefunds, markHotelRefundReturned } from '../services/billingApi';
 
 // Refunds this hotel owes guests. Guests pay the hotel directly, so when a
@@ -12,6 +12,7 @@ const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'nume
 const METHODS = [['khalti', 'Khalti'], ['esewa', 'eSewa'], ['bank-transfer', 'Bank transfer'], ['cash', 'Cash']];
 const methodLabel = (m) => METHODS.find(([v]) => v === m)?.[1] || m;
 const FILTERS = [{ value: 'open', label: 'To return' }, { value: 'done', label: 'Returned' }];
+const PAGE_SIZE = 50;
 const REASONS = { guest_request: 'Guest cancelled', hotel_cancel: 'Hotel cancelled', system_error: 'System error', duplicate: 'Duplicate payment', chargeback: 'Chargeback', other: 'Other' };
 
 function ReturnModal({ refund, hotelId, onClose, onDone }) {
@@ -48,7 +49,7 @@ function ReturnModal({ refund, hotelId, onClose, onDone }) {
           {refund.booking?.paidWith ? ` (${methodLabel(refund.booking.paidWith) || refund.booking.paidWith})` : ''}. Then record it here so the guest is told.
         </p>
         {(refund.guest.phone || refund.guest.email) && (
-          <p className="ha-small" style={{ color: 'var(--ha-text-subtle)' }} style={{ margin: 0 }}>Guest: {[refund.guest.phone, refund.guest.email].filter(Boolean).join(' · ')}</p>
+          <p className="ha-small" style={{ color: 'var(--ha-text-subtle)', margin: 0 }}>Guest: {[refund.guest.phone, refund.guest.email].filter(Boolean).join(' · ')}</p>
         )}
         <Select label="How you sent it" value={method} onChange={(e) => { setMethod(e.target.value); setError(''); }}>
           {METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -63,15 +64,20 @@ ReturnModal.propTypes = { refund: PropTypes.object.isRequired, hotelId: PropType
 
 export default function RefundsPanel({ hotelId, onChanged }) {
   const [filter, setFilter] = useState('open');
-  const [state, setState] = useState({ loading: true, error: '', rows: [], summary: null });
+  const [state, setState] = useState({ loading: true, error: '', rows: [], page: 1, total: 0 });
   const [returning, setReturning] = useState(null);
-  const load = useCallback(async () => {
-    setState((s) => ({ ...s, loading: true, error: '' }));
+  const latestLoad = useRef(0);
+  const load = useCallback(async (page = 1) => {
+    const request = ++latestLoad.current;
+    setState(s => ({ ...s, loading: true, error: '', page }));
     try {
-      const res = await getHotelRefunds({ ...(hotelId ? { hotelId } : {}), status: filter });
-      setState({ loading: false, error: '', rows: res.data || [], summary: res.summary || null });
+      const res = await getHotelRefunds({ hotelId, status: filter, page, limit: PAGE_SIZE });
+      if (request !== latestLoad.current) return;
+      if (!Array.isArray(res.data)) throw new Error('Invalid refund list');
+      setState({ loading: false, error: '', rows: res.data, page: res.page ?? page, total: res.total ?? res.data.length });
     } catch (e) {
-      setState({ loading: false, error: e?.response?.data?.message || e?.message || 'Could not load refunds', rows: [], summary: null });
+      if (request !== latestLoad.current) return;
+      setState({ loading: false, error: e?.response?.data?.message || e?.message || 'Could not load refunds', rows: [], page, total: 0 });
     }
   }, [hotelId, filter]);
   useEffect(() => { load(); }, [load]);
@@ -84,7 +90,7 @@ export default function RefundsPanel({ hotelId, onChanged }) {
         </p>
         <Segmented options={FILTERS} value={filter} onChange={setFilter} ariaLabel="Refunds to show" />
       </div>
-      {state.error ? <ErrorState title="Could not load refunds" description={state.error} onRetry={load} />
+      {state.error ? <ErrorState title="Could not load refunds" description={state.error} onRetry={() => load(state.page)} />
         : state.loading ? (
           <Table minWidth={720}><THead><th>Guest</th><th>Booking</th><th>Amount</th><th>Reason</th><th>Date</th><th /></THead><TableSkeleton rows={3} cols={6} /></Table>
         ) : state.rows.length === 0 ? (
@@ -106,7 +112,9 @@ export default function RefundsPanel({ hotelId, onChanged }) {
                   <td><span className="ha-body-strong">{r.guest.name}</span><br /><span className="ha-small" style={{ color: 'var(--ha-text-subtle)' }}>{r.guest.phone || r.guest.email}</span></td>
                   <td><span className="ha-body-strong">{r.booking?.reference || '—'}</span><br /><span className="ha-small" style={{ color: 'var(--ha-text-subtle)' }}>Paid with {methodLabel(r.booking?.paidWith) || 'direct payment'}</span></td>
                   <td className="ha-money haNum">{rs(r.amount)}</td>
-                  <td>{REASONS[r.reason] || r.reason}</td>
+                  <td>{REASONS[r.reason] || r.reason}
+                    {r.needsReview && <p className="ha-small">Review other refunds and original receipts before sending money.</p>}
+                  </td>
                   <td>{fmtDate(filter === 'open' ? r.requestedAt : r.returnedAt)}</td>
                   <td style={{ textAlign: 'right' }}>
                     {r.status === 'to_return' ? (
@@ -120,9 +128,12 @@ export default function RefundsPanel({ hotelId, onChanged }) {
             </tbody>
           </Table>
         )}
+      {!state.loading && !state.error && state.total > PAGE_SIZE && (
+        <Pagination page={state.page} pageSize={PAGE_SIZE} totalItems={state.total} onPageChange={load} itemLabel="refunds" />
+      )}
       {returning && (
         <ReturnModal refund={returning} hotelId={hotelId} onClose={() => setReturning(null)}
-          onDone={() => { setReturning(null); load(); onChanged?.(); }} />
+          onDone={() => { setReturning(null); load(state.page); onChanged?.(); }} />
       )}
     </div>
   );

@@ -13,7 +13,7 @@ const same = (a, b) => String(a) === String(b);
 //      guest saw).
 //   2. Otherwise another free room that fits the guests and costs no more,
 //      closest in price first.
-//   3. Only dearer rooms free: refused with the new price, nothing charged.
+//   3. Only dearer rooms free: refused with the new price.
 //   4. Nothing free: refused.
 //
 // Each room is locked (reservationVersion) before it is checked, inside the
@@ -49,11 +49,11 @@ export async function pickFreeRoom({ hotelId, preferredRoomId, start, end, guest
   for (const candidate of dearer) {
     const room = await freeLocked(candidate);
     if (room) {
-      throw Object.assign(new AppError(`Prices changed: the cheapest free room for those dates is now Rs ${Number(room.price).toLocaleString('en-IN')} a night. Nothing was charged.`, 409),
+      throw Object.assign(new AppError(`Prices changed: the cheapest free room for those dates is now Rs ${Number(room.price).toLocaleString('en-IN')} a night.`, 409),
         { code: 'ROOM_PRICE_CHANGED', price: Number(room.price) });
     }
   }
-  throw Object.assign(new AppError('No rooms are free for those dates. Nothing was charged. Try other dates.', 409), { code: 'NO_ROOMS_FREE' });
+  throw Object.assign(new AppError('No rooms are free for those dates. Try other dates.', 409), { code: 'NO_ROOMS_FREE' });
 }
 
 // Quick, unlocked look: is any room in the hotel free for these dates?

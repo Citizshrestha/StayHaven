@@ -44,6 +44,10 @@ In production (`NODE_ENV=production`) the API also refuses to start without `CLI
 
 ### Sign-in sessions
 
+The website keeps bearer tokens in memory. On reload it uses separate HttpOnly refresh cookies for guests and staff, with a 24-hour browser session window. A refresh or cookie-based logout requires the CSRF cookie and matching `X-CSRF-Token` header. Sign out of each portal separately.
+
+Prefer the same-site API proxy. Browsers that block cross-site cookies may require sign-in again after a reload or wallet redirect. Verify a full payment return on the intended domains before going live.
+
 | Setting | Default | What it is |
 |---|---|---|
 | `JWT_SESSION_EXPIRE` | `24h` | How long a sign-in lasts before it silently renews. |
@@ -137,13 +141,15 @@ SMS is used for a few staff notices. Set one provider; without any, SMS is skipp
 | Setting | What it is |
 |---|---|
 | `VITE_API_BASE_URL` | **Required.** The API's address, no trailing slash, no `/api`. E.g. `https://api.example.com`. |
-| `VITE_API_URL` | Optional. Full API root if it isn't `${VITE_API_BASE_URL}/api/v1`. |
+| `VITE_API_URL` | Optional. Full API root on the same origin if the path differs from `/api/v1`. |
 | `VITE_SOCKET_URL` | Optional. Live-updates address if it differs from `VITE_API_BASE_URL`. |
 | `VITE_GOOGLE_CLIENT_ID` | Optional. Shows "Sign in with Google". Same value as the API's `GOOGLE_CLIENT_ID`. |
 
 `VITE_` values are fixed when the website is built, so **redeploy after changing one**.
 
-Also change `vercel.json`: its `Content-Security-Policy` lists the API address under `connect-src` (`https://` and `wss://`). Put your API address there, or browsers will block the calls.
+For Docker, prefer the website origin when using the bundled proxy. Rebuild the frontend image to generate the policy for the [chosen topology](../09-devops/docker-setup.md#browser-connections).
+
+For Vercel, keep `connect-src` in `vercel.json` aligned with the API HTTPS origin and the Socket.IO HTTPS and WSS origins. Remove obsolete hosts. A production build with `VERCEL=1` rejects missing origins.
 
 Build-time switch: `ALLOW_LOCAL_API_IN_PROD_BUILD=true` lets a production build point at `localhost`. Only for testing a production build on your own computer. The build prints a warning, and the result must never serve real guests.
 
@@ -154,7 +160,9 @@ These are read by `docker-compose*.yml`, in addition to the settings above.
 | Setting | What it is |
 |---|---|
 | `MONGO_ROOT_USERNAME`, `MONGO_ROOT_PASSWORD` | The bundled MongoDB's admin account. |
-| `MONGO_PORT`, `BACKEND_PORT`, `FRONTEND_PORT`, `REDIS_PORT` | Ports published on the host. |
+| `MONGO_PORT`, `BACKEND_PORT`, `FRONTEND_PORT` | Ports published on the host by the local stack. |
+
+The API reaches Redis at `redis://redis:6379` on the Compose network by default. Neither local stack publishes a Redis host port. To check Redis, run `docker compose exec redis redis-cli ping` or `docker compose -f docker-compose.dev.yml exec redis redis-cli ping` for hot reload.
 
 ## Settings kept in the app, not in files
 

@@ -53,7 +53,7 @@ const SOCKET_URL = getSocketUrl();
  * SocketProvider Component
  * Wraps the app and provides socket connection to all children.
  * Connects for both staff users (with activeProperty) and guest users
- * (with guest accessToken and userId in localStorage).
+ * (with a restored guest token and user ID).
  */
 export const SocketProvider = ({ children }) => {
   const [socket, setSocket] = useState(null);

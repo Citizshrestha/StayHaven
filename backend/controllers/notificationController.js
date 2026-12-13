@@ -230,16 +230,19 @@ export const createNotificationInternal = async ({
     }
 };
 
+export const findSuperadminRecipients = async () => {
+    const role = await Role.findOne({ name: "superadmin" }).select("_id");
+    if (!role) return [];
+    return User.find({ role: role._id, isActive: true, isDeleted: { $ne: true } }).select("_id").lean();
+};
+
 /**
  * Helper: notify every superadmin about a platform-level event.
  * Superadmins have no hotel scope, so they only receive events fanned out here.
  */
 export const notifySuperadmins = async ({ type, title, message, priority = "medium", actionUrl, payload, senderId }) => {
     try {
-        const superadminRole = await Role.findOne({ name: "superadmin" }).select("_id");
-        if (!superadminRole) return [];
-
-        const superadmins = await User.find({ role: superadminRole._id, isActive: true }).select("_id");
+        const superadmins = await findSuperadminRecipients();
 
         return Promise.all(
             superadmins.map((admin) =>

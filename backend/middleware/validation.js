@@ -1,3 +1,4 @@
+import { stayNights } from '../utils/stayNights.js';
 import { body, param, query, validationResult } from "express-validator";
 
 /**
@@ -66,7 +67,7 @@ export const bookingValidation = {
           throw new Error("Check-out must be after check-in");
         }
         const maxStay = 365; // Maximum 1 year stay
-        const nights = Math.ceil((checkOut - checkIn) / (1000 * 60 * 60 * 24));
+        const nights = stayNights(checkIn, checkOut);
         if (nights > maxStay) {
           throw new Error(`Maximum stay is ${maxStay} nights`);
         }

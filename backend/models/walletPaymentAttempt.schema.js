@@ -47,5 +47,6 @@ schema.index({ gateway: 1, environment: 1, providerReference: 1 }, { unique: tru
 schema.index({ gateway: 1, environment: 1, providerTransactionId: 1 }, { unique: true, partialFilterExpression: { providerTransactionId: { $type: 'string' } } });
 schema.index({ activeTarget: 1 }, { unique: true, partialFilterExpression: { activeTarget: { $type: 'string' } } });
 schema.index({ status: 1, nextCheckAt: 1 });
+schema.index({ targetId: 1, targetType: 1, status: 1 });
 schema.index({ notificationPending: 1, notificationClaimUntil: 1 }, { partialFilterExpression: { notificationPending: true } });
 export const WalletPaymentAttempt = mongoose.model('WalletPaymentAttempt', schema);

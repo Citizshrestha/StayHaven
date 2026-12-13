@@ -55,7 +55,7 @@ export async function releaseExpiredHolds({ filter = {}, graceMs = HOLD_SWEEP_GR
   }
   if (!release.length) return 0;
   const result = await Booking.updateMany(
-    { _id: { $in: release }, status: "Pending", paymentStatus: "unpaid" },
+    { _id: { $in: release }, status: "Pending", paymentStatus: "unpaid", paymentHoldExpiresAt: { $lt: new Date(now.getTime() - graceMs) }, directReceiptAt: { $exists: false } },
     { $set: { status: "Cancelled", cancellationReason: "Payment not completed in time", cancelledAt: now } },
   );
   // Wallet attempts never sent to the gateway stop pointing at the booking.

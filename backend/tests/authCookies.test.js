@@ -11,6 +11,32 @@ import {
 } from '../utils/cookies.js';
 import { generateAccessToken, resolveAccessTokenExpire } from '../utils/tokenUtils.js';
 
+test('both portals require a matching CSRF token before using cookies for refresh or logout', async (t) => {
+  const express = (await import('express')).default;
+  const cookieParser = (await import('cookie-parser')).default;
+  const app = express();
+  app.use(cookieParser());
+  app.use('/guest', (await import('../routes/authRoutes.js')).default);
+  app.use('/staff', (await import('../routes/staffRoutes.js')).default);
+  const server = await new Promise(resolve => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  t.after(() => server.close());
+  const post = (path, headers) => fetch('http://127.0.0.1:' + server.address().port + path, { method: 'POST', headers });
+  for (const [scope, refresh] of [['guest', 'refresh'], ['staff', 'refresh-token']]) {
+    const cookie = scope + 'RefreshToken=invalid-fixture; csrf-token=fixture';
+    for (const path of [refresh, 'logout']) {
+      const denied = await post('/' + scope + '/' + path, { cookie, 'x-csrf-token': 'wrong' });
+      assert.equal(denied.status, 403);
+      assert.equal((await denied.json()).code, 'CSRF_TOKEN_INVALID');
+      assert.equal(denied.headers.has('set-cookie'), false);
+    }
+    const allowed = await post('/' + scope + '/logout', { cookie, 'x-csrf-token': 'fixture' });
+    assert.equal(allowed.status, 200);
+    assert.ok(allowed.headers.get('set-cookie').includes(scope + 'RefreshToken=;'));
+  }
+});
+
 // Guest and staff refresh cookies must survive the cross-site hop between the
 // Vercel frontend and the Render API in production.
 test('auth cookies are SameSite=None; Secure in production and Lax locally', () => {
@@ -77,6 +103,8 @@ test('staff and guest refresh cookies stay isolated when both portals are signed
   const cookies = Object.fromEntries(Object.entries(jar).map(([k, v]) => [k, v.val]));
   assert.equal(readScopedRefreshCookie({ cookies }, 'staff'), 'staff-rt');
   assert.equal(readScopedRefreshCookie({ cookies }, 'guest'), 'guest-rt');
+  assert.equal(readScopedRefreshCookie({ cookies: { staffRefreshToken: 's', refreshToken: 's' } }, 'guest'), null);
+  assert.equal(readScopedRefreshCookie({ cookies: { guestRefreshToken: 'g', refreshToken: 'g' } }, 'staff'), null);
 
   // Logging out of staff clears staffRefreshToken without wiping guestRefreshToken
   const cleared = {};

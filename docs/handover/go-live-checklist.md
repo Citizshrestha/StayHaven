@@ -15,6 +15,8 @@ Work through this before real guests and hotels use the system. Each item says w
 - [ ] API on a plan that doesn't sleep (Render paid instance, or your own server). Reminders, monthly hotel bills and payment callbacks run inside the API.
 - [ ] Database on a tier with **backups** (Atlas M10 or above), and a restore tried once.
 - [ ] Error monitoring: set `SENTRY_DSN`.
+- [ ] Route `Audit` errors and pending audit read failures to the on-call team. Verify the API can write to `auditlogs` and read, write and delete from `pendingaudits`. The background worker retries up to 50 queued events per minute. After restoring database access, confirm the backlog drains.
+- [ ] If both audit writes fail, use the alert's event ID, action, resource ID and time to reconcile the change against the original record. Check the ledger before taking any payment action. A missing audit entry alone is never a reason to repeat a payment or refund.
 - [ ] Uptime check on `https://<api>/health/ready` with alerts to your phone or email.
 - [ ] Your own domain on the website, with HTTPS. `CLIENT_URL`, `PAYMENT_CLIENT_URL`, Google sign-in origins and the payment providers' return addresses all use it.
 - [ ] `vercel.json` `connect-src` lists your API address.

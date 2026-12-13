@@ -6,6 +6,7 @@
  * to enforce strict data isolation.
  */
 
+import { stayNights } from '../utils/stayNights.js';
 import { ruleForBooking } from "../utils/cancellationPolicy.js";
 import mongoose from "mongoose";
 import { claimProof } from "../services/paymentProof.js";
@@ -23,6 +24,8 @@ import { User } from "../models/user.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
 import { Room } from "../models/room.schema.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
+import { Refund } from "../models/refund.model.js";
+import { cancellationRefundView } from "../services/paymentRefunds.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { uploadToCloudinary } from "../middleware/upload.js";
 import { emitToHotel, emitToUser } from "../config/socket.js";
@@ -135,8 +138,7 @@ export const getDashboardOverview = asyncHandler(async (req, res) => {
             isCheckedIn: activeBooking.status === "Checked-In",
             nightsLeft,
             // The whole stay; Extend Stay's "Total Nights" adds to it
-            durationNights: activeBooking.durationNights ||
-              Math.max(1, Math.ceil((new Date(activeBooking.checkOut) - new Date(activeBooking.checkIn)) / (1000 * 60 * 60 * 24))),
+            durationNights: activeBooking.durationNights || stayNights(activeBooking.checkIn, activeBooking.checkOut),
           }
         : null,
       pastBookingsCount,
@@ -181,14 +183,51 @@ export const getUserBookings = asyncHandler(async (req, res) => {
     Booking.countDocuments(query),
   ]);
 
+  const hotelsByBooking = new Map(bookings.map(b => [String(b._id), String(b.hotel?._id ?? '')]));
+  const bookingIds = bookings.map(b => b._id);
+  const [cancellations, returns] = bookingIds.length ? await Promise.all([
+    Refund.find({ booking: { $in: bookingIds }, guest: { $in: [userId, null] } })
+      .select("booking hotel amount payer status refundMethod refundReference processedAt")
+      .sort({ requestedAt: -1, _id: -1 }).lean(),
+    PaymentTransaction.find({
+      booking: { $in: bookingIds }, type: "refund", order: null, diningSession: null, cancellationRefund: null,
+      status: { $in: ["refund-approved", "refund-failed", "refund-uncertain", "refunded"] },
+    }).select("booking hotel amount status payoutMethod payoutReference payoutRecordedAt")
+      .sort({ createdAt: -1, _id: -1 }).lean(),
+  ]) : [[], []];
+  const cancellationByBooking = new Map();
+  for (const refund of cancellations) {
+    const id = String(refund.booking);
+    if (hotelsByBooking.get(id) === String(refund.hotel) && !cancellationByBooking.has(id)) cancellationByBooking.set(id, refund);
+  }
+  const returnsByBooking = new Map();
+  for (const refund of returns) {
+    const id = String(refund.booking);
+    if (hotelsByBooking.get(id) !== String(refund.hotel)) continue;
+    if (!returnsByBooking.has(id)) returnsByBooking.set(id, []);
+    returnsByBooking.get(id).push({
+      id: refund._id,
+      amount: refund.amount,
+      status: refund.status === "refunded" ? "processed" : "approved",
+      ...(refund.status === "refunded" && {
+        method: refund.payoutMethod, reference: refund.payoutReference, processedAt: refund.payoutRecordedAt,
+      }),
+    });
+  }
+
   res.status(200).json({
     success: true,
     count: bookings.length,
     total,
     totalPages: Math.ceil(total / limit),
     currentPage: page,
-    // Each with the cancellation rule its refund follows.
-    data: bookings.map((b) => ({ ...b, cancellationRule: ruleForBooking(b) })),
+    data: bookings.map((b) => {
+      const id = String(b._id);
+      const record = cancellationByBooking.get(id);
+      const refund = record || b.status === "Cancelled" ? cancellationRefundView(record, b.cancellationRefund) : null;
+      if (refund && !record && !b.cancellationRefund && b.paymentStatus !== "unpaid") refund.status = "unavailable";
+      return { ...b, cancellationRule: ruleForBooking(b), refund, paymentRefunds: returnsByBooking.get(id) ?? [] };
+    }),
   });
 });
 
@@ -858,7 +897,7 @@ export const payOrder = asyncHandler(async (req, res) => {
         return res.status(400).json({ success: false, message: "Attach a screenshot of your payment so the hotel can check it." });
       }
       paymentResult = await processBankTransferPayment(paymentAmount, bankDetails);
-      if (paymentResult?.success) bankProof = await claimProof({ proofId: bankDetails.proofId, userId: req.user._id });
+      if (paymentResult?.success && (order || roomTab)) bankProof = await claimProof({ proofId: bankDetails.proofId, userId: req.user._id });
     }
 
     // Guard: if paymentResult wasn't set, reject
@@ -1005,27 +1044,24 @@ export const payOrder = asyncHandler(async (req, res) => {
           data: { transaction: { _id: txn._id, transactionId: txn.transactionId, amount: txn.amount, status: txn.status }, tab: { _id: roomTab._id, roomNumber: roomTab.roomNumber }, paymentMethod: "bank" },
         });
       } else {
-        // Invoice payment
-        const invoice = await Invoice.findById(targetId);
-        const hotelDoc = await Hotel.findById(invoice.hotel).select("company");
-
-        const txn = await PaymentTransaction.create({
-          hotel: invoice.hotel,
-          company: hotelDoc.company,
-          booking: invoice.booking,
-          invoice: invoice._id,
-          guest: invoice.guest || null,
-          type: "capture",
-          amount: paymentAmount,
-          currency: "NPR",
-          // See the identical comment on the order branch above.
-          method: "bank-transfer",
-          reference: paymentResult.bankDetails.transactionId,
-          ...(bankProof ? { proof: bankProof } : {}),
-          status: "pending", // Pending verification
-          processedBy: req.user._id,
-          processedByName: req.user.fullname,
-          notes: `Bank transfer from ${paymentResult.bankDetails.bankName} - Account: ${paymentResult.bankDetails.accountNumber} - Ref: ${paymentResult.bankDetails.transactionId}`,
+        // Serialize receipt submission with stay repricing and wallet checkout.
+        const { invoice, txn } = await mongoose.connection.transaction(async session => {
+          const invoice = await Invoice.findOneAndUpdate(
+            { _id: targetId, booking: { $in: bookingIds }, balance: paymentAmount, status: { $in: ["pending", "partial", "overdue"] } },
+            { $inc: { paymentLockVersion: 1 } }, { new: true, session },
+          );
+          if (!invoice || await PaymentTransaction.exists({ invoice: targetId, method: "bank-transfer", status: "pending" }).session(session)) {
+            throw Object.assign(new Error("The bill changed or a transfer is already under review. Keep your receipt and contact the hotel. Do not pay again."), { status: 409 });
+          }
+          const proof = await claimProof({ proofId: req.body.bankTransferDetails.proofId, userId: req.user._id, session });
+          const [txn] = await PaymentTransaction.create([{
+            hotel: invoice.hotel, company: invoice.company, booking: invoice.booking, invoice: invoice._id,
+            guest: invoice.guest || null, type: "capture", amount: paymentAmount, currency: "NPR",
+            method: "bank-transfer", reference: paymentResult.bankDetails.transactionId, proof,
+            status: "pending", processedBy: req.user._id, processedByName: req.user.fullname,
+            notes: `Bank transfer from ${paymentResult.bankDetails.bankName} - Account: ${paymentResult.bankDetails.accountNumber} - Ref: ${paymentResult.bankDetails.transactionId}`,
+          }], { session });
+          return { invoice, txn };
         });
 
         notifyDesk(invoice.hotel, {
@@ -1181,6 +1217,7 @@ export const payOrder = asyncHandler(async (req, res) => {
       throw new Error(paymentResult.message || 'Payment processing failed');
     }
   } catch (error) {
+    if (error.status === 409) return res.status(409).json({ success: false, message: error.message });
     console.error('Payment processing error:', error);
     Sentry.captureException(error, { tags: { feature: "guest-payment" } });
     

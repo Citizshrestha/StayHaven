@@ -14,11 +14,13 @@ const BOOKING_TYPES = ['booking_confirmed', 'booking_cancelled', 'booking_remind
 const PAYMENT_TYPES = ['payment_received', 'payment_failed', 'bill_received'];
 
 export const payloadOf = (n) => (n?.payload && typeof n.payload === 'object' && !Array.isArray(n.payload) ? n.payload : {});
+export const isWalletReview = (n) => n?.type === 'system' && Boolean(payloadOf(n).paymentAttemptId);
 
 /** Which bell tab a notification is listed under (every notification has one). */
 export function notificationGroup(n) {
   const p = payloadOf(n);
   if (n?.type === 'booking_cancelled' && p.refundId) return 'payment';
+  if (isWalletReview(n)) return 'payment';
   if (REQUEST_TYPES.includes(n?.type)) return 'request';
   if (BOOKING_TYPES.includes(n?.type)) return 'booking';
   if (PAYMENT_TYPES.includes(n?.type)) return 'payment';

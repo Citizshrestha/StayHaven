@@ -107,7 +107,7 @@ docker compose -f docker-compose.dev.yml up --build
    - Strong `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD` and matching `MONGODB_URI` (or MongoDB Atlas URI). For the bundled MongoDB the URI must end in `?authSource=admin&replicaSet=rs0`
 
 > **Transactions need a replica set.** Wallet payments, desk payments, check-in and refunds use multi-document transactions, so the bundled MongoDB runs as a single-node replica set (`rs0`) with authentication. Its key file is created once in the config volume by `docker/mongo/replica-entrypoint.sh`, and the healthcheck (`docker/mongo/replica-health.js`) initiates the set on first start and turns healthy only once the node is a writable primary; the API waits for that. An external `MONGODB_URI` (Atlas or your own replica set) is used as-is. The API refuses a standalone MongoDB in production. To connect from the host machine, add `directConnection=true` to the URI.
-   - HTTPS origins for `CLIENT_URL`, `FRONTEND_URL`, and `VITE_API_BASE_URL`
+   - HTTPS origins for `CLIENT_URL`, `FRONTEND_URL`, and `VITE_API_BASE_URL`. Use the website origin for all three when Nginx proxies the API.
    - Live payment keys (Khalti, eSewa)
 2. Start the stack behind your TLS reverse proxy (Caddy, Traefik, Nginx + Certbot, or cloud load balancer):
 
@@ -115,7 +115,16 @@ docker compose -f docker-compose.dev.yml up --build
 docker compose -f docker-compose.prod.yml --env-file .env.docker.prod up -d --build
 ```
 
-> Both `vite.config.js` (`config/productionBuild.mjs`) and `backend/utils/envValidator.js` enforce fail-fast production checks: builds reject `localhost` and plain `http://` API URLs unless explicitly overridden.
+### Browser connections
+
+| Deployment | `VITE_API_BASE_URL` | Routing |
+|---|---|---|
+| Same host (preferred) | `https://stay.example.com` | The browser calls the website. Nginx forwards `/api/` and `/socket.io/` to the backend container. Forward WebSocket upgrades through the outer TLS proxy. |
+| Separate API host | `https://api.example.com` | The browser calls the API directly. Keep `CLIENT_URL` and `FRONTEND_URL` set to the website origin and serve the API over HTTPS. |
+
+Leave `VITE_API_URL` and `VITE_SOCKET_URL` unset for both defaults. A custom REST path must use the same origin as `VITE_API_BASE_URL`. If Socket.IO runs separately, set `VITE_SOCKET_URL` to its exact HTTPS origin. The build includes that host for HTTPS polling and WSS connections.
+
+The Docker builder generates both Nginx Content Security Policy headers from the validated browser URLs. Rebuild the image after changing them. Runtime `BACKEND_HOST` and `BACKEND_PORT` only configure the internal proxy. Production builds reject wildcard hosts, localhost and plain HTTP. The local sandbox override is for testing only.
 
 ---
 

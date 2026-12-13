@@ -354,7 +354,7 @@ const DashboardView = () => {
             {[
               ['Check-in', formatDate(activeBooking.checkIn, { day: 'numeric', month: 'short' })],
               ['Check-out', formatDate(activeBooking.checkOut, { day: 'numeric', month: 'short' })],
-              ['Nights', nightsBetween(activeBooking.checkIn, activeBooking.checkOut)],
+              ['Nights', activeBooking.durationNights || nightsBetween(activeBooking.checkIn, activeBooking.checkOut)],
             ].map(([label, value]) => (
               <div key={label} className="rounded-(--g-radius-md) bg-white/15 border border-white/20 px-3 py-2.5 min-w-0">
                 <dt className="g-label text-white/90">{label}</dt>
