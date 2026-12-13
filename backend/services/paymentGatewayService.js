@@ -183,6 +183,15 @@ function urls(config) {
   return result;
 }
 
+class GatewayUnavailable extends Error {
+  constructor(response) {
+    super("Payment gateway rejected the request");
+    const value = response.headers?.get("retry-after")?.trim();
+    const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+    this.retryAfterMs = Math.min(48 * 3600000, delay > 0 ? delay : response.status === 429 ? 60000 : 0);
+  }
+}
+
 async function requestJson(url, options = {}) {
   const controller = new AbortController();
   let timer;
@@ -190,6 +199,10 @@ async function requestJson(url, options = {}) {
     return await Promise.race([
       (async () => {
         const response = await fetch(url, { ...options, redirect: "error", signal: controller.signal });
+        if (response.status === 429 || response.status >= 500) {
+          response.body?.cancel().catch(() => {});
+          throw new GatewayUnavailable(response);
+        }
         const data = await response.json();
         if (!isRecord(data)) throw new Error();
         return { status: response.status, data };
@@ -201,7 +214,8 @@ async function requestJson(url, options = {}) {
         }, TIMEOUT_MS);
       }),
     ]);
-  } catch {
+  } catch (error) {
+    if (error instanceof GatewayUnavailable) throw error;
     // Never propagate provider bodies, URLs, request headers or original errors.
     fail("Payment gateway request failed");
   } finally { clearTimeout(timer); }
@@ -316,7 +330,8 @@ export async function verifyKhaltiPayment(pidx, expected = {}, credentials) {
   const { status, data } = await postKhalti(config, "/epayment/lookup/", { pidx });
   // Khalti documents these terminal lookup states with HTTP 400.
   if (!(status === 400 && ["Expired", "User canceled"].includes(data.status))) requireSuccess(status);
-  if (data.pidx !== pidx || !KHALTI_STATUSES.has(data.status) ||
+  if (data.pidx !== pidx) throw Object.assign(new Error("Invalid gateway response"), { code: "GATEWAY_MISMATCH" });
+  if (!KHALTI_STATUSES.has(data.status) ||
       typeof data.refunded !== "boolean") fail("Invalid gateway response");
   const paisa = paisaInteger(data.total_amount);
   const fee = paisaInteger(data.fee, true);
@@ -330,6 +345,8 @@ export async function verifyKhaltiPayment(pidx, expected = {}, credentials) {
   };
   return {
     status: data.status, transactionId, pidx, totalAmount: paisa / 100,
+    ...(data.currency !== undefined && { currency: data.currency }),
+    ...(data.purchase_order_id !== undefined && { merchantReference: data.purchase_order_id }),
     fee: fee / 100, refunded: data.refunded, raw,
   };
 }
@@ -472,15 +489,17 @@ export async function checkEsewaTransactionStatus(transactionUuid, totalAmount, 
   }).toString();
   const { status, data } = await requestJson(url.href);
   requireSuccess(status);
-  if (!ESEWA_STATUSES.has(data.status) || data.transaction_uuid !== transactionUuid ||
+  if (!ESEWA_STATUSES.has(data.status)) fail("Payment details mismatch");
+  if (data.transaction_uuid !== transactionUuid ||
       data.product_code !== config.productCode || toPaisa(data.total_amount) !== paisa) {
-    fail("Payment details mismatch");
+    throw Object.assign(new Error("Payment details mismatch"), { code: "GATEWAY_MISMATCH" });
   }
   const refId = data.ref_id == null ? null : reference(data.ref_id);
   if ((data.status === "COMPLETE" && !refId) ||
       (expected.refId !== undefined && refId !== expected.refId)) fail("Payment reference mismatch");
   return {
     status: data.status, refId, productCode: config.productCode,
+    ...(data.currency !== undefined && { currency: data.currency }),
     transactionUuid, totalAmount: paisa / 100,
   };
 }

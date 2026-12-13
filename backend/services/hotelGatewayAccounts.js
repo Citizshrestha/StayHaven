@@ -109,8 +109,9 @@ export async function accountForNewPayment(hotelId, gateway) {
 }
 
 /** Keys of the exact account a payment was started with (even if since replaced). */
-export async function credentialsForAccount(accountId) {
-  const acc = await HotelGatewayAccount.findById(accountId).select('+secret').lean();
+export async function credentialsForAccount(accountId, attempt) {
+  const { hotel, gateway, environment } = attempt;
+  const acc = await HotelGatewayAccount.findOne({ _id: accountId, hotel, gateway, environment }).select('+secret').lean();
   if (!acc) throw new Error('Payment account record is missing');
   return credentialsOf(acc);
 }

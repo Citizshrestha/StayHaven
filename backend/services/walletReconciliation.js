@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { WalletPaymentAttempt as Attempt } from '../models/walletPaymentAttempt.schema.js';
-import { MembershipPurchase } from '../models/membershipPurchase.schema.js';
+import { claimVerification, concurrency, gateways, unconfirmed as UNCONFIRMED, walletOps } from './walletVerification.js';
+import { monitorWallet } from './walletMonitoring.js';
 import { Hotel } from '../models/hotel.schema.js';
 import { createNotificationInternal, findSuperadminRecipients } from '../controllers/notificationController.js';
-import { reconcilePayment } from './walletPaymentService.js';
+import { ensureWalletIndexes, verifyClaim } from './walletPaymentService.js';
 import { expireDueMemberships, sendMembershipConfirmation } from './membershipService.js';
 import { hotelBillingTick } from './hotelBillingService.js';
 import { guestReminderTick } from './guestReminders.js';
@@ -20,60 +21,42 @@ import { releaseOverdueStays } from './overdueStays.js';
 import { emailConfigured } from '../config/nodemailer.js';
 
 const logger = createLogger('WalletReconciliation');
-const REVIEW_AFTER_MS = 48 * 3600000;
-const UNCONFIRMED = 'verification_unresolved_after_48h';
-const unresolved = ['initiated', 'pending'];
-
-async function queueUnconfirmedReview(attempt) {
-  // A callback can settle the payment during the lookup. Never overwrite its result
-  // or release the active target while the provider outcome is unknown.
-  const changed = await mongoose.connection.transaction(async session => {
-    const result = await Attempt.updateOne(
-      { _id: attempt._id, status: { $in: unresolved } },
-      { $set: { status: 'review', reviewReason: UNCONFIRMED, notificationPending: true }, $unset: { nextCheckAt: 1 } },
-      { session },
-    );
-    if (!result.modifiedCount) return false;
-    if (attempt.targetType === 'membership') {
-      await MembershipPurchase.updateOne(
-        { _id: attempt.targetId, paymentAttempt: attempt._id, status: 'pending_payment' },
-        { $set: { status: 'review', reviewReason: UNCONFIRMED, paymentReference: attempt.providerReference } },
-        { session },
-      );
-    }
-    return true;
-  });
-  if (changed) logger.warn('Wallet payment needs merchant reconciliation', { attemptId: String(attempt._id) });
-}
-
-// Durable attempts are the queue. A conditional lease also works with multiple servers.
-export async function reconcileWalletBatch() {
+export async function reconcileGateway(gateway, signal, limit = 50) {
   if (mongoose.connection.readyState !== 1) return;
-  for (let i = 0; i < 20; i++) {
-    const attempt = await Attempt.findOneAndUpdate({
-      status: { $in: unresolved }, nextCheckAt: { $lte: new Date() },
-    }, { $set: { nextCheckAt: new Date(Date.now() + 5 * 60000) } }, { new: true, sort: { nextCheckAt: 1 } });
-    if (!attempt) break;
-    try {
-      const result = await reconcilePayment(String(attempt._id));
-      if (!unresolved.includes(result.status)) continue;
-    } catch {
-      logger.warn('Wallet verification unavailable', { attemptId: String(attempt._id) });
-    }
-    // The same deadline applies to inconclusive replies and provider outages.
-    if (Date.now() - attempt.createdAt.getTime() >= REVIEW_AFTER_MS) {
-      await queueUnconfirmedReview(attempt);
+  await ensureWalletIndexes();
+  let remaining = limit;
+  let paused = false;
+  async function worker() {
+    while (!signal?.aborted && !paused && remaining-- > 0) {
+      const attempt = await claimVerification({ gateway });
+      if (!attempt) return;
+      try {
+        await verifyClaim(attempt);
+      } catch (error) {
+        if (error.busy || error.retryAfterMs) paused = true;
+        else if (error.name === 'MongoServerError') throw error;
+      }
     }
   }
+  const workers = await Promise.allSettled(Array.from({ length: concurrency(gateway) }, worker));
+  const failed = workers.find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
+  await walletOps.updateOne({ _id: gateway }, { $currentDate: { lastSuccessAt: true } }, { upsert: true });
+}
+
+// One-shot drain for callers that also want notification delivery.
+export async function reconcileWalletBatch({ perGateway = 50 } = {}) {
+  if (mongoose.connection.readyState !== 1) return;
+  await Promise.all(gateways.map(gateway => reconcileGateway(gateway, undefined, perGateway)));
   await deliverWalletNotifications();
-  try { await expireDueMemberships(); } catch { logger.warn('Membership expiry sweep will retry'); }
-  // Unpaid online bookings whose payment window ended give their dates back.
-  try { await releaseExpiredHolds(); } catch { logger.warn('Booking hold sweep will retry'); }
+  await expireDueMemberships();
+  await releaseExpiredHolds();
 }
 
 const TARGET_WORDS = { booking: 'booking', order: 'food order', invoice: 'bill', tab: 'room service bill' };
 
 async function notifyUnconfirmedPayment(attempt, channel) {
+  const when = attempt.reviewReason === UNCONFIRMED ? ' after 48 hours' : '';
   const membership = attempt.targetType === 'membership';
   const hotel = membership ? null : await Hotel.findById(attempt.hotel).select('_id owner').lean();
   const recipients = membership
@@ -88,7 +71,7 @@ async function notifyUnconfirmedPayment(attempt, channel) {
       userId, type: 'system', priority: 'high',
       title: `Unconfirmed ${provider} payment of ${deskMoney(attempt.amountPaisa / 100)}`,
       actionUrl: membership ? '/member-management' : undefined,
-      message: `The ${provider} payment for this ${membership ? 'membership' : TARGET_WORDS[attempt.targetType]} is still unconfirmed after 48 hours. Check reference ${attempt.providerReference || attempt.merchantReference} with ${provider} before collecting or returning any money.`,
+      message: `The ${provider} payment for this ${membership ? 'membership' : TARGET_WORDS[attempt.targetType]} is unconfirmed${when}. Check reference ${attempt.providerReference || attempt.merchantReference} with ${provider} before collecting or returning any money.`,
       payload: {
         paymentAttemptId: String(attempt._id), [`${attempt.targetType}Id`]: String(attempt.targetId),
         ...(hotel && { hotelId: String(hotel._id), view: 'billing' }),
@@ -168,7 +151,7 @@ export async function deliverWalletNotification(attemptOrId) {
       [`${attempt.targetType}Id`]: String(attempt.targetId),
       status: attempt.status,
     };
-    if (attempt.status === 'review' && attempt.reviewReason === UNCONFIRMED) {
+    if (attempt.status === 'review' && attempt.reviewReason && !attempt.verifiedAt) {
       await notifyUnconfirmedPayment(attempt, channel);
       if (attempt.hotel) await channel('hotel-socket', () => emitToHotel(String(attempt.hotel), 'payment-review-required', event));
       else await channel('guest-socket', () => emitToUser(String(attempt.user), 'payment-review-required', event));
@@ -203,10 +186,10 @@ export async function deliverWalletNotification(attemptOrId) {
       { $set: { notificationPending: false }, $unset: { notificationClaimId: 1, notificationClaimUntil: 1 } },
     );
     return done.matchedCount === 1;
-  } catch (err) {
+  } catch {
     // Let the next run retry now rather than after the lease (only if still ours).
     await Attempt.updateOne({ _id: attempt._id, notificationClaimId: claimId }, { $unset: { notificationClaimId: 1, notificationClaimUntil: 1 } }).catch(() => {});
-    logger.warn('Wallet notification will retry', { attemptId: String(attempt._id), reason: err?.message });
+    logger.warn('Wallet notification will retry', { attemptId: String(attempt._id) });
     return false;
   }
 }
@@ -219,25 +202,35 @@ export async function deliverWalletNotifications() {
 }
 
 export function startWalletReconciliation() {
-  let running = false;
-  const timer = setInterval(async () => {
-    if (running) return;
-    running = true;
-    try { await retryPendingAudits(); }
-    catch { logger.error('Cannot read pending audits. Check MongoDB access and the pendingaudits backlog.'); }
-    try { await reconcileWalletBatch(); }
-    catch { logger.error('Wallet reconciliation batch failed; next interval will retry'); }
-    // Monthly StayHaven bills to hotels: generation, emails and reminders.
-    try { await hotelBillingTick(); }
-    catch (err) { logger.error('Hotel billing run failed; next interval will retry', { reason: err?.message }); }
-    // Stay reminder emails to guests (before arrival, check-out day, after the stay).
-    try { await guestReminderTick(); }
-    catch (err) { logger.error('Guest reminder run failed; next interval will retry', { reason: err?.message }); }
-    // Stays still checked in after their check-out date: check out, free the room.
-    try { await releaseOverdueStays(); }
-    catch (err) { logger.error('Overdue stay release failed; next interval will retry', { reason: err?.message }); }
-    finally { running = false; }
-  }, 60000);
-  timer.unref();
-  return () => clearInterval(timer);
+  const controller = new AbortController();
+  const timers = [];
+  const active = new Set();
+  function schedule(name, job, interval = 60000) {
+    let running;
+    const timer = setInterval(() => {
+      if (running || mongoose.connection.readyState !== 1 || controller.signal.aborted) return;
+      running = Promise.resolve().then(job)
+        .catch(() => logger.error('Background job failed, will retry', { job: name }))
+        .finally(() => { active.delete(running); running = null; });
+      active.add(running);
+    }, interval);
+    timer.unref();
+    timers.push(timer);
+  }
+  for (const gateway of gateways) {
+    schedule(gateway, () => reconcileGateway(gateway, controller.signal), 2000);
+  }
+  schedule('wallet notices', deliverWalletNotifications, 2000);
+  schedule('wallet monitoring', monitorWallet);
+  schedule('pending audits', retryPendingAudits);
+  schedule('membership expiry', expireDueMemberships);
+  schedule('booking holds', releaseExpiredHolds);
+  schedule('hotel billing', hotelBillingTick);
+  schedule('guest reminders', guestReminderTick);
+  schedule('overdue stays', releaseOverdueStays);
+  return () => {
+    controller.abort();
+    timers.forEach(clearInterval);
+    return Promise.allSettled(active);
+  };
 }

@@ -516,8 +516,9 @@ const gracefulShutdown = (reason, exitCode = 0) => {
   // Guarded: this runs from the uncaughtException path too, where the process
   // may be mid-startup and the timer never installed. A throw here would mask
   // the original error and skip the rest of the shutdown.
+  let walletDrain;
   try {
-    stopWalletReconciliation?.();
+    walletDrain = stopWalletReconciliation?.();
   } catch (err) {
     logger.error("Error stopping wallet reconciliation", { error: err.message });
   }
@@ -530,7 +531,7 @@ const gracefulShutdown = (reason, exitCode = 0) => {
   const forceExitTimer = setTimeout(() => {
     logger.error("Graceful shutdown timed out — forcing exit");
     process.exit(1);
-  }, 10000);
+  }, 20000);
   forceExitTimer.unref();
 
   // Whether the HTTP server ever bound. Checked up front because socket.io's
@@ -593,6 +594,7 @@ const gracefulShutdown = (reason, exitCode = 0) => {
 
   closeSocketIo()
     .then(closeHttpServer)
+    .then(() => walletDrain)
     .then(stopRateLimits)
     .then(closeMongo)
     .finally(() => {

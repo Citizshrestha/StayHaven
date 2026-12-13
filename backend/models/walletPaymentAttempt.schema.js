@@ -31,6 +31,8 @@ const schema = new mongoose.Schema({
   expiresAt: { type: Date, required: true },
   verifiedAt: Date,
   nextCheckAt: { type: Date, default: Date.now },
+  // While claimed, nextCheckAt is the lease expiry, keeping recovery on the due index.
+  verificationClaimId: String,
   lastCheckedAt: Date,
   checkCount: { type: Number, default: 0 },
   reviewReason: String,
@@ -47,6 +49,8 @@ schema.index({ gateway: 1, environment: 1, providerReference: 1 }, { unique: tru
 schema.index({ gateway: 1, environment: 1, providerTransactionId: 1 }, { unique: true, partialFilterExpression: { providerTransactionId: { $type: 'string' } } });
 schema.index({ activeTarget: 1 }, { unique: true, partialFilterExpression: { activeTarget: { $type: 'string' } } });
 schema.index({ status: 1, nextCheckAt: 1 });
+schema.index({ gateway: 1, status: 1, nextCheckAt: 1, _id: 1 });
+schema.index({ status: 1, createdAt: 1 });
 schema.index({ targetId: 1, targetType: 1, status: 1 });
 schema.index({ notificationPending: 1, notificationClaimUntil: 1 }, { partialFilterExpression: { notificationPending: true } });
 export const WalletPaymentAttempt = mongoose.model('WalletPaymentAttempt', schema);

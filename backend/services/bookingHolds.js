@@ -25,7 +25,7 @@ export async function bookingsWithMoneyInFlight(bookings) {
     PaymentTransaction.find({ booking: { $in: ids }, status: "pending" }).select("booking").lean(),
     Attempt.find({
       targetType: "booking", targetId: { $in: ids }, status: { $in: UNRESOLVED_WALLET },
-      $or: [{ providerReference: { $type: "string" } }, { status: "review" }],
+      $or: [{ providerReference: { $type: "string" } }, { initiationStartedAt: { $type: "date" } }, { status: "review" }],
     }).select("targetId").lean(),
   ]);
   transfers.forEach((t) => busy.add(String(t.booking)));
@@ -60,7 +60,7 @@ export async function releaseExpiredHolds({ filter = {}, graceMs = HOLD_SWEEP_GR
   );
   // Wallet attempts never sent to the gateway stop pointing at the booking.
   await Attempt.updateMany(
-    { targetType: "booking", targetId: { $in: release }, status: "initiated", providerReference: { $exists: false } },
+    { targetType: "booking", targetId: { $in: release }, status: "initiated", providerReference: { $exists: false }, initiationStartedAt: null },
     { $set: { status: "expired" }, $unset: { activeTarget: 1 } },
   );
   if (result.modifiedCount) logger.info("Released unpaid booking holds", { count: result.modifiedCount });

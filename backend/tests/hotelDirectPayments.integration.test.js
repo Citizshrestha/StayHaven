@@ -45,7 +45,7 @@ function installKhalti() {
     }
     if (url.hostname === 'rc.esewa.com.np') {
       const uuid = url.searchParams.get('transaction_uuid');
-      if (state.esewa === 'NOT_FOUND') return reply(200, { status: 'NOT_FOUND', ref_id: null, transaction_uuid: uuid, product_code: url.searchParams.get('product_code'), total_amount: Number(url.searchParams.get('total_amount')) });
+      if (state.esewa !== 'COMPLETE') return reply(200, { status: state.esewa, ref_id: null, transaction_uuid: uuid, product_code: url.searchParams.get('product_code'), total_amount: Number(url.searchParams.get('total_amount')) });
       return reply(200, { status: 'COMPLETE', ref_id: `esewa-${uuid}`, transaction_uuid: uuid, product_code: url.searchParams.get('product_code'), total_amount: Number(url.searchParams.get('total_amount')) });
     }
     throw new Error(`Blocked network call ${url.href}`);
@@ -54,6 +54,12 @@ function installKhalti() {
 }
 
 test('guests pay hotels directly; StayHaven bills commission; hotels return refunds', { timeout: 600000 }, async (t) => {
+  const oldAccess = process.env.JWT_ACCESS_SECRET;
+  process.env.JWT_ACCESS_SECRET = randomUUID();
+  t.after(() => {
+    if (oldAccess === undefined) delete process.env.JWT_ACCESS_SECRET;
+    else process.env.JWT_ACCESS_SECRET = oldAccess;
+  });
   await withEphemeralWalletDatabase(async (db) => {
     const khalti = installKhalti();
     try {
@@ -412,6 +418,27 @@ test('guests pay hotels directly; StayHaven bills commission; hotels return refu
           assert.equal(await Booking.countDocuments({ status: 'Pending' }), 1);
         } finally {
           khalti.state.lookup = 'Completed';
+        }
+      });
+
+      await t.test('an ambiguous eSewa result blocks a replacement checkout and alerts the desk', async () => {
+        const f = await fresh();
+        await connect(f, 'esewa', { secretKey: HOTEL_ESEWA_SECRET, productCode: 'HOTELCODE1' });
+        const args = { user: f.user, body: { ...f.body, paymentMethod: 'esewa' }, idempotencyKey: randomUUID() };
+        const first = await service.createWalletBooking(args);
+        khalti.state.esewa = 'AMBIGUOUS';
+        try {
+          const retry = await service.createWalletBooking(args);
+          assert.equal(retry.paymentAttemptId, first.paymentAttemptId);
+          assert.equal(retry.requiresRedirect, false);
+          assert.equal(retry.status, 'review');
+          const attempt = await Attempt.findById(first.paymentAttemptId);
+          assert.equal(attempt.activeTarget, 'booking:' + attempt.targetId);
+          assert.equal(attempt.notificationPending, true);
+          assert.equal(await Attempt.countDocuments(), 1);
+          assert.equal(await PaymentTransaction.countDocuments(), 0);
+        } finally {
+          khalti.state.esewa = 'COMPLETE';
         }
       });
 

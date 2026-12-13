@@ -196,8 +196,9 @@ test('memberships against an owned ephemeral replica set', { timeout: 600000 }, 
         assert.equal(held.status, 'review');
         assert.equal(await members.getMemberDiscount(user._id), null);
         await assert.rejects(buy(user, gold), /already in progress|needs review/);
-        // The mismatch happens before the purchase is touched, so it stays waiting. A person settles it.
-        await Purchase.updateOne({ user: user._id }, { $set: { status: 'review', reviewReason: 'gateway_identity_or_amount_mismatch' } });
+        const purchase = await Purchase.findById(attempt.targetId);
+        assert.equal(purchase.status, 'review');
+        assert.equal(purchase.reviewReason, 'gateway_identity_or_amount_mismatch');
         await assert.rejects(buy(user, gold), /needs review/);
         await assert.rejects(members.resolveReviewPurchase(String((await Purchase.findOne({ user: user._id }))._id), admin._id, 'activate', ''), /short note/);
         const out = await members.resolveReviewPurchase(String((await Purchase.findOne({ user: user._id }))._id), admin._id, 'activate', 'Checked Khalti dashboard');

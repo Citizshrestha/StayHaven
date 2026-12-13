@@ -2,6 +2,8 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 import { Booking } from '../models/booking.schema.js';
+import { asyncHandler } from '../middleware/errorHandler.js';
+import { walletHealth } from '../services/walletMonitoring.js';
 import {
   getDashboardMetrics,
   getRecentBookings,
@@ -21,6 +23,11 @@ const router = express.Router();
 // Apply authentication and superadmin role check to all routes
 router.use(protect);
 router.use(authorize('superadmin'));
+
+router.get('/wallet/health', asyncHandler(async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ success: true, data: await walletHealth() });
+}));
 
 // ═══════════════════════════════════════════
 // Dashboard & Analytics

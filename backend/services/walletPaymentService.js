@@ -22,9 +22,9 @@ import { initiateKhaltiPayment, generateEsewaPaymentData, verifyKhaltiPayment, c
 import { accountForNewPayment, credentialsForAccount } from './hotelGatewayAccounts.js';
 import { pickFreeRoom } from './roomAssignment.js';
 import { createLogger } from '../utils/logger.js';
+import { claimVerification, lookupWithLimit, markReview, nextCheck, owned, reviewAfter, reviewClaim, unconfirmed, unresolved } from './walletVerification.js';
 
 const logger = createLogger('WalletPaymentService');
-const unresolved = ['initiated', 'pending'];
 const same = (a, b) => String(a) === String(b);
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const environment = gateway => gatewayEnvironment(gateway) || 'production';
@@ -33,10 +33,10 @@ const environment = gateway => gatewayEnvironment(gateway) || 'production';
 export const collectorOf = attempt => attempt?.collector || (attempt?.gatewayAccount ? 'hotel' : 'stayhaven');
 // Keys for an attempt: the hotel's own account it started with, else StayHaven's.
 async function attemptCredentials(attempt) {
-  if (!attempt.gatewayAccount) return undefined;
-  try { return await credentialsForAccount(attempt.gatewayAccount); }
-  catch (error) {
-    logger.error('Hotel payment account keys unavailable', { attemptId: String(attempt._id), reason: error?.message });
+  if (!attempt.gatewayAccount && collectorOf(attempt) === 'stayhaven') return undefined;
+  try { return await credentialsForAccount(attempt.gatewayAccount, attempt); }
+  catch {
+    logger.error('Hotel payment account keys unavailable', { attemptId: String(attempt._id) });
     throw new AppError('This hotel\'s payment account cannot be reached right now. Try again later or choose another way to pay.', 503);
   }
 }
@@ -125,6 +125,9 @@ export async function releaseOwnWalletHolds({ userId, hotelId, start, end } = {}
   }
   let released = 0;
   for (const hold of settled) {
+    if (await Attempt.exists({ targetType: 'booking', targetId: hold._id, status: 'review' })) {
+      throw new AppError('Your earlier payment needs review before another checkout.', 409);
+    }
     const attempt = await Attempt.findOne({ targetType: 'booking', targetId: hold._id, status: { $in: unresolved } });
     if (attempt?.providerReference) {
       let checked;
@@ -134,10 +137,13 @@ export async function releaseOwnWalletHolds({ userId, hotelId, start, end } = {}
       if (['succeeded', 'review'].includes(checked.status)) {
         throw new AppError('You already paid for a room at this hotel for these dates. Find it in My bookings.', 409);
       }
+    } else if (attempt?.initiationStartedAt) {
+      throw new AppError('Your earlier payment is still being checked.', 409);
     } else if (attempt) {
       // Never reached Khalti / eSewa, so no money can be in flight.
-      await Attempt.updateOne({ _id: attempt._id, status: { $in: unresolved }, providerReference: { $exists: false } },
+      const releasedAttempt = await Attempt.updateOne({ _id: attempt._id, status: { $in: unresolved }, initiationStartedAt: null, providerReference: { $exists: false } },
         { $set: { status: 'failed', reviewReason: 'replaced_by_new_checkout' }, $unset: { activeTarget: 1 } });
+      if (!releasedAttempt.modifiedCount) throw new AppError('Your earlier payment is still being checked.', 409);
     }
     const result = await Booking.updateOne({ _id: hold._id, status: 'Pending', paymentStatus: 'unpaid' },
       { $set: { status: 'Cancelled', cancellationReason: 'Guest started a new checkout', cancelledAt: new Date() } });
@@ -360,7 +366,7 @@ async function initiateAttempt(attempt, customer) {
   // Open the hotel's keys first: if they can't be read, nothing reaches the gateway.
   const credentials = await attemptCredentials(attempt);
   // A crashed/timed-out initiate may already exist at the provider. Never repeat it blindly.
-  const claimed = await Attempt.findOneAndUpdate({ _id: attempt._id, initiationStartedAt: { $exists: false } }, { $set: { initiationStartedAt: new Date() } }, { new: true });
+  const claimed = await Attempt.findOneAndUpdate({ _id: attempt._id, status: { $in: unresolved }, initiationStartedAt: { $exists: false } }, { $set: { initiationStartedAt: new Date() } }, { new: true });
   if (!claimed) return checkoutResult(await Attempt.findById(attempt._id).select('+checkout'));
   try {
     let checkout; let providerReference; let merchantProductCode; let expiresAt = claimed.expiresAt;
@@ -376,7 +382,7 @@ async function initiateAttempt(attempt, customer) {
       checkout = { requiresRedirect: true, redirectType: 'form-post', formUrl: data.formUrl, formData: data.formData };
     }
     const result = await transaction(async session => {
-      const updated = await Attempt.findOneAndUpdate({ _id: claimed._id, status: { $in: unresolved } }, { $set: { checkout, providerReference, merchantProductCode, expiresAt, status: 'pending', nextCheckAt: new Date(Date.now() + 60000) } }, { new: true, session }).select('+checkout');
+      const updated = await Attempt.findOneAndUpdate({ _id: claimed._id, status: { $in: unresolved } }, { $unset: { verificationClaimId: 1 }, $set: { checkout, providerReference, merchantProductCode, expiresAt, status: 'pending', nextCheckAt: new Date(Date.now() + 60000) } }, { new: true, session }).select('+checkout');
       if (claimed.targetType === 'booking') await Booking.updateOne({ _id: claimed.targetId }, { $set: { paymentReference: providerReference, paymentHoldExpiresAt: expiresAt } }, { session });
       return updated;
     });
@@ -392,9 +398,9 @@ async function initiateAttempt(attempt, customer) {
     }
     // No false "failed" if the request reached the wallet but its response was lost.
     logger.warn('Wallet payment initiation unconfirmed', {
-      attemptId: String(claimed._id), gateway: claimed.gateway, targetType: claimed.targetType, reason: error?.message,
+      attemptId: String(claimed._id), gateway: claimed.gateway, targetType: claimed.targetType,
     });
-    await Attempt.updateOne({ _id: claimed._id, status: { $in: unresolved } }, { $set: { status: 'pending', reviewReason: 'initiation_unconfirmed', nextCheckAt: new Date(Date.now() + 60000) } });
+    await Attempt.updateOne({ _id: claimed._id, status: { $in: unresolved } }, { $unset: { verificationClaimId: 1 }, $set: { status: 'pending', reviewReason: 'initiation_unconfirmed', nextCheckAt: new Date(Date.now() + 60000) } });
     return { success: true, paymentAttemptId: String(claimed._id), requiresStatusCheck: true, status: 'pending', message: 'Payment initiation could not be confirmed. Check payment status before trying again.' };
   }
 }
@@ -411,56 +417,91 @@ export function publicAttempt(attempt) {
 
 export async function reconcilePayment(attemptId) {
   objectId(String(attemptId));
-  const attempt = await Attempt.findById(attemptId);
-  if (!attempt) throw new AppError('Payment not found', 404);
-  if (!unresolved.includes(attempt.status)) return attempt;
-  if (environment(attempt.gateway) !== attempt.environment) throw new AppError('Payment environment changed; merchant reconciliation is required', 409);
-  if (!attempt.providerReference) {
-    // Once an uninitiated attempt's hold expires, release activeTarget so the guest can pay again.
-    if (attempt.expiresAt && attempt.expiresAt < new Date()) {
-      const expired = await Attempt.findOneAndUpdate(
-        { _id: attempt._id, status: { $in: unresolved }, providerReference: { $exists: false } },
-        { $set: { status: 'expired' }, $unset: { activeTarget: 1 } },
-        { new: true },
-      );
-      if (expired) return expired;
+  const claimed = await claimVerification({ id: attemptId });
+  if (claimed) return verifyClaim(claimed);
+  const current = await Attempt.findById(attemptId);
+  if (!current) throw new AppError('Payment not found', 404);
+  // Reopening checkout requires an actual lookup, never treat contention as unpaid.
+  if (unresolved.includes(current.status)) throw new AppError('Payment verification in progress', 409);
+  return current;
+}
+
+export async function verifyClaim(attempt) {
+  const { _id: id, verificationClaimId: token } = attempt;
+  let failure;
+  try {
+    if (environment(attempt.gateway) !== attempt.environment) throw new AppError('Payment environment changed', 409);
+    if (attempt.providerReference) {
+      const credentials = await attemptCredentials(attempt);
+      const verified = await lookupWithLimit(attempt, () => attempt.gateway === 'khalti'
+        ? verifyKhaltiPayment(attempt.providerReference, {}, credentials)
+        : checkEsewaTransactionStatus(attempt.providerReference, attempt.amountPaisa / 100, {}, credentials));
+      return await finalizeVerifiedPayment(id, verified, token);
     }
-    return attempt;
+    if (!attempt.initiationStartedAt && attempt.expiresAt < new Date()) {
+      return await Attempt.findOneAndUpdate({ ...owned(id, token), initiationStartedAt: null, providerReference: null },
+        { $set: { status: 'expired' }, $unset: { verificationClaimId: 1, activeTarget: 1, nextCheckAt: 1 } },
+        { returnDocument: 'after' });
+    }
+  } catch (error) {
+    failure = error;
   }
-  const credentials = await attemptCredentials(attempt);
-  const verified = attempt.gateway === 'khalti'
-    ? await verifyKhaltiPayment(attempt.providerReference, {}, credentials)
-    : await checkEsewaTransactionStatus(attempt.providerReference, attempt.amountPaisa / 100, {}, credentials);
-  return finalizeVerifiedPayment(attempt._id, verified);
+  if (failure?.code === 'GATEWAY_MISMATCH' || Date.now() - attempt.createdAt >= reviewAfter) {
+    const reason = failure?.code === 'GATEWAY_MISMATCH' ? 'gateway_identity_or_amount_mismatch' : unconfirmed;
+    const reviewed = await reviewClaim(id, token, reason);
+    if (!reviewed) throw new AppError('Verification claim lost', 409);
+    return reviewed;
+  }
+  const due = failure?.busy ? new Date(Date.now() + 1000) : nextCheck(attempt);
+  const retry = Math.min(+attempt.createdAt + reviewAfter, Math.max(+due, Date.now() + (failure?.retryAfterMs || 0)));
+  const result = await Attempt.findOneAndUpdate(owned(id, token), {
+    $unset: { verificationClaimId: 1 },
+    $set: { nextCheckAt: new Date(retry), lastCheckedAt: new Date() },
+    ...(!failure?.busy && { $inc: { checkCount: 1 } }),
+  }, { returnDocument: 'after' });
+  if (failure) throw failure;
+  return result || Attempt.findById(id);
 }
 
 // Only server-to-server lookup results may reach this function, never request bodies.
-async function finalizeVerifiedPaymentInTransaction(attemptId, verification) {
+async function finalizeVerifiedPaymentInTransaction(attemptId, verification, claimId) {
   return transaction(async session => {
     const attempt = await Attempt.findById(attemptId).session(session);
     if (!attempt) throw new AppError('Payment not found', 404);
     if (!unresolved.includes(attempt.status)) return attempt;
+    if (attempt.verificationClaimId !== claimId || (claimId && attempt.nextCheckAt <= new Date())) {
+      throw new AppError('Verification claim lost', 409);
+    }
+    // Saving this same row inside the transaction fences a concurrent takeover.
+    attempt.verificationClaimId = undefined;
+    attempt.nextCheckAt = undefined;
     const complete = attempt.gateway === 'khalti' ? verification.status === 'Completed' : verification.status === 'COMPLETE';
     const terminal = { 'User canceled': 'cancelled', CANCELED: 'cancelled', Expired: 'expired', Refunded: 'refunded', FULL_REFUND: 'refunded' };
-    attempt.lastCheckedAt = new Date(); attempt.checkCount += 1;
-    attempt.nextCheckAt = new Date(Date.now() + Math.min(15 * 60000, 60000 * Math.max(1, attempt.checkCount)));
+    const providerId = attempt.gateway === 'khalti' ? verification.pidx : verification.transactionUuid;
+    const providerTransactionId = attempt.gateway === 'khalti' ? verification.transactionId : verification.refId;
+    attempt.lastCheckedAt = new Date();
+    const retryAt = nextCheck(attempt);
+    attempt.checkCount += 1;
+    if (!providerId || !same(providerId, attempt.providerReference) || toPaisa(verification.totalAmount) !== attempt.amountPaisa ||
+        attempt.currency !== 'NPR' || (verification.currency !== undefined && verification.currency !== attempt.currency) ||
+        (verification.merchantReference !== undefined && verification.merchantReference !== attempt.merchantReference) ||
+        (attempt.gateway === 'esewa' && verification.productCode !== attempt.merchantProductCode) ||
+        (complete && (!providerTransactionId || verification.refunded === true))) {
+      return markReview(attempt, 'gateway_identity_or_amount_mismatch', session);
+    }
     if (!complete) {
+      // A replacement form could collect twice while eSewa cannot determine the outcome.
+      if (verification.status === 'AMBIGUOUS') return markReview(attempt, 'gateway_ambiguous', session);
+      if (['PARTIAL_REFUND', 'Partially Refunded'].includes(verification.status)) return markReview(attempt, 'partial_refund', session);
       attempt.status = terminal[verification.status] || 'pending';
-      if (verification.status === 'NOT_FOUND' && attempt.expiresAt < new Date() && attempt.checkCount > 1) attempt.status = 'expired';
-      if (['PARTIAL_REFUND', 'Partially Refunded'].includes(verification.status)) { attempt.status = 'review'; attempt.reviewReason = 'partial_refund'; }
-      if (terminal[verification.status] || attempt.status === 'expired') {
+      if (attempt.status === 'pending') {
+        if (Date.now() - attempt.createdAt >= reviewAfter) return markReview(attempt, unconfirmed, session);
+        attempt.nextCheckAt = retryAt;
+      } else {
         attempt.activeTarget = undefined;
         if (attempt.targetType === 'booking') await Booking.updateOne({ _id: attempt.targetId, status: 'Pending', paymentStatus: 'unpaid' }, { $set: { status: 'Cancelled', cancellationReason: `Wallet payment ${attempt.status}`, cancelledAt: new Date() } }, { session });
         if (attempt.targetType === 'membership') await closePurchase(attempt.targetId, attempt.status === 'cancelled' ? 'cancelled' : 'failed', { session, reason: `Wallet payment ${attempt.status}` });
       }
-      await attempt.save({ session });
-      return attempt;
-    }
-    const providerId = attempt.gateway === 'khalti' ? verification.pidx : verification.transactionUuid;
-    const providerTransactionId = attempt.gateway === 'khalti' ? verification.transactionId : verification.refId;
-    if (!providerId || !same(providerId, attempt.providerReference) || !providerTransactionId || toPaisa(verification.totalAmount) !== attempt.amountPaisa || verification.refunded === true ||
-        (attempt.gateway === 'esewa' && verification.productCode !== attempt.merchantProductCode)) {
-      attempt.status = 'review'; attempt.reviewReason = 'gateway_identity_or_amount_mismatch';
       await attempt.save({ session });
       return attempt;
     }
@@ -621,9 +662,9 @@ async function finalizeTabAttempt(attempt, providerTransactionId, session) {
   return attempt;
 }
 
-export async function finalizeVerifiedPayment(attemptId, verification) {
+export async function finalizeVerifiedPayment(attemptId, verification, claimId) {
   try {
-    const result = await finalizeVerifiedPaymentInTransaction(attemptId, verification);
+    const result = await finalizeVerifiedPaymentInTransaction(attemptId, verification, claimId);
     if (result?.targetType === 'tab' && result.status === 'succeeded') {
       await settleTabAfterPayment(result.targetId, result.hotel, { fullname: 'Online payment' });
     }
@@ -633,12 +674,8 @@ export async function finalizeVerifiedPayment(attemptId, verification) {
     // A provider transaction may only settle one local payment. A duplicate-key
     // conflict means an external charge needs merchant reconciliation; retaining
     // it as pending would repeatedly retry an impossible capture.
-    if (error?.code === 11000) {
-      const reviewed = await Attempt.findOneAndUpdate(
-        { _id: attemptId, status: { $in: unresolved } },
-        { $set: { status: 'review', reviewReason: 'duplicate_provider_transaction', notificationPending: true } },
-        { new: true },
-      );
+    if (error?.code === 11000 && error.keyPattern?.providerTransactionId) {
+      const reviewed = await reviewClaim(attemptId, claimId, 'duplicate_provider_transaction');
       if (reviewed) return reviewed;
     }
     throw error;

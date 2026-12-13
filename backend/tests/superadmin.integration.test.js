@@ -85,6 +85,7 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
         ['PATCH', `/api/v1/users/admin/${guest._id}`, { role: 'superadmin' }],
         ['POST', `/api/v1/users/admin/${guest._id}/reset-password`, {}],
         ['GET', '/api/v1/superadmin/finance/overview'],
+        ['GET', '/api/v1/superadmin/wallet/health'],
         ['PUT', '/api/v1/superadmin/system/settings', { globalCommissionRate: 1 }],
         ['GET', '/api/v1/superadmin/system/roles'],
         ['PUT', '/api/v1/superadmin/system/roles/admin', { permissions: [] }],
@@ -93,6 +94,13 @@ test('superadmin platform APIs: access, money, validation, audit', { timeout: 60
         assert.equal((await api(null, method, path, body)).status, 401, `anon ${method} ${path}`);
       }
       assert.equal((await User.findById(guest._id).populate('role')).role.name, 'guest', 'escalation via admin must not apply');
+
+      assert.equal((await api(guest, 'GET', '/api/v1/superadmin/wallet/health')).status, 403);
+      const walletHealth = await api(sa, 'GET', '/api/v1/superadmin/wallet/health');
+      assert.equal(walletHealth.status, 200);
+      assert.equal(walletHealth.data.data.pending, 0);
+      assert.equal(walletHealth.data.data.providers.khalti.requests, 0);
+      assert.doesNotMatch(walletHealth.text, /providerReference|merchantReference|verificationClaimId|secret|token/i);
 
       // Fixed role policy: even a platform administrator cannot edit access here.
       const rolesPath = '/api/v1/superadmin/system/roles';

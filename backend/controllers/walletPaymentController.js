@@ -49,7 +49,7 @@ async function esewaAttemptFromCallback(encoded, extra = {}) {
   if (!uuid) throw new AppError('Invalid payment callback', 400);
   const attempt = await Attempt.findOne({ gateway: 'esewa', providerReference: uuid, ...extra });
   if (!attempt) return null;
-  const credentials = attempt.gatewayAccount ? await credentialsForAccount(attempt.gatewayAccount) : undefined;
+  const credentials = attempt.gatewayAccount ? await credentialsForAccount(attempt.gatewayAccount, attempt) : undefined;
   const verified = verifyEsewaCallback(encoded, { transactionUuid: uuid }, credentials);
   if (!verified.verified) throw new AppError('Invalid callback signature', 400);
   return attempt;
@@ -62,8 +62,8 @@ export const verifyWalletStatus = asyncHandler(async (req, res) => {
   const attempt = await getOwnedAttempt(req.params.id, req.user._id);
   let result = attempt;
   try { result = await reconcilePayment(String(attempt._id)); dispatchNotificationSoon(result); }
-  catch (err) {
-    logger.warn('Wallet status verification deferred', { attemptId: String(attempt._id), reason: err?.message });
+  catch {
+    logger.warn('Wallet status verification deferred', { attemptId: String(attempt._id) });
   }
   res.set('Cache-Control', 'no-store');
   res.json({ success: true, data: publicAttempt(result) });
@@ -90,8 +90,8 @@ async function callback(req, res, gateway) {
       const reconciled = await reconcilePayment(String(attempt._id));
       dispatchNotificationSoon(reconciled);
     }
-  } catch (err) {
-    logger.warn('Wallet callback verification deferred', { gateway, attemptId: attempt ? String(attempt._id) : undefined, reason: err?.message });
+  } catch {
+    logger.warn('Wallet callback verification deferred', { gateway, attemptId: attempt ? String(attempt._id) : undefined });
   }
   res.set('Cache-Control', 'no-store');
   res.set('Referrer-Policy', 'no-referrer');

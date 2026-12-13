@@ -26,38 +26,25 @@ Both gateways follow the same shape:
    which independently re-verifies the payment against the gateway's own
    API/signature before ever marking the booking paid, then redirects the
    browser on to `CLIENT_URL/payment-callback`.
-The common thread, and the thing to preserve if this code changes: **nothing
-ever trusts a client-supplied "it succeeded" flag or an unverified webhook
-payload.** Every path re-checks amount/status against the gateway's own API
-(eSewa's HMAC signature + `checkEsewaTransactionStatus`, Khalti's
-`verifyKhaltiPayment` lookup) before writing `paymentStatus: "paid"`,
-and every finalize path is idempotent (`if (booking.paymentStatus === 'paid'
-&& booking.status === 'Confirmed') return already-processed`) so a retried
-webhook or a duplicate callback can't double-charge or double-process.
+3. If the guest never returns, independent Khalti and eSewa workers check
+   the persisted attempt. Callbacks and workers use the same lookup limits
+   and expiring claim. Only a validated provider response can authorize
+   credit. MongoDB commits the attempt, booking, invoice and ledger changes
+   atomically. Ambiguous results retain the payment for review.
+
+See [Wallet reconciliation](WALLET_RECONCILIATION.md) for operator alerts,
+capacity settings, failure recovery, database indexes and rollback.
 
 ---
 
 ## 2. eSewa
 
-### Getting real credentials
-1. Register a merchant account at **https://merchant.esewa.com.np**.
-2. After approval you get a **Product Code (`SCD`)** and **Secret Key** —
-   these replace the sandbox defaults.
-3. Sandbox/UAT testing needs no registration: eSewa's publicly-documented
-   UAT secret key `8gBm/:&EnhH.1/q` + product code `EPAYTEST` work against
-   `rc-epay.esewa.com.np` out of the box (this is what `Backend/.env.example`
-   defaults to when `ESEWA_SECRET_KEY`/`ESEWA_PRODUCT_CODE` are unset).
-
-### Env vars
-```
-ESEWA_SECRET_KEY=<merchant secret key>
-ESEWA_PRODUCT_CODE=<merchant product code>
-```
-
-### Base URL switching
-`paymentGatewayService.js`'s `CONFIG.esewa.baseUrl()` switches automatically
-on `NODE_ENV`: `rc-epay.esewa.com.np` (test) vs `epay.esewa.com.np`
-(production) — nothing to configure manually beyond setting `NODE_ENV=production`.
+Set `ESEWA_ENV` explicitly to `sandbox` or `production`. The adapter uses
+`rc-epay.esewa.com.np` for sandbox forms and `epay.esewa.com.np` for production.
+Status checks use the corresponding eSewa status API. Configure
+`ESEWA_PRODUCT_CODE` and `ESEWA_SECRET_KEY` for platform collections.
+Hotel payments use the account saved for the property. Missing credentials
+disable the relevant payment path. Never use test credentials in production.
 
 ### What was verified (this session, 2026-08-07)
 - Booking creation → correct HMAC-SHA256 signed form payload → real redirect
@@ -79,63 +66,28 @@ on `NODE_ENV`: `rc-epay.esewa.com.np` (test) vs `epay.esewa.com.np`
 
 ## 3. Khalti
 
-### Getting real credentials
-1. Register/KYC at **https://admin.khalti.com** for live keys, or
-   **https://test-admin.khalti.com** for a real *test* key (different from
-   the live portal — test keys don't need KYC approval).
-2. Copy the **Secret Key** into `KHALTI_SECRET_KEY`.
+Set `KHALTI_ENV` explicitly to `sandbox` or `production`. The adapter uses
+`https://dev.khalti.com/api/v2` or `https://khalti.com/api/v2`, respectively.
+Set `KHALTI_SECRET_KEY` for StayHaven collections. Hotel payments use the
+original encrypted hotel account. Credential prefixes do not select the
+environment. Invalid credentials cannot produce a mock success in the app.
+Tests supply their own network interceptors. The historical mock run from
+August 2026 did not exercise a real Khalti API round trip.
 
-### Env vars
-```
-KHALTI_SECRET_KEY=<test_secret_key_... or live_secret_key_...>
-KHALTI_PUBLIC_KEY=<matching public key>
-```
+## 4. Return URLs
 
-### Base URL switching
-`CONFIG.khalti.baseUrl()` switches on the **key's own prefix**, not
-`NODE_ENV`: a key starting `live_` → `khalti.com/api/v2`, anything else →
-`a.khalti.com/api/v2` (test). This means it's the key you paste in that
-decides live vs. test, not an env flag — double-check which key is in
-`.env` before going live.
+Configure public HTTPS origins for production. `PAYMENT_CLIENT_URL` and
+`PAYMENT_SERVER_URL` take precedence over the first `CLIENT_URL` entry and
+`SERVER_URL`, respectively. The client origin supplies Khalti's website URL
+and the final browser destination at `/payment-callback`. The server origin
+hosts all three return paths.
 
-### ⚠️ Current state in this environment
-`Backend/.env`'s `KHALTI_SECRET_KEY` is still the literal placeholder
-string (`test_secret_key_<...>`), which `paymentGatewayService.js` already
-detects (`secretKey.includes("test_secret_key_<") || secretKey.length <
-20`) and safely falls back to **mock mode** in development — payments
-"succeed" via a fake redirect straight to the verify endpoint, never
-touching Khalti's real API. This is correct, safe behavior for a key-less
-dev environment (the production-safety gate — mock mode is refused outside
-`NODE_ENV !== 'production'` — was already audited and confirmed intact
-in `PROJECT_AUDIT.md`), but it means **no real Khalti API call has been
-exercised in this environment**. Before go-live: paste a real key from
-test-admin.khalti.com and re-run one sandbox payment for real to confirm
-the actual API integration (not just the mock path).
+- `/api/v1/webhooks/khalti/verify`
+- `/api/v1/webhooks/esewa/verify`
+- `/api/v1/webhooks/esewa/failure`
 
-### What was verified (this session, 2026-08-07)
-- Booking creation → mock-mode redirect → mock verify endpoint → booking
-  correctly flips to `Confirmed`/`paid`, visible in guest Bookings/Billing.
-- Confirmed the mock-mode gate itself only fires when the key is a
-  detected placeholder, and only in non-production — i.e. this code path
-  cannot accidentally activate in production.
-- Did **not** verify a real Khalti API round-trip (no real test key present
-  — see above).
-
----
-
-## 4. `CLIENT_URL` / return-URL configuration
-
-`CONFIG.clientUrl()` (`paymentGatewayService.js`) reads `CLIENT_URL` and is
-used for:
-- eSewa's `failure_url` and the post-verification redirect target.
-- Khalti's `website_url` field.
-- The final `<CLIENT_URL>/payment-callback?...` redirect after either
-  gateway's server-side verification completes.
-
-`SERVER_URL` (defaults to `http://localhost:3000`) is the **separate** var
-used for the gateway-facing `success_url`/`return_url`s (`/api/v1/webhooks/
-esewa/verify`, `/api/v1/webhooks/khalti/verify`) — these must be reachable
-*by the gateway*, not by the guest's browser, which is the next pitfall.
+A failure redirect can still correspond to a pending payment. The backend
+rechecks the original attempt before making any state decision.
 
 ---
 
@@ -167,9 +119,9 @@ review panel. Never approve from a screenshot or guest-entered reference alone.
 - [ ] Have reception reconcile one small real bank transfer against the bank
       statement before relying on the manual workflow.
 
-- [ ] `NODE_ENV=production` set on the real server (flips eSewa's base URL,
-      disables the Khalti mock fallback, tightens `envValidator.js`
-      production-only checks).
+- [ ] Set `NODE_ENV=production` and explicitly configure `KHALTI_ENV` and
+      `ESEWA_ENV` for the intended environment. Verify the account and
+      credential encryption settings for each participating hotel.
 - [ ] Real `ESEWA_SECRET_KEY` / `ESEWA_PRODUCT_CODE` from
       merchant.esewa.com.np in place (not the UAT defaults).
 - [ ] Real `KHALTI_SECRET_KEY` starting `live_` from admin.khalti.com.
@@ -203,13 +155,9 @@ review panel. Never approve from a screenshot or guest-entered reference alone.
   callback cannot reach `localhost` — during local dev/staging testing, use
   `ngrok http 3000` (or similar) and point `SERVER_URL` at the tunnel URL,
   otherwise the callback never lands.
-- **Test/live key mixups**: Khalti's base URL is derived from the key
-  prefix itself (`live_` vs everything else) — pasting a live key into a
-  staging `.env` will silently start hitting Khalti's real production API.
-  eSewa key mixups are usually caught by the gateway rejecting the
-  mismatched base URL/key combo outright, but Khalti's silent live-URL
-  switch is easy to miss; audit `KHALTI_SECRET_KEY`'s prefix specifically
-  before any non-production deploy.
+- **Test/live key mixups**. Verify that both gateway environment settings
+  match the corresponding merchant accounts. A change of environment
+  blocks automatic verification of existing attempts from the old one.
 - **Amount mismatches**: this app already re-verifies amount server-side
   against each gateway's own API before marking paid — do not remove that
   re-verification if this code is ever refactored (a client- or
