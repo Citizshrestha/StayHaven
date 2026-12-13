@@ -1,7 +1,7 @@
 import { User } from '../models/user.schema.js';
 import bcrypt from 'bcryptjs';
 import { shareGuestPhoto } from '../services/guestRecords.js';
-import { uploadToCloudinary, buildSuperadminProfileFolder } from '../middleware/upload.js';
+import { uploadToCloudinary } from '../middleware/upload.js';
 
 // Only fields the profile screens use. A blacklist leaked inviteToken,
 // googleId, loginAttempts and lockUntil to the account holder's browser.
@@ -182,15 +182,7 @@ export const uploadProfilePictureFile = async (req, res) => {
       });
     }
 
-    const userRole = user.role?.name || user.companyRole;
-    const uploadOptions = userRole === 'superadmin'
-      ? { folder: buildSuperadminProfileFolder(user.username) }
-      : {
-          role: userRole || 'staff',
-          fullname: user.fullname || user.username || 'unknown',
-        };
-
-    const result = await uploadToCloudinary(req.file.buffer, uploadOptions);
+    const result = await uploadToCloudinary(req.file.buffer);
 
     const updatedUser = await User.findByIdAndUpdate(
       user._id,
@@ -207,11 +199,11 @@ export const uploadProfilePictureFile = async (req, res) => {
       data: updatedUser,
       profilePicture: result.secure_url,
     });
-  } catch (error) {
-    console.error('Upload profile picture error:', error);
+  } catch {
+    console.error('Profile picture upload failed');
     res.status(500).json({
       success: false,
-      message: error.message || 'Failed to upload profile picture',
+      message: 'Failed to upload profile picture',
     });
   }
 };

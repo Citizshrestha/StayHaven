@@ -1,3 +1,4 @@
+import { rateLimitsReady } from "../middleware/rateLimiter.js";
 import { Router } from "express";
 import mongoose from "mongoose";
 import { protect, authorize } from "../middleware/authMiddleware.js";
@@ -167,7 +168,7 @@ router.get("/ready", async (req, res) => {
   try {
     const dbReady = mongoose.connection.readyState === 1;
 
-    if (dbReady) {
+    if (dbReady && await rateLimitsReady()) {
       return res.status(200).json({
         ready: true,
         timestamp: new Date().toISOString(),
@@ -176,7 +177,7 @@ router.get("/ready", async (req, res) => {
       return res.status(503).json({
         ready: false,
         timestamp: new Date().toISOString(),
-        reason: "Database not connected",
+        reason: dbReady ? "Rate limiting unavailable" : "Database not connected",
       });
     }
   } catch {

@@ -17,7 +17,7 @@ Other handover guides:
 | Node.js | 22.12 or newer 22.x, or 24.x | `node -v` to check |
 | MongoDB | 7 or newer, **as a replica set** | MongoDB Atlas works out of the box. A plain single server does not: payments and refunds use transactions, which need a replica set. |
 | Git | any | |
-| Optional | Redis 7 | Needed only when you run more than one API server |
+| Production | Redis 7 | Authenticated shared rate limits for every production API, including one instance |
 
 Accounts you will want for a live site (all have free tiers to start with):
 
@@ -99,7 +99,7 @@ This is how the system was built and tested.
 1. New → Web Service → connect your repository.
 2. Root directory: `backend`. Build command: `npm ci`. Start command: `npm start`.
 3. Health check path: `/health/ready`.
-4. Add the settings from [settings.md](docs/handover/settings.md) under Environment. At least: `NODE_ENV=production`, `MONGODB_URI`, the three JWT secrets, `CLIENT_URL` (your website address), `PAYMENT_CLIENT_URL`, `PAYMENT_SERVER_URL`, `PAYMENT_CREDENTIALS_KEY`, `BREVO_API_KEY`, `SENDER_EMAIL`, the Cloudinary keys, `KHALTI_ENV` / `ESEWA_ENV`, and the superadmin bootstrap pair.
+4. Add the settings from [settings.md](docs/handover/settings.md) under Environment. Include `NODE_ENV=production`, an authenticated `REDIS_URL`, `MONGODB_URI`, the three JWT secrets, `CLIENT_URL` (your website address), `PAYMENT_CLIENT_URL`, `PAYMENT_SERVER_URL`, `PAYMENT_CREDENTIALS_KEY`, `BREVO_API_KEY`, `SENDER_EMAIL`, the Cloudinary keys, `KHALTI_ENV` / `ESEWA_ENV`, and the superadmin bootstrap pair.
 5. Use a paid instance. The free plan sleeps after 15 minutes, and reminders, monthly hotel billing and payment callbacks run inside the server.
 
 ### Website: Vercel
@@ -135,7 +135,7 @@ Services once healthy:
 - Health check: http://localhost:8080/health/ready (or http://localhost:3000/health/ready)
 - Optional demo data (Docker DB only): `docker compose exec backend npm run seed`
 
-For a live server, use `docker-compose.prod.yml` behind an HTTPS reverse proxy (it publishes port `80` by default). Details: [docs/09-devops/docker-setup.md](docs/09-devops/docker-setup.md).
+For production Compose, set a unique random `REDIS_PASSWORD` in the protected environment file before starting Redis. For a live server, use `docker-compose.prod.yml` behind an HTTPS reverse proxy (it publishes port `80` by default). Details: [docs/09-devops/docker-setup.md](docs/09-devops/docker-setup.md).
 
 The MongoDB container starts as a one-node replica set with a key file. If you have an older MongoDB volume from before this change, start with a fresh volume (`docker compose down -v`, **this deletes the data in it**) or initialise the replica set on it once.
 

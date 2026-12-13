@@ -78,10 +78,10 @@ export const uploadContentImage = async (req, res) => {
       data: { url: result.secure_url },
     });
   } catch (error) {
-    const status = error?.status || error?.statusCode || 500;
+    const status = error?.statusCode || 500;
     return res.status(status).json({
       success: false,
-      message: error?.message || "Image upload failed.",
+      message: "Image upload failed.",
     });
   }
 };

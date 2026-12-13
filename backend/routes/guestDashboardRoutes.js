@@ -14,7 +14,7 @@ import { protect, authorize } from "../middleware/authMiddleware.js";
 import { guestLimiter } from "../middleware/rateLimiter.js";
 import { paymentLimiter, writeOperationLimiter, passwordResetLimiter } from "../middleware/rateLimiter.js";
 import { csrfProtection } from "../middleware/csrf.js";
-import { upload } from "../middleware/upload.js";
+import { imageUpload } from "../middleware/upload.js";
 import { payWalletTargetHandler } from "../controllers/walletPaymentController.js";
 import { isWallet } from "../services/walletPaymentService.js";
 import { submitGuestReview, getMyReviews } from "../controllers/reviewModeration.controller.js";
@@ -107,15 +107,7 @@ router.get("/payments/config", getPaymentConfig);
 // PROFILE
 // ═════════════════════════════════════════════════════════
 
-// Runs multer and turns its errors (wrong type, >5MB) into a 400 response.
-const singleProfileImage = (req, res, next) =>
-  upload.single("profilePicture")(req, res, (err) => {
-    if (!err) return next();
-    const message = err.code === "LIMIT_FILE_SIZE"
-      ? "Image must be 5 MB or smaller"
-      : err.message || "Invalid image upload";
-    return res.status(400).json({ success: false, message });
-  });
+const singleProfileImage = imageUpload("profilePicture");
 
 router.get("/profile", getProfile);
 router.put("/profile", writeOperationLimiter, updateProfile);

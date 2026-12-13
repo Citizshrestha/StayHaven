@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import mongoose from "mongoose";
 import cloudinary from "../config/cloudinary.js";
-import { isAllowedImageBuffer } from "../middleware/upload.js";
+import { isAllowedImageBuffer, uploadImageStream } from "../middleware/upload.js";
 import { PaymentProof } from "../models/paymentProof.schema.js";
 import { AppError } from "../middleware/errorHandler.js";
 
@@ -23,18 +23,15 @@ const typeOf = (buffer) => {
   return "image/webp";
 };
 
-// Cloudinary rejects with a plain object ({ message, http_code }), not an Error.
-const reasonOf = (err) => err?.message || err?.error?.message || (typeof err === "string" ? err : JSON.stringify(err));
-
 let uploader = async (buffer, publicId) => {
   if (!cloudinaryReady()) return null;
   try {
-    const result = await cloudinary.uploader.upload(`data:${typeOf(buffer)};base64,${buffer.toString("base64")}`, {
-      folder: FOLDER, public_id: publicId, type: "authenticated", resource_type: "image", overwrite: false, timeout: 60000,
+    const result = await uploadImageStream(buffer, {
+      folder: FOLDER, public_id: publicId, type: "authenticated", resource_type: "image",
     });
     return result.public_id;
-  } catch (err) {
-    console.error(`[payment-proof] Cloudinary upload failed, keeping the screenshot in the database instead: ${reasonOf(err)}`);
+  } catch {
+    console.error("[payment-proof] Image storage unavailable. Saving proof in the database.");
     return null;
   }
 };

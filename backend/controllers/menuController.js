@@ -1,6 +1,6 @@
 import { MenuItem } from "../models/menuItem.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import cloudinary from "../config/cloudinary.js";
+import { uploadToCloudinary } from "../middleware/upload.js";
 import { HOTEL_ADMIN_ROLES, assertHotelAccess, isValidId } from "./hotelAdminAccess.js";
 
 // Valid menu categories — mirrors the enum on menuItem.schema.js
@@ -85,14 +85,9 @@ const applyMenuPayload = (doc, payload) => {
   else if (preparationTime !== undefined) doc.preparationTime = preparationTime;
 };
 
-// Uploads a menu item image buffer (from multer memory storage) to Cloudinary.
-// Menu-appropriate transformation (4:3 crop) — deliberately not the shared
-// profile-pic helper, which force-crops to a 300x300 face thumbnail.
 const uploadMenuImage = async (fileBuffer, hotelId) => {
-  const dataUri = `data:image/png;base64,${fileBuffer.toString("base64")}`;
-  const result = await cloudinary.uploader.upload(dataUri, {
+  const result = await uploadToCloudinary(fileBuffer, {
     folder: `StayHaven/menu/${hotelId}`,
-    timeout: 120000,
     transformation: [
       { width: 800, height: 600, crop: "fill", gravity: "auto" },
       { quality: "auto", fetch_format: "auto" },

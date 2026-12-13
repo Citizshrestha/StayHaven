@@ -30,24 +30,39 @@ const queryDnsOverHttps = async (name, type) => {
     return payload.Answer;
 };
 
+// The DoH fallback builds a standard URI, so the driver's SRV checks won't run.
+// Compare whole DNS labels and require a child host for one- or two-label seeds.
+const srvHostname = (name) => {
+    const host = name?.toLowerCase().replace(/\.$/, "");
+    if (!host || !DNS_NAME.test(host) || host.split(".").some(label => !label || label.length > 63)) {
+        throw new Error("Invalid MongoDB SRV hostname");
+    }
+    return host;
+};
+
 const resolveSrvUriOverHttps = async (uri) => {
     const parsed = new URL(uri);
-    const records = await queryDnsOverHttps(`_mongodb._tcp.${parsed.hostname}`, "SRV");
+    const seed = srvHostname(parsed.hostname);
+    const labels = seed.split(".");
+    const domain = labels.length < 3 ? seed : labels.slice(1).join(".");
+    const records = await queryDnsOverHttps(`_mongodb._tcp.${seed}`, "SRV");
     const hosts = records
-        .filter(record => record.type === 33 && typeof record.data === "string")
+        .filter(record => record.type === 33)
         .map(record => {
-            const parts = record.data.trim().split(/\s+/);
+            const parts = typeof record.data === "string" ? record.data.trim().split(/\s+/) : [];
             const port = Number(parts[2]);
-            const host = parts[3]?.replace(/\.$/, "");
-            if (!host || !DNS_NAME.test(host) || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+            const host = srvHostname(parts[3]);
+            if (parts.length !== 4 || !host.endsWith(`.${domain}`) ||
+                !Number.isInteger(port) || port < 1 || port > 65535) {
+                throw new Error("Invalid MongoDB SRV record");
+            }
             return `${host}:${port}`;
-        })
-        .filter(Boolean);
+        });
     if (!hosts.length) throw new Error("MongoDB Atlas SRV records were not found");
 
     const params = new URLSearchParams(parsed.search);
     try {
-        const txtRecords = await queryDnsOverHttps(parsed.hostname, "TXT");
+        const txtRecords = await queryDnsOverHttps(seed, "TXT");
         for (const record of txtRecords.filter(record => record.type === 16 && typeof record.data === "string")) {
             const text = record.data.replace(/^"|"$/g, "").replace(/"\s+"/g, "");
             for (const [key, value] of new URLSearchParams(text)) {

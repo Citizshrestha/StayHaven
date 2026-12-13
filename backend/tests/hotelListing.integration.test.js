@@ -1,3 +1,4 @@
+import { mockUploadStream } from './helpers/cloudinaryStream.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
@@ -219,7 +220,7 @@ test('hotel listing and photos', { timeout: 300000 }, async (t) => {
     await scenario('photo upload: checks files and limits, replaces the placeholder, and appends', async ({ lake, owner, superadmin, adminUser }) => {
       const upload = (user, files) => call(listing.uploadHotelPhotos, { user, params: { id: String(lake._id) }, files });
       const saved = { ...process.env };
-      const original = cloudinary.uploader.upload;
+      const original = cloudinary.uploader.upload_stream;
       let n = 0;
       try {
         assert.equal((await upload(owner, [])).status, 400, 'no files');
@@ -227,11 +228,11 @@ test('hotel listing and photos', { timeout: 300000 }, async (t) => {
         delete process.env.CLOUDINARY_CLOUD_NAME;
         assert.equal((await upload(owner, [png()])).status, 503);
         Object.assign(process.env, { CLOUDINARY_CLOUD_NAME: 'test', CLOUDINARY_API_KEY: 'k', CLOUDINARY_API_SECRET: 's' });
-        cloudinary.uploader.upload = async (data, opts) => {
+        cloudinary.uploader.upload_stream = mockUploadStream(async (data, opts) => {
           n += 1;
           assert.equal(opts.folder, `StayHaven/hotels/${lake._id}/photos`);
           return { secure_url: `https://res.cloudinary.com/test/image/upload/v1/StayHaven/hotels/${lake._id}/photos/p${n}.jpg` };
-        };
+        });
 
         // Placeholder only: the first upload replaces it.
         await Hotel.updateOne({ _id: lake._id }, { images: [STOCK_HOTEL_PHOTO] });
@@ -253,27 +254,27 @@ test('hotel listing and photos', { timeout: 300000 }, async (t) => {
         // One of two uploads fails: the other is still saved.
         await Hotel.updateOne({ _id: lake._id }, { images: ['https://listing-tests.invalid/a.jpg'] });
         let calls = 0;
-        cloudinary.uploader.upload = async () => {
+        cloudinary.uploader.upload_stream = mockUploadStream(async () => {
           calls += 1;
           if (calls === 2) throw new Error('network down');
           return { secure_url: 'https://res.cloudinary.com/test/image/upload/v1/ok.jpg' };
-        };
+        });
         const partial = await upload(owner, [png(), png()]);
         assert.equal(partial.status, 201);
         assert.equal(partial.body.failed, 1);
         assert.equal(partial.body.data.images.length, 2);
 
-        cloudinary.uploader.upload = async () => { throw new Error('network down'); };
+        cloudinary.uploader.upload_stream = mockUploadStream(async () => { throw new Error('network down'); });
         assert.equal((await upload(owner, [png()])).status, 502);
 
         // A fake photo in a batch is skipped; the real one is saved.
-        cloudinary.uploader.upload = async () => ({ secure_url: 'https://res.cloudinary.com/test/image/upload/v1/mixed.jpg' });
+        cloudinary.uploader.upload_stream = mockUploadStream(async () => ({ secure_url: 'https://res.cloudinary.com/test/image/upload/v1/mixed.jpg' }));
         const mixed = await upload(owner, [png('real.png'), { buffer: Buffer.from('<svg/>'), originalname: 'fake.png' }]);
         assert.equal(mixed.status, 201);
         assert.equal(mixed.body.failed, 1);
         assert.match(mixed.body.message, /Skipped fake\.png/);
       } finally {
-        cloudinary.uploader.upload = original;
+        cloudinary.uploader.upload_stream = original;
         for (const k of ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET']) {
           if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
         }

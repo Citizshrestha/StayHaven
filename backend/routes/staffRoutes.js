@@ -93,7 +93,7 @@ import {
   createNotification,
 } from "../controllers/notificationController.js";
 import { protect, authorize, requireStaffRole } from "../middleware/authMiddleware.js";
-import { upload } from "../middleware/upload.js";
+import { imageUpload } from "../middleware/upload.js";
 import { authLimiter, passwordResetLimiter, passwordResetVerifyLimiter, sensitiveOpLimiter, writeOperationLimiter, batchLimiter } from "../middleware/rateLimiter.js";
 import { sanitizeAll } from "../middleware/sanitization.js";
 
@@ -124,7 +124,7 @@ router.use(protect, requireStaffRole);
 router.get("/me", protect, getStaffProfile);
 router.get("/hotel-brand", getStaffHotelBrand);
 router.put("/change-password", protect, writeOperationLimiter, changePassword);
-router.patch("/profile-picture", protect, writeOperationLimiter, upload.single("profilePicture"), updateProfilePicture);
+router.patch("/profile-picture", protect, writeOperationLimiter, imageUpload("profilePicture"), updateProfilePicture);
 router.patch("/profile", protect, writeOperationLimiter, updateStaffProfile);
 
 // MENU ROUTES
@@ -137,7 +137,7 @@ router.post(
   protect,
   authorize("owner", "manager", "hoteladmin"),
   writeOperationLimiter,
-  upload.single("image"),
+  imageUpload("image"),
   createMenuItem
 );
 router.put(
@@ -159,7 +159,7 @@ router.put(
   protect,
   authorize("owner", "manager", "hoteladmin"),
   writeOperationLimiter,
-  upload.single("image"),
+  imageUpload("image"),
   updateMenuItem
 );
 router.delete(

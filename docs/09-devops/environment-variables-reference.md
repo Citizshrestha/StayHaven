@@ -28,6 +28,17 @@ MONGODB_URI=mongodb://localhost:27017/stayhaven
 MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/stayhaven
 ```
 
+### Redis and proxies
+
+| Variable | Required | Example and behavior |
+| --- | --- | --- |
+| `REDIS_URL` | Production API | `rediss://stayhaven@cache.example.test:6379/0` with a separate password. A managed provider URL with URL-encoded credentials also works. Its password takes precedence. Use TLS for remote connections. Leave unset for local process memory. |
+| `REDIS_PASSWORD` | Production Compose, or production API when the URL lacks a password | Inject a unique random password through a secret manager. Use 32 random bytes or more. Compose uses this for the bundled service even when overriding the API URL. |
+| `TRUST_PROXY_HOPS` | Set for the actual network path | Integer 0 through 10. Use 0 for a direct API, 1 behind a single trusted proxy. Render defaults to 1, other standalone processes to 0. Production Compose defaults to 1 for Nginx. Count any additional trusted reverse proxy. |
+| `REDIS_TEST_BINARY` | Redis integration test only | Absolute path to a Redis 7 executable, e.g. `/usr/bin/redis-server`. The test creates temporary credentials and binds only to loopback. |
+
+Use the same Redis database for every API instance in an environment. Keep staging and production separate. The deployment identity needs access to `rl:*` and the commands `PING`, `SCRIPT LOAD`, `EVALSHA`, `GET`, `SET`, `INCR`, `DECR`, `DEL` and `PTTL`. Managed services using a nonzero database may also need `SELECT`. Prefer database 0. Confirm Lua support before rollout. Protect the environment file and avoid printing interpolated Compose settings.
+
 ### Authentication
 
 | Variable | Required | Default | Description |

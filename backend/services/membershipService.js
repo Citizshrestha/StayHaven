@@ -353,7 +353,7 @@ export async function extendMembership(purchaseId, days) {
   const done = await Purchase.findOneAndUpdate(
     { _id: purchaseId, status: 'active', endsAt: { $gt: new Date() } },
     [{ $set: { endsAt: { $add: ['$endsAt', days * DAY] }, extendedDays: { $add: [{ $ifNull: ['$extendedDays', 0] }, days] } } }],
-    { new: true },
+    { returnDocument: 'after', updatePipeline: true },
   );
   if (!done) throw new AppError('Only a running membership can be extended', 409);
   return done;

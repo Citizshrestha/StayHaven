@@ -81,12 +81,11 @@ hotelTableSchema.index({ hotel: 1, tableNumber: 1 }, { unique: true });
 hotelTableSchema.index({ uniqueToken: 1 }, { unique: true });
 
 // Pre-save middleware to generate unique token if not exists
-hotelTableSchema.pre('save', function(next) {
+hotelTableSchema.pre('save', function () {
   if (!this.uniqueToken) {
     // Generate a unique token: TBL-{random}
     this.uniqueToken = `TBL-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
   }
-  next();
 });
 
 // Static method to generate new token (for regeneration)

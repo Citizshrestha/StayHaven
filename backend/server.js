@@ -47,7 +47,7 @@ import cookieParser from "cookie-parser";
 import { initCloudinary } from "./config/cloudinary.js";
 import { initSocket } from "./config/socket.js";
 import { checkMaintenanceMode, getMaintenanceStatus } from "./middleware/maintenanceMode.js";
-import { apiLimiter } from "./middleware/rateLimiter.js";
+import { apiLimiter, startRateLimits, stopRateLimits } from "./middleware/rateLimiter.js";
 import { auditMiddleware } from "./middleware/auditLogger.js";
 import { generateCsrfToken } from "./middleware/csrf.js";
 import { sanitizeMongoOperators } from "./middleware/sanitization.js";
@@ -213,7 +213,7 @@ app.use(
   })
 );
 
-// General API rate limiting (100 req / 15 min per IP)
+// Apply the shared IP counter before parsing API request bodies.
 app.use("/api/", apiLimiter);
 
 // Request timeout middleware - 30 seconds for all requests
@@ -445,9 +445,9 @@ const startServer = async () => {
 let stopWalletReconciliation = null;
 let shuttingDown = false;
 
-// Bind the HTTP port first so Render/container health checks detect the open
-// port immediately, then establish the MongoDB connection and seed roles.
+// Verify shared limits before listening. Readiness also waits for MongoDB.
 const bootstrapServer = async () => {
+  await startRateLimits();
   await startServer();
   stopWalletReconciliation = startWalletReconciliation();
 
@@ -497,6 +497,7 @@ bootstrapServer().catch((err) => {
   // Nothing ever bound, so there are no connections to drain — bypass
   // gracefulShutdown entirely and just release the background timer.
   shuttingDown = true;
+  stopRateLimits();
   try {
     stopWalletReconciliation?.();
   } catch {
@@ -592,6 +593,7 @@ const gracefulShutdown = (reason, exitCode = 0) => {
 
   closeSocketIo()
     .then(closeHttpServer)
+    .then(stopRateLimits)
     .then(closeMongo)
     .finally(() => {
       clearTimeout(forceExitTimer);

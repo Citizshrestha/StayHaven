@@ -1,3 +1,6 @@
+import { createHmac, randomUUID } from "node:crypto";
+import { redisOptions } from "../utils/rateLimitConfig.js";
+import { AppError } from "./errorHandler.js";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { createClient } from "redis";
 import { RedisStore } from "rate-limit-redis";
@@ -6,44 +9,126 @@ import { createLogger } from "../utils/logger.js";
 const isDev = process.env.NODE_ENV !== "production";
 const logger = createLogger("RateLimiter");
 
-/**
- * Rate Limiter Middleware
- *
- * In development: very relaxed limits so you can login/refresh freely.
- * In production: tighter limits to protect against brute force.
- *
- * M-5: in-memory counters (express-rate-limit's default) reset on restart
- * and aren't shared across instances, which weakens protection once you run
- * more than one server process. If REDIS_URL is set, every limiter below
- * uses a Redis-backed store instead; if it's not set, behavior is unchanged
- * (default in-memory store) — this is purely opt-in.
- */
+// Routes register before server bootstrap. Initialize all stores before listening.
+let client;
+let initialized = false;
+const stores = [];
+const localKey = randomUUID();
+const unavailable = () => new AppError("Request protection temporarily unavailable. Please retry shortly.", 503);
 
-let redisClient = null;
-if (process.env.REDIS_URL) {
-  redisClient = createClient({ url: process.env.REDIS_URL });
-  redisClient.on("error", (err) => {
-    logger.error("Redis rate-limit store error", { error: err.message });
+const redisStore = (prefix) => {
+  if (isDev && !process.env.REDIS_URL) return undefined;
+  const store = new RedisStore({
+    prefix: `rl:${prefix}:`,
+    sendCommand: async (...args) => {
+      try {
+        if (!client?.isReady) throw unavailable();
+        return await client.sendCommand(args);
+      } catch (err) {
+        if (err?.message?.startsWith('NOSCRIPT ')) throw err;
+        // A successful response may already have been sent by the time a credit fails.
+        if (args[0] === 'DECR') {
+          logger.warn('Unable to credit a completed rate-limit request');
+          return;
+        }
+        throw unavailable();
+      }
+    },
   });
-  redisClient.connect().catch((err) => {
-    logger.error("Failed to connect Redis rate-limit store", { error: err.message });
-  });
+  return {
+    prefix: store.prefix,
+    init(options) { stores.push(() => store.init(options)); },
+    increment: key => client?.isReady ? store.increment(key) : Promise.reject(unavailable()),
+    decrement: key => store.decrement(key),
+    resetKey: key => store.resetKey(key),
+  };
+};
+
+export async function startRateLimits() {
+  const options = redisOptions();
+  if (!options) return;
+  try {
+    client = createClient({
+      ...options, disableOfflineQueue: true, commandsQueueMaxLength: 2000,
+      commandOptions: { timeout: 3000 },
+      socket: { connectTimeout: 5000, reconnectStrategy: retries =>
+        !initialized && retries >= 2 ? false : Math.min(5000, 250 * (retries + 1)) },
+    });
+    client.on('error', () => logger.error('Redis rate-limit store unavailable'));
+    await client.connect();
+    await Promise.all(stores.map(init => init()));
+    const probe = new RedisStore({ prefix: 'rl:startup:', sendCommand: (...args) => client.sendCommand(args) });
+    await probe.init({ windowMs: 5000 });
+    const key = randomUUID();
+    await probe.increment(key);
+    await probe.increment(key);
+    await probe.get(key);
+    await probe.decrement(key);
+    await probe.resetKey(key);
+    await client.ping();
+    initialized = true;
+  } catch {
+    stopRateLimits();
+    throw new Error('Redis rate-limit startup failed. Check connectivity, authentication and ACL permissions.');
+  }
 }
 
-// Each limiter gets its own key prefix so they don't share counters in Redis.
-const redisStore = (prefix) =>
-  redisClient
-    ? new RedisStore({
-        prefix: `rl:${prefix}:`,
-        sendCommand: (...args) => redisClient.sendCommand(args),
-      })
-    : undefined;
+export function stopRateLimits() {
+  if (client?.isOpen) client.destroy();
+  initialized = false;
+  client = undefined;
+}
+
+export async function rateLimitsReady() {
+  if (isDev && !process.env.REDIS_URL) return true;
+  try { return client?.isReady && await client.ping() === 'PONG'; }
+  catch { return false; }
+}
+
+// Independent counters bound a single identity across networks and a busy network
+// across identities. Short, fixed windows do not extend on rejected requests.
+function authLimits(prefix, options) {
+  const ip = rateLimit({ ...options, store: redisStore(prefix) });
+  const identity = (req) => {
+    const body = req.body || {};
+    const path = req.path.toLowerCase().replace(/\/$/, '');
+    if (req.user?._id) return String(req.user._id);
+    if (path.includes('onboard') || path.includes('invite') || path.includes('reset-password')) {
+      return typeof body.token === 'string' ? body.token.trim() : '';
+    }
+    if (path.includes('google')) return typeof body.credential === 'string' ? body.credential : '';
+    const email = typeof body.email === 'string' ? body.email.trim() : '';
+    if (path !== '/verifysignupotp' && email) return email.toLowerCase();
+    return typeof body.userId === 'string' ? body.userId.trim().toLowerCase() : '';
+  };
+  const account = rateLimit({
+    windowMs: 60_000, max: isDev ? options.max : Math.min(6, options.max),
+    store: redisStore(prefix + '-account'),
+    skip: req => !identity(req),
+    keyGenerator: req => createHmac('sha256', process.env.JWT_SECRET || localKey)
+      .update(identity(req)).digest('hex'),
+    skipSuccessfulRequests: Boolean(options.skipSuccessfulRequests),
+    message: { success: false, message: 'Too many attempts. Please retry in a minute.' },
+    standardHeaders: true, legacyHeaders: false,
+  });
+  return [ip, account];
+}
+
+function userLimit(prefix, windowMs, limit) {
+  return rateLimit({
+    windowMs, limit, standardHeaders: true, legacyHeaders: false, store: redisStore(prefix),
+    keyGenerator: req => req.user?._id ? 'user:' + req.user._id : ipKeyGenerator(req.ip || ''),
+    message: { success: false, message: 'Too many requests. Please try again later.' },
+  });
+}
+export const walletLimiter = userLimit('wallet', 60_000, 60);
+export const proofLimiter = userLimit('proof', 3_600_000, 20);
+export const uploadLimiter = userLimit('upload', 60_000, 20);
 
 // Auth endpoints (login, onboard) — generous in dev, strict in prod
-export const authLimiter = rateLimit({
+export const authLimiter = authLimits("auth", {
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: isDev ? 1000 : 20,   // dev: unlimited-ish | prod: 20 attempts per 15 min
-  store: redisStore("auth"),
   message: {
     success: false,
     message:
@@ -55,10 +140,9 @@ export const authLimiter = rateLimit({
 });
 
 // Password reset — stays moderate even in dev (no real need to hammer this)
-export const passwordResetLimiter = rateLimit({
+export const passwordResetLimiter = authLimits("password-reset", {
   windowMs: 15 * 60 * 1000,
   max: isDev ? 100 : 5,
-  store: redisStore("password-reset"),
   message: {
     success: false,
     message:
@@ -72,10 +156,9 @@ export const passwordResetLimiter = rateLimit({
 // request limiter above: sharing one counter of 5 meant send + check + save,
 // plus one typo or resend, locked a person out of their own reset for 15
 // minutes. Each code still allows only 5 wrong guesses (OTP attempts).
-export const passwordResetVerifyLimiter = rateLimit({
+export const passwordResetVerifyLimiter = authLimits("password-reset-verify", {
   windowMs: 15 * 60 * 1000,
   max: isDev ? 200 : 20,
-  store: redisStore("password-reset-verify"),
   message: {
     success: false,
     message: "Too many attempts. Please wait 15 minutes and try again.",
@@ -113,10 +196,9 @@ export const sensitiveOpLimiter = rateLimit({
 });
 
 // OTP endpoints — prevent email bombing and brute force
-export const otpLimiter = rateLimit({
+export const otpLimiter = authLimits("otp", {
   windowMs: 60 * 60 * 1000, // 1 hour
   max: isDev ? 50 : 5, // 5 OTP requests per hour in production
-  store: redisStore("otp"),
   message: {
     success: false,
     message: "Too many OTP requests. Please try again after 1 hour.",
@@ -140,10 +222,9 @@ export const accountCheckLimiter = rateLimit({
 });
 
 // Signup registration — prevent mass account creation
-export const signupLimiter = rateLimit({
+export const signupLimiter = authLimits("signup", {
   windowMs: 60 * 60 * 1000, // 1 hour
   max: isDev ? 100 : 10, // 10 registrations per hour
-  store: redisStore("signup"),
   message: {
     success: false,
     message: "Too many registration attempts. Please try again later.",

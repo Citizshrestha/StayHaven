@@ -23,7 +23,8 @@
 - [ ] Secrets rotated if needed
 - [ ] HTTPS/SSL certificates valid
 - [ ] CORS configured correctly
-- [ ] Rate limiting enabled
+- [ ] Authenticated Redis is reachable from each API instance. Verify [shared counters and proxy settings](environment-variables-reference.md#redis-and-proxies), connection failure handling and restoration in staging.
+- [ ] Check the new image decoder loads on the target CPU and OS and test a JPEG, PNG and WebP upload.
 - [ ] Input validation in place
 
 ### Database
@@ -97,7 +98,7 @@ aws cloudfront create-invalidation --distribution-id XXX --paths "/*"
 ### 3. Post-Deployment
 
 ```bash
-# Stop before routing traffic if the API cannot reach MongoDB.
+# Stop before routing traffic if the API cannot reach MongoDB or Redis.
 curl -fsS https://api.stayhaven.com/health/ready || exit 1
 
 # Check logs

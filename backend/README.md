@@ -5,7 +5,7 @@ REST API and real-time WebSocket server for the **StayHaven** multi-property hot
 > For full architecture, Docker Compose, and production deployment instructions, see the root [README.md](../README.md).
 
 ## Tech Stack
-- **Node.js 22 / 24**, **Express 5**, **Mongoose 8** (MongoDB 7+ replica set for ACID booking & payment transactions)
+- **Node.js 22 / 24**, **Express 5**, **Mongoose 9** (MongoDB 7+ replica set for ACID booking & payment transactions)
 - **Socket.IO 4** (tenant-scoped hotel/role rooms, presence, live orders, messaging, waiter calls)
 - **Payments:** Khalti ePayment v2, eSewa ePay v2 (with background reconciliation), and per-hotel bank transfer verification. Guests pay hotels directly; there are no online card payments
 - **Security:** Separate Guest/Staff JWT rotation (`httpOnly` cookies + `RevokedToken` logout revocation), Google OAuth, double-submit CSRF, Helmet, strict CORS, NoSQL operator sanitization, Redis-capable rate limiting, audit logging

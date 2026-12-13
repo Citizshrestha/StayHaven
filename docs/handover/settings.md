@@ -114,7 +114,8 @@ SMS is used for a few staff notices. Set one provider; without any, SMS is skipp
 
 | Setting | What it is |
 |---|---|
-| `REDIS_URL` | Optional. Shared rate-limit counters across several API servers. Leave unset for one server. |
+| `REDIS_URL` | Required for standalone production APIs. Use an authenticated managed Redis URL. Compose provides its private service URL. |
+| `REDIS_PASSWORD` | Required for production Compose or when the connection URL omits the password. Store in the deployment secret manager. |
 | `SENTRY_DSN` | Optional. Sends errors to Sentry. Recommended for a live site. |
 | `LOG_LEVEL` | `error`, `warn`, `info` (default) or `debug`. |
 

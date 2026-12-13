@@ -77,11 +77,10 @@ invoiceSchema.index({ guestName: "text", invoiceId: "text", bookingRef: "text" }
 // A random global reference remains unique when companies bill concurrently.
 export const generateInvoiceId = async () => `INV-${randomUUID().toUpperCase()}`;
 
-invoiceSchema.pre("save", async function (next) {
+invoiceSchema.pre("save", async function () {
   if (!this.invoiceId) {
     this.invoiceId = await generateInvoiceId(this.company);
   }
-  next();
 });
 
 export const Invoice = mongoose.model("Invoice", invoiceSchema);

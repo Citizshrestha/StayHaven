@@ -1509,17 +1509,7 @@ export const updateProfilePicture = asyncHandler(async (req, res) => {
   }
 
   try {
-    // Get staff details for folder structure: StayHaven/{role}/profile-pic/{fullname}
-    const staffDetails = {
-      role: req.user.companyRole || req.user.role?.name || 'staff',
-      fullname: req.user.fullname || 'unknown',
-    };
-
-    // upload to cloudinary with staff-specific folder structure
-    const result = await uploadToCloudinary(
-      req.file.buffer,
-      staffDetails
-    );
+    const result = await uploadToCloudinary(req.file.buffer);
 
     // update user's profilePicture in db
     const user = await User.findByIdAndUpdate(
@@ -1542,8 +1532,8 @@ export const updateProfilePicture = asyncHandler(async (req, res) => {
         role: user.companyRole || req.user.role?.name,
       },
     });
-  } catch (err) {
-    console.error("Cloudinary upload error:", err);
+  } catch {
+    console.error("Profile picture upload failed");
     res.status(500).json({
       success: false,
       message: "Failed to upload image",
@@ -1587,58 +1577,10 @@ export const updateStaffProfile = asyncHandler(async (req, res) => {
     }
   }
 
-  // Get the current user BEFORE update to check if fullname is changing
-  const currentUser = await User.findById(req.user._id);
-  const oldFullname = currentUser?.fullname;
-  const isFullnameChanging = fullname && fullname.trim() !== oldFullname;
-
   const updateData = {};
   if (fullname) updateData.fullname = fullname.trim();
   if (contact !== undefined) updateData.contact = contact.trim();
   if (username) updateData.username = username.toLowerCase().trim();
-
-  // If fullname is changing and user has a profile picture, move it in Cloudinary
-  if (isFullnameChanging && currentUser?.profilePicture) {
-    try {
-      const { default: cloudinary } = await import("../config/cloudinary.js");
-      const role = req.user.companyRole || req.user.role?.name || 'staff';
-
-      // Extract the public_id from the existing Cloudinary URL
-      // URL format: https://res.cloudinary.com/{cloud}/image/upload/v123/folder/file.ext
-      const urlParts = currentUser.profilePicture.split('/upload/');
-      if (urlParts.length === 2) {
-        const pathAfterUpload = urlParts[1]; // e.g. "v123/StayHaven/receptionist/profile-pic/Old_Name/file.ext"
-        // Remove version prefix and file extension to get public_id
-        const withoutVersion = pathAfterUpload.replace(/^v\d+\//, '');
-        const oldPublicId = withoutVersion.replace(/\.[^/.]+$/, ''); // remove extension
-
-        // Build new folder path
-        const sanitizedNewName = fullname.trim()
-          .replace(/[^a-zA-Z0-9\s_-]/g, '')
-          .replace(/\s+/g, '_')
-          .replace(/_+/g, '_')
-          .trim();
-        const sanitizedRole = role.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
-        const newFolder = `StayHaven/${sanitizedRole}/profile-pic/${sanitizedNewName}`;
-        const fileName = oldPublicId.split('/').pop(); // get just the filename
-        const newPublicId = `${newFolder}/${fileName}`;
-
-        // Rename (move) the image in Cloudinary
-        await cloudinary.uploader.rename(oldPublicId, newPublicId, { overwrite: true });
-
-        // Update the profile picture URL with the new path
-        const newUrl = currentUser.profilePicture.replace(
-          /\/upload\/v\d+\/.+$/,
-          `/upload/v${Date.now()}/${newPublicId}.${currentUser.profilePicture.split('.').pop()}`
-        );
-        updateData.profilePicture = newUrl;
-      }
-    } catch (renameErr) {
-      // If rename fails, log it but don't block the profile update
-      console.warn("Cloudinary rename failed (non-blocking):", renameErr.message);
-      // The old URL still works, so we don't need to roll back
-    }
-  }
 
   const user = await User.findByIdAndUpdate(
     req.user._id,

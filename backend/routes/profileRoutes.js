@@ -9,7 +9,7 @@ import {
   uploadProfilePictureFile,
   changePassword
 } from '../controllers/profileController.js';
-import { upload } from '../middleware/upload.js';
+import { imageUpload } from '../middleware/upload.js';
 
 const router = express.Router();
 
@@ -26,7 +26,7 @@ router.patch('/picture', writeOperationLimiter, updateProfilePicture);
 router.post(
   '/picture/upload',
   writeOperationLimiter,
-  upload.single('profilePicture'),
+  imageUpload('profilePicture'),
   uploadProfilePictureFile
 );
 router.post('/change-password', writeOperationLimiter, changePassword);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateEnvironment, getSanitizedEnvInfo } from '../utils/envValidator.js';
 const base = {
- NODE_ENV: 'production', MONGODB_URI: 'mongodb://127.0.0.1/test',
+ REDIS_URL: 'rediss://:fixture-only@redis.example.test:6379', NODE_ENV: 'production', MONGODB_URI: 'mongodb://127.0.0.1/test',
  JWT_SECRET: 'a'.repeat(64), JWT_ACCESS_SECRET: 'b'.repeat(64), JWT_REFRESH_SECRET: 'c'.repeat(64),
  CLIENT_URL: 'https://app.example.com', PORT: '3000', EMAIL_USER: 'test@example.com', EMAIL_PASS: 'private-password',
 };
@@ -23,6 +23,7 @@ test('valid production environment and redacted email credentials', () => withEn
 }));
 test('rejects weak access keys, shared refresh keys, malformed ports/proxies and CORS origins', () => {
  for (const overrides of [
+  { REDIS_URL: '' }, { REDIS_URL: 'redis://localhost:6379' },
   { JWT_ACCESS_SECRET: 'short' }, { JWT_REFRESH_SECRET: base.JWT_ACCESS_SECRET },
   { PORT: '3000garbage' }, { PORT: '3.5' }, { TRUST_PROXY_HOPS: 'true' }, { TRUST_PROXY_HOPS: '-1' },
   { CLIENT_URL: 'http://app.example.com' }, { CLIENT_URL: 'https://app.example.com/path' },

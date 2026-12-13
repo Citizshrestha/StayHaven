@@ -52,7 +52,7 @@ const otpSchema = new mongoose.Schema(
 );
 
 // Pre-save middleware to hash password if present
-otpSchema.pre("save", async function (next) {
+otpSchema.pre("save", async function () {
   if (this.isModified("signupFormData.password") && this.signupFormData?.password) {
     const bcrypt = await import("bcryptjs");
     this.signupFormData.password = await bcrypt.hash(
@@ -60,7 +60,6 @@ otpSchema.pre("save", async function (next) {
       10
     );
   }
-  next();
 });
 
 // Auto-delete expired documents (MongoDB TTL index)

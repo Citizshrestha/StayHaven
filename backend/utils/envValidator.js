@@ -4,6 +4,7 @@
  * Prevents server from starting with missing or invalid security-critical variables
  */
 
+import { redisOptions } from './rateLimitConfig.js';
 import { createLogger } from './logger.js';
 
 const logger = createLogger('EnvValidator');
@@ -155,6 +156,8 @@ export const validateEnvironment = () => {
       errors.push(result.error);
     }
   }
+
+  try { redisOptions(); } catch (error) { errors.push(error.message); }
 
   // Check for common security issues
   if (process.env.NODE_ENV === 'production') {

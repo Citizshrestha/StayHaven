@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { once } from 'node:events';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
 
@@ -15,12 +16,16 @@ const startFakeBrevo = async () => {
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
       seen.push(JSON.parse(raw || '{}'));
+      server.emit('mailReceived');
       if (refuse) { res.statusCode = 400; return res.end(JSON.stringify({ message: 'Sender is not valid' })); }
       return res.end(JSON.stringify({ messageId: '<m@brevo.test>' }));
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { server, seen, setRefuse: (v) => { refuse = v; }, url: `http://127.0.0.1:${server.address().port}/v3` };
+  const waitForMail = async () => {
+    if (!seen.length) await once(server, 'mailReceived', { signal: AbortSignal.timeout(5000) });
+  };
+  return { server, seen, waitForMail, setRefuse: (v) => { refuse = v; }, url: `http://127.0.0.1:${server.address().port}/v3` };
 };
 const settle = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 
@@ -76,7 +81,7 @@ test('contact messages: inbox for the superadmin and e-mail to support', { timeo
         await setFooterEmail('help@stayhaven.com.np');
         const res = await call(feedback.submitFeedback, { body: contactBody({ subject: 'Hi\r\nBcc: evil@x.test' }) });
         assert.equal(res.status, 201);
-        await settle();
+        await fake.waitForMail();
         assert.equal(fake.seen.length, 1);
         const mail = fake.seen[0];
         assert.deepEqual(mail.to, [{ email: 'help@stayhaven.com.np' }]);
@@ -96,7 +101,7 @@ test('contact messages: inbox for the superadmin and e-mail to support', { timeo
         // SUPPORT_EMAIL is the fallback when the Contact page has none
         process.env.SUPPORT_EMAIL = 'owner@stayhaven.com.np';
         await call(feedback.submitFeedback, { body: contactBody() });
-        await settle();
+        await fake.waitForMail();
         assert.deepEqual(fake.seen[0].to, [{ email: 'owner@stayhaven.com.np' }]);
         delete process.env.SUPPORT_EMAIL;
       });
@@ -109,7 +114,7 @@ test('contact messages: inbox for the superadmin and e-mail to support', { timeo
         fake.setRefuse(true);
         const res = await call(feedback.submitFeedback, { body: contactBody() });
         assert.equal(res.status, 201, 'the visitor still sees success');
-        await settle();
+        await fake.waitForMail();
         assert.equal(await Feedback.countDocuments({ source: 'contact' }), 1);
       });
 
@@ -174,7 +179,8 @@ test('contact messages: inbox for the superadmin and e-mail to support', { timeo
         await setFooterEmail('help@stayhaven.com.np');
         await call(feedback.submitFeedback, { body: contactBody({ subject: 'Feature my hotel' }) });
         const msg = await Feedback.findOne().lean();
-        await settle(); fake.seen.length = 0;
+        await fake.waitForMail();
+        fake.seen.length = 0;
         const admin = { _id: new mongoose.Types.ObjectId(), fullname: 'Super Admin' };
         const reply = (body, over = {}) => call(feedback.replyToMessage, { params: { id: String(msg._id) }, body, user: admin, ...over });
 
@@ -186,7 +192,7 @@ test('contact messages: inbox for the superadmin and e-mail to support', { timeo
 
         const ok = await reply({ body: 'Featuring costs Rs. 5,000 a month.\n<script>alert(1)</script>' });
         assert.equal(ok.status, 200);
-        await settle();
+        await fake.waitForMail();
         assert.equal(fake.seen.length, 1);
         const mail = fake.seen[0];
         assert.deepEqual(mail.to, [{ email: 'sita@guest.test' }]);

@@ -265,22 +265,14 @@ orderSchema.index({ hotel: 1, createdAt: -1, status: 1 });
 orderSchema.index({ hotel: 1, orderType: 1, createdAt: -1 });
 
 // Pre-save hook to auto-generate order number
-orderSchema.pre('save', async function (next) {
-  if (this.isNew && !this.orderNumber) {
-    try {
-      const counter = await Counter.findOneAndUpdate(
-        { hotel: this.hotel },
-        { $inc: { seq: 1 } },
-        { new: true, upsert: true }
-      );
-      this.orderNumber = counter.seq;
-      next();
-    } catch (error) {
-      next(error);
-    }
-  } else {
-    next();
-  }
+orderSchema.pre('save', async function () {
+  if (!this.isNew || this.orderNumber) return;
+  const counter = await Counter.findOneAndUpdate(
+    { hotel: this.hotel },
+    { $inc: { seq: 1 } },
+    { returnDocument: 'after', upsert: true }
+  );
+  this.orderNumber = counter.seq;
 });
 
 export const Order = mongoose.model('Order', orderSchema);

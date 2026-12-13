@@ -67,7 +67,7 @@ guestSchema.index({ currentBooking: 1 }, { sparse: true });
 guestSchema.index({ company: 1, blacklisted: 1 });
 
 // Auto-generate guestId
-guestSchema.pre("save", async function (next) {
+guestSchema.pre("save", async function () {
   if (!this.guestId) {
     // guestId has a global unique index, so the sequence must be global too:
     // a per-company count made the first guest of every second company collide
@@ -78,7 +78,6 @@ guestSchema.pre("save", async function (next) {
     while (await Guest.exists({ guestId: `G-${next}` })) next += 1;
     this.guestId = `G-${next}`;
   }
-  next();
 });
 
 export const Guest = mongoose.model("Guest", guestSchema);

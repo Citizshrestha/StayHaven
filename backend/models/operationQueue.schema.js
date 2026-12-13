@@ -59,12 +59,11 @@ const operationQueueSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-operationQueueSchema.pre("save", async function (next) {
+operationQueueSchema.pre("save", async function () {
   if (!this.operationId) {
     const count = await mongoose.model("OperationQueue").countDocuments({ company: this.company });
     this.operationId = `OP-${(50001 + count).toString().padStart(6, "0")}`;
   }
-  next();
 });
 
 operationQueueSchema.index({ company: 1, status: 1, priority: -1 });

@@ -1417,20 +1417,6 @@ export const updateProfile = asyncHandler(async (req, res) => {
   });
 });
 
-// Cloudinary folder: StayHaven/guest/<guest_full_name>/img  (e.g. "Test Guest" -> test_guest)
-const guestPictureFolder = (fullname, username) => {
-  const safe = String(fullname || username || "unknown")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "") // strip accents
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 60) || "unknown";
-  return `StayHaven/guest/${safe}/img`;
-};
-
-// ──────────────────────────────────────────────────────────────────────
 // POST /api/guest/portal/profile/picture   (multipart, field: profilePicture)
 // ──────────────────────────────────────────────────────────────────────
 export const uploadProfilePicture = asyncHandler(async (req, res) => {
@@ -1438,14 +1424,14 @@ export const uploadProfilePicture = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: "Please choose an image to upload" });
   }
 
-  const user = await User.findById(req.user._id).select("fullname username");
+  const user = await User.exists({ _id: req.user._id });
   if (!user) {
     return res.status(404).json({ success: false, message: "User not found" });
   }
 
   let result;
   try {
-    result = await uploadToCloudinary(req.file.buffer, { folder: guestPictureFolder(user.fullname, user.username) });
+    result = await uploadToCloudinary(req.file.buffer);
   } catch (error) {
     Sentry.captureException(error);
     return res.status(502).json({ success: false, message: "Image upload failed. Please try again." });

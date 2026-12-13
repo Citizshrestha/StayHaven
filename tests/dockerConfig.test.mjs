@@ -99,6 +99,15 @@ test('Redis stays on the Compose network without publishing a host port', () => 
     const redis = compose.split(/^  (?=\S)/m).find((section) => section.startsWith('redis:'));
     assert.ok(redis, `${relPath}: missing Redis service`);
     assert.doesNotMatch(redis, /^    ports\s*:/m, `${relPath}: Redis must stay private`);
+    if (relPath === 'docker-compose.prod.yml') {
+      assert.match(redis, /user default off/);
+      assert.match(redis, /~rl:\* -@all/);
+      assert.match(redis, /REDISCLI_AUTH=.*--user stayhaven ping/);
+      assert.doesNotMatch(redis, /stayhaven-prod-network/);
+      assert.match(compose, /rate-limit:\s+internal: true/);
+      assert.ok(compose.includes('REDIS_URL: ${REDIS_URL:-redis://stayhaven@redis:6379}'));
+      continue;
+    }
     assert.ok(compose.includes('REDIS_URL: ${REDIS_URL:-redis://redis:6379}'), `${relPath}: use internal Redis by default`);
   }
 });

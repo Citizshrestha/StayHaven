@@ -18,7 +18,7 @@ import { createAdminHotel, getAdminHotelById, getAdminHotels, getAdminHotelStats
 import { protect, authorize } from '../middleware/authMiddleware.js';
 import { writeOperationLimiter } from '../middleware/rateLimiter.js';
 import { sanitizeAll } from '../middleware/sanitization.js';
-import multer from 'multer';
+import { imageUpload } from '../middleware/upload.js';
 import { csrfProtection } from '../middleware/csrf.js';
 import { getPaymentSettings, saveBankAccount, saveQr, deleteQr, connectOnlineAccount, disconnectOnlineAccount } from '../controllers/hotelPaymentSettingsController.js';
 import { QR_MAX_BYTES } from '../utils/hotelPayments.js';
@@ -54,20 +54,7 @@ router.delete('/:id', protect, authorize('owner'), writeOperationLimiter, delete
 router.get('/:id/statistics', protect, authorize('owner', 'hoteladmin'), getHotelStatistics);
 
 // Where guests pay the hotel directly: bank account and the hotel's own QR codes.
-const qrUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: QR_MAX_BYTES, files: 1 },
-  fileFilter: (req, file, cb) => (['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.mimetype)
-    ? cb(null, true)
-    : cb(Object.assign(new Error('Only PNG, JPEG or WEBP images are allowed'), { status: 400 }), false)),
-});
-const singleQrImage = (req, res, next) => qrUpload.single('image')(req, res, (err) => {
-  if (!err) return next();
-  const message = err.code === 'LIMIT_FILE_SIZE'
-    ? `QR image must be ${Math.round(QR_MAX_BYTES / 1024)} KB or smaller`
-    : err.message || 'Invalid image upload';
-  return res.status(400).json({ success: false, message });
-});
+const singleQrImage = imageUpload('image', QR_MAX_BYTES);
 const paymentStaff = [protect, authorize('owner', 'hoteladmin')];
 router.get('/:id/payment-settings', ...paymentStaff, getPaymentSettings);
 router.put('/:id/payment-settings/bank-account', ...paymentStaff, csrfProtection, writeOperationLimiter, saveBankAccount);
@@ -77,40 +64,14 @@ router.put('/:id/payment-settings/online/:gateway', ...paymentStaff, csrfProtect
 router.delete('/:id/payment-settings/online/:gateway', ...paymentStaff, csrfProtection, writeOperationLimiter, disconnectOnlineAccount);
 
 // Hotel name and logo (Hotel Settings, and the superadmin's Hotel Management).
-const logoUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: LOGO_MAX_BYTES, files: 1 },
-  fileFilter: (req, file, cb) => (['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.mimetype)
-    ? cb(null, true)
-    : cb(Object.assign(new Error('The logo must be a PNG, JPEG or WEBP image'), { status: 400 }), false)),
-});
-const singleLogo = (req, res, next) => logoUpload.single('logo')(req, res, (err) => {
-  if (!err) return next();
-  const message = err.code === 'LIMIT_FILE_SIZE'
-    ? `The logo must be ${Math.round(LOGO_MAX_BYTES / (1024 * 1024))} MB or smaller`
-    : err.message || 'Invalid image upload';
-  return res.status(400).json({ success: false, message });
-});
+const singleLogo = imageUpload('logo', LOGO_MAX_BYTES);
 router.patch('/:id/branding', ...paymentStaff, csrfProtection, writeOperationLimiter, updateHotelBranding);
 router.put('/:id/logo', ...paymentStaff, csrfProtection, writeOperationLimiter, singleLogo, uploadHotelLogo);
 router.delete('/:id/logo', ...paymentStaff, csrfProtection, writeOperationLimiter, removeHotelLogo);
 
 // What guests see on the hotel page: details and photos (Hotel Listing, and
 // the superadmin's Hotel Management).
-const photoUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: PHOTO_MAX_BYTES, files: PHOTOS_PER_UPLOAD },
-  fileFilter: (req, file, cb) => (['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.mimetype)
-    ? cb(null, true)
-    : cb(Object.assign(new Error('Use JPEG, PNG or WEBP photos'), { status: 400 }), false)),
-});
-const hotelPhotos = (req, res, next) => photoUpload.array('photos', PHOTOS_PER_UPLOAD)(req, res, (err) => {
-  if (!err) return next();
-  let message = err.message || 'Invalid photo upload';
-  if (err.code === 'LIMIT_FILE_SIZE') message = `Each photo must be ${Math.round(PHOTO_MAX_BYTES / (1024 * 1024))} MB or smaller`;
-  if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') message = `Upload up to ${PHOTOS_PER_UPLOAD} photos at a time`;
-  return res.status(400).json({ success: false, message });
-});
+const hotelPhotos = imageUpload('photos', PHOTO_MAX_BYTES, PHOTOS_PER_UPLOAD);
 const listingReaders = [protect, authorize('owner', 'hoteladmin', 'manager')];
 router.get('/:id/listing', ...listingReaders, getHotelListing);
 router.put('/:id/listing', ...paymentStaff, csrfProtection, writeOperationLimiter, updateHotelListing);

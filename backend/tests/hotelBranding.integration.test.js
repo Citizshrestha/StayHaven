@@ -1,3 +1,4 @@
+import { mockUploadStream } from './helpers/cloudinaryStream.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
@@ -91,7 +92,7 @@ test('hotel name and logo', { timeout: 300000 }, async (t) => {
     await scenario('logo upload: checks the file, needs Cloudinary, saves the URL, and can be removed', async ({ lake, owner, stranger, superadmin }) => {
       const upload = (user, file, id = lake._id) => call(branding.uploadHotelLogo, { user, params: { id: String(id) }, file });
       const saved = { ...process.env };
-      const original = cloudinary.uploader.upload;
+      const original = cloudinary.uploader.upload_stream;
       try {
         assert.equal((await upload(owner, undefined)).status, 400, 'no file');
         assert.equal((await upload(owner, { buffer: Buffer.from('<svg onload=alert(1)>not an image at all') })).status, 400, 'fake image');
@@ -101,7 +102,7 @@ test('hotel name and logo', { timeout: 300000 }, async (t) => {
 
         Object.assign(process.env, { CLOUDINARY_CLOUD_NAME: 'test', CLOUDINARY_API_KEY: 'k', CLOUDINARY_API_SECRET: 's' });
         let seen;
-        cloudinary.uploader.upload = async (dataUri, opts) => { seen = opts; return { secure_url: 'https://res.cloudinary.com/test/image/upload/v2/StayHaven/hotels/x/logo.png' }; };
+        cloudinary.uploader.upload_stream = mockUploadStream(async (dataUri, opts) => { seen = opts; return { secure_url: 'https://res.cloudinary.com/test/image/upload/v2/StayHaven/hotels/x/logo.png' }; });
         const ok = await upload(owner, { buffer: PNG });
         assert.equal(ok.status, 200, ok.body.message);
         assert.equal(seen.folder, `StayHaven/hotels/${lake._id}`);
@@ -112,7 +113,7 @@ test('hotel name and logo', { timeout: 300000 }, async (t) => {
         assert.equal((await upload(stranger, { buffer: PNG })).status, 404, 'other company');
         assert.equal((await upload(superadmin, { buffer: PNG })).status, 200, 'superadmin may');
 
-        cloudinary.uploader.upload = async () => { throw new Error('network down'); };
+        cloudinary.uploader.upload_stream = mockUploadStream(async () => { throw new Error('network down'); });
         const failed = await upload(owner, { buffer: PNG });
         assert.equal(failed.status, 502);
         assert.ok((await Hotel.findById(lake._id)).logo, 'old logo kept when an upload fails');
@@ -122,7 +123,7 @@ test('hotel name and logo', { timeout: 300000 }, async (t) => {
         assert.equal(removed.status, 200);
         assert.equal((await Hotel.findById(lake._id)).logo, '');
       } finally {
-        cloudinary.uploader.upload = original;
+        cloudinary.uploader.upload_stream = original;
         for (const k of ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET']) {
           if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
         }

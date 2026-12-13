@@ -103,6 +103,7 @@ docker compose -f docker-compose.dev.yml up --build
 ## Production Deployment
 
 1. Create a gitignored production env file (e.g. `.env.docker.prod`) with:
+   - A unique random `REDIS_PASSWORD` for the bundled private Redis service. Follow the Redis rollout steps below before switching traffic.
    - Strong, distinct 64+ character `JWT_SECRET`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`
    - Strong `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD` and matching `MONGODB_URI` (or MongoDB Atlas URI). For the bundled MongoDB the URI must end in `?authSource=admin&replicaSet=rs0`
 
@@ -114,6 +115,30 @@ docker compose -f docker-compose.dev.yml up --build
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env.docker.prod up -d --build
 ```
+
+### Redis rollout and rollback
+
+1. Before deploying the API, generate a distinct random `REDIS_PASSWORD` in the deployment secret manager. Store it with the other protected production settings. Leave `REDIS_URL` unset to use the isolated Redis service on the `rate-limit` network. Its ACL disables the default user and limits the `stayhaven` user to the rate-limit keys and commands.
+2. For a managed service, supply its authenticated TLS URL to the API. Use a separate password in that URL when using the production Compose stack, which still starts its own private Redis container. For a standalone Render API, set the managed URL and credentials directly. Follow the [environment reference](environment-variables-reference.md#redis-and-proxies).
+3. Confirm the proxy count, restrict backend ingress to the trusted proxy chain and use the same Redis database and JWT secrets across API replicas. Keep the old image tags and a secure copy of the previous deployment settings.
+4. Validate and start the Redis service first. For an existing installation, drain traffic before rotating Redis credentials. Run these commands from the repository root.
+
+```sh
+docker compose -f docker-compose.prod.yml --env-file .env.docker.prod config --quiet
+docker compose -f docker-compose.prod.yml --env-file .env.docker.prod up -d --wait redis
+docker compose -f docker-compose.prod.yml --env-file .env.docker.prod exec -T redis redis-cli ping
+```
+
+The service should be healthy and the last command should report `NOAUTH`. The health check supplies the password internally. Rebuild the backend with its locked native image decoder dependencies and verify readiness before admitting traffic.
+
+```sh
+docker compose -f docker-compose.prod.yml --env-file .env.docker.prod up -d --build --wait
+curl -fsS https://api.example.test/health/ready || exit 1
+```
+
+Replace the example host with the API origin. In staging, confirm a guest can sign in and upload an image. Verify that disconnecting Redis makes readiness fail with 503 and blocks sensitive requests, then restore connectivity. Check shared counters after an API restart.
+
+If startup or readiness fails, keep traffic drained. Restore the previous API image and its compatible protected settings. Retain the private, authenticated Redis configuration and give the older API a complete authenticated `REDIS_URL` with an encoded password. Recheck readiness and the shared limiter before restoring traffic. Preserve the data volumes. No MongoDB or Cloudinary migration is required.
 
 ### Browser connections
 

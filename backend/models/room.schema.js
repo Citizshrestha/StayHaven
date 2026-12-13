@@ -128,12 +128,11 @@ roomSchema.index({ roomName: "text", roomNumber: "text", type: "text" });
 roomSchema.index({ uniqueToken: 1 }, { unique: true, sparse: true });
 
 // Pre-save middleware to generate unique token if not exists
-roomSchema.pre('save', function(next) {
+roomSchema.pre('save', function () {
   if (!this.uniqueToken) {
     // Generate a unique token: RM-{random}
     this.uniqueToken = `RM-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
   }
-  next();
 });
 
 // Static method to generate new token (for regeneration)

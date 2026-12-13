@@ -226,11 +226,10 @@ loyaltySchema.virtual('tierName').get(function () {
 });
 
 // Pre-save middleware to update tier and benefits
-loyaltySchema.pre('save', function (next) {
+loyaltySchema.pre('save', function () {
   if (this.isModified('lifetimePoints')) {
     this.updateTier();
   }
-  next();
 });
 
 // Method to add points

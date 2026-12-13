@@ -30,8 +30,8 @@
 | Layer | Technologies |
 |---|---|
 | **Frontend** | React 19, Vite 7, Tailwind CSS 4, React Router 7, Axios, Socket.IO Client, Framer Motion, PWA |
-| **Backend** | Node.js (22 / 24), Express 5, Mongoose 8, MongoDB 7+ (replica set), Socket.IO 4, JWT, Helmet |
-| **Integrations** | Cloudinary, Google OAuth, Brevo API / SMTP, Khalti, eSewa, Redis 7 *(optional)*, Sentry *(optional)* |
+| **Backend** | Node.js (22 / 24), Express 5, Mongoose 9, MongoDB 7+ (replica set), Socket.IO 4, JWT, Helmet |
+| **Integrations** | Cloudinary, Google OAuth, Brevo API / SMTP, Khalti, eSewa, Redis 7 *(required in production)*, Sentry *(optional)* |
 | **Deployment** | Docker & Docker Compose (Nginx + Node + MongoDB + Redis), Vercel (frontend), Render (backend) |
 
 ---
@@ -79,7 +79,7 @@ docker compose exec backend npm run seed   # optional demo dataset
 
 ### Option 2: Run Locally
 
-**Prerequisites:** Node.js `22.12+` (`<23`) or `24+`, MongoDB `6+` (replica set or Atlas), and optional Redis `7+`.
+**Prerequisites:** Node.js `22.12+` (`<23`) or `24+`, MongoDB `6+` (replica set or Atlas), and Redis `7+` for production. Local development can use in-memory rate counters.
 
 ```bash
 npm run install:all

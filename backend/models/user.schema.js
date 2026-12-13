@@ -190,15 +190,11 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-userSchema.pre("save", async function (next) {
-  try {
-    // Every way of creating an account passes through here, so an email that
-    // was deleted permanently can't come back through signup, staff invites,
-    // Google sign-in or a booking.
-    if (this.isNew) await assertEmailAllowed(this.email);
-  } catch (err) {
-    return next(err);
-  }
+userSchema.pre("save", async function () {
+  // Every way of creating an account passes through here, so an email that
+  // was deleted permanently can't come back through signup, staff invites,
+  // Google sign-in or a booking.
+  if (this.isNew) await assertEmailAllowed(this.email);
   if (this.isModified("password")) {
     // Only the verified signup controller may copy a server-generated hash.
     if (!this.$locals.passwordAlreadyHashed) this.password = await bcrypt.hash(this.password, 10);
@@ -207,7 +203,6 @@ userSchema.pre("save", async function (next) {
       this.refreshToken = null;
     }
   }
-  next();
 });
 
 // Access changes reach live sockets at once: whoever loses access is

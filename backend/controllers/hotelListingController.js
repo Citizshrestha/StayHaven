@@ -330,12 +330,16 @@ export const updateHotelListing = asyncHandler(async (req, res) => {
 
 // ---- Photos ----------------------------------------------------------------
 
-const cloudinaryPublicId = (url, hotelId) => {
-  const marker = `/StayHaven/hotels/${hotelId}/photos/`;
-  if (typeof url !== 'string' || !url.includes('res.cloudinary.com') || !url.includes(marker)) return null;
-  const afterUpload = url.split('/upload/')[1];
-  if (!afterUpload) return null;
-  return afterUpload.replace(/^(?:[^/]+,[^/]*\/)*/, '').replace(/^v\d+\//, '').replace(/\.[a-z0-9]+$/i, '');
+export const cloudinaryPublicId = (url, hotelId) => {
+  try {
+    const parsed = new URL(url);
+    if (parsed.origin !== 'https://res.cloudinary.com') return null;
+    const prefix = '/' + process.env.CLOUDINARY_CLOUD_NAME + '/image/upload/';
+    if (!parsed.pathname.startsWith(prefix)) return null;
+    const id = parsed.pathname.slice(prefix.length).replace(/^v\d+\//, '').replace(/\.[a-z0-9]+$/i, '');
+    const folder = `StayHaven/hotels/${hotelId}/photos/`;
+    return id.startsWith(folder) && /^[\w-]+$/.test(id.slice(folder.length)) ? id : null;
+  } catch { return null; }
 };
 
 // Removing a photo from the hotel also removes our copy at Cloudinary. A
@@ -343,8 +347,8 @@ const cloudinaryPublicId = (url, hotelId) => {
 const destroyPhotos = async (urls, hotelId) => {
   if (!cloudinaryReady()) return;
   const ids = urls.map((u) => cloudinaryPublicId(u, hotelId)).filter(Boolean);
-  await Promise.all(ids.map((id) => cloudinary.uploader.destroy(id).catch((err) => {
-    console.error('[HotelPhotos] could not delete', id, err?.message || err);
+  await Promise.all(ids.map((id) => cloudinary.uploader.destroy(id).catch(() => {
+    console.error('[HotelPhotos] Could not delete photo');
   })));
 };
 

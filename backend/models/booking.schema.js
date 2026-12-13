@@ -176,7 +176,7 @@ const bookingSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 // Auto-generate bookingId with collision handling
-bookingSchema.pre("save", async function (next) {
+bookingSchema.pre("save", async function () {
   if (!this.bookingId) {
     // Globally unique across properties, concurrent requests and transaction retries.
     this.bookingId = `#BK-${randomUUID().toUpperCase()}`;
@@ -193,7 +193,6 @@ bookingSchema.pre("save", async function (next) {
       (this.isNew || this.isModified('checkIn') || this.isModified('checkOut') || !this.durationNights)) {
     this.durationNights = stayNights(this.checkIn, this.checkOut);
   }
-  next();
 });
 
 // ═════════════════════════════════════════════════════════════════════════════

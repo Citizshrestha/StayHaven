@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
 
-test('hotel staff management is property-scoped and revokes access safely', { timeout: 600000 }, async () => {
+test('hotel staff management is property-scoped and revokes access safely', { timeout: 600000 }, async t => {
   await withEphemeralWalletDatabase(async () => {
     const { walletFixtures } = await import('./helpers/walletFixtures.js');
     const { User } = await import('../models/user.schema.js');
@@ -12,7 +12,7 @@ test('hotel staff management is property-scoped and revokes access safely', { ti
     const { Hotel } = await import('../models/hotel.schema.js');
     const management = await import('../controllers/staffManagementController.js');
     const { getStaffList: getReceptionStaffList } = await import('../controllers/receptionController.js');
-    const { inviteStaff, resendInvite, registerStaff, getPropertyStaff, getPendingInvites, deleteInvite } = await import('../controllers/staffController.js');
+    const { inviteStaff, resendInvite, registerStaff, getPropertyStaff, getPendingInvites, deleteInvite, updateStaffProfile } = await import('../controllers/staffController.js');
     const { transporter } = await import('../config/nodemailer.js');
     const { protect } = await import('../middleware/authMiddleware.js');
     const { generateAccessToken } = await import('../utils/tokenUtils.js');
@@ -50,6 +50,21 @@ test('hotel staff management is property-scoped and revokes access safely', { ti
     }
     const propertyId = String(fixture.hotel._id);
     const params = { propertyId, staffId: String(worker._id) };
+
+    await t.test('editing a staff name keeps the legacy photo and ignores a supplied replacement URL', async t => {
+      const { default: cloudinary } = await import('../config/cloudinary.js');
+      const rename = t.mock.method(cloudinary.uploader, 'rename', async () => ({}));
+      const legacy = 'https://res.cloudinary.com/test/image/upload/v1/StayHaven/waiter/profile-pic/Test_Waiter/old.png';
+      await User.updateOne({ _id: worker._id }, { profilePicture: legacy });
+      const edit = await call(updateStaffProfile, {}, {
+        fullname: 'Updated Waiter', profilePicture: 'https://example.test/replacement.png',
+      }, worker);
+      assert.equal(edit.status, 200);
+      assert.equal(edit.payload.user.fullname, 'Updated Waiter');
+      assert.equal(edit.payload.user.profilePicture, legacy);
+      assert.equal((await User.findById(worker._id)).profilePicture, legacy);
+      assert.equal(rename.mock.callCount(), 0);
+    });
 
     const listed = await call(management.listManagedStaff, { propertyId });
     assert.equal(listed.status, 200);
