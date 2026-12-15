@@ -1,10 +1,13 @@
 import { createHmac, randomUUID } from "node:crypto";
+import jwt from "jsonwebtoken";
 import { redisOptions } from "../utils/rateLimitConfig.js";
 import { AppError } from "./errorHandler.js";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { createClient } from "redis";
 import { RedisStore } from "rate-limit-redis";
 import { createLogger } from "../utils/logger.js";
+import { STAFF_ROLES } from "../utils/staffRoleRoutes.js";
+import { getAccessTokenSecret } from "../utils/tokenUtils.js";
 
 const isDev = process.env.NODE_ENV !== "production";
 const logger = createLogger("RateLimiter");
@@ -84,6 +87,62 @@ export async function rateLimitsReady() {
   try { return client?.isReady && await client.ping() === 'PONG'; }
   catch { return false; }
 }
+
+// ── Whose limit is it? ───────────────────────────────────────────────────────
+// Every device at a hotel (front desk, waiters, kitchen, housekeeping, and the
+// guests on the hotel Wi-Fi) reaches the API from the hotel's one public
+// address. A limit keyed on that address is shared by the whole hotel: in
+// production 10 bookings an hour stopped the front desk for everyone. So a
+// signed-in person's limit follows the person; only signed-out traffic is
+// counted per address.
+const STAFF_LIMIT_ROLES = new Set([...STAFF_ROLES, "kitchen"]);
+
+export const isStaffUser = (user) => STAFF_LIMIT_ROLES.has(user?.role?.name || user?.companyRole);
+
+// For limiters that run after protect(): the signed-in person, else the address.
+export const personKey = (req) =>
+  req.user?._id ? `user:${req.user._id}` : ipKeyGenerator(req.ip || "");
+
+// The general API limiter runs before protect(), so it reads the access token
+// itself. Only a token that verifies (signature, expiry, type) earns a
+// per-person key; anything else is counted per address, so a made-up token
+// can't buy a fresh limit.
+const accessTokenOf = (req) => {
+  const header = req.headers?.authorization;
+  if (typeof header === "string" && header.startsWith("Bearer ")) return header.slice(7).trim();
+  const cookie = typeof req.headers?.cookie === "string" ? req.headers.cookie : "";
+  const match = cookie.match(/(?:^|;\s*)accessToken=([^;]+)/);
+  if (!match) return null;
+  try { return decodeURIComponent(match[1]); } catch { return null; }
+};
+
+export const apiKey = (req) => {
+  const token = accessTokenOf(req);
+  const secret = getAccessTokenSecret();
+  if (token && secret) {
+    try {
+      const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] });
+      if (decoded?.type === "access" && decoded.id) return `user:${decoded.id}`;
+    } catch {
+      // Expired or forged: fall back to the address below.
+    }
+  }
+  return ipKeyGenerator(req.ip || "");
+};
+
+// Per-window limits for front-desk work. "staff" is a signed-in hotel staff
+// member (or superadmin) working at the desk; "others" is a guest or a
+// signed-out visitor. Production numbers leave a busy desk plenty of room
+// (a check-out rush is 30-60 bookings or payments an hour per receptionist)
+// while still bounding a misused account; guests keep the old strict limits.
+// Development uses the larger second number so local testing never trips them.
+export const DESK_LIMITS = Object.freeze({
+  booking: Object.freeze({ staff: [300, 1000], others: [10, 100] }),
+  payment: Object.freeze({ staff: [300, 1000], others: [10, 100] }),
+});
+
+export const deskLimitFor = (kind, user, production = !isDev) =>
+  DESK_LIMITS[kind][isStaffUser(user) ? "staff" : "others"][production ? 0 : 1];
 
 // Independent counters bound a single identity across networks and a busy network
 // across identities. Short, fixed windows do not extend on rejected requests.
@@ -167,12 +226,13 @@ export const passwordResetVerifyLimiter = authLimits("password-reset-verify", {
   legacyHeaders: false,
 });
 
-// General API — high enough for dashboards with polling/auto-refresh
-// For real-time order management: ~1 request/second = 900 requests/15min per user
-// With 5 concurrent users = 4500 requests/15min
+// General API — high enough for dashboards with polling/auto-refresh.
+// Per signed-in person (see apiKey), so the staff screens and the guests on
+// one hotel network don't share one bucket; signed-out traffic per address.
 export const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: isDev ? 10000 : 5000, // dev: 10k | prod: 5000 requests per 15min (~5.5 req/sec)
+  max: isDev ? 10000 : 5000, // dev: 10k | prod: 5000 requests per 15 min per person or address
+  keyGenerator: apiKey,
   store: redisStore("api"),
   message: {
     success: false,
@@ -182,10 +242,11 @@ export const apiLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Strict limiter for sensitive operations (invite, register staff)
+// Strict limiter for sensitive operations (invite, register staff), per person
 export const sensitiveOpLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: isDev ? 200 : 20,
+  keyGenerator: personKey,
   store: redisStore("sensitive-op"),
   message: {
     success: false,
@@ -260,11 +321,13 @@ export const contactFormLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Reception dashboard — generous for polling but protect against abuse
-// Reception staff need frequent updates for bookings, check-ins, orders
+// Reception dashboard — generous for polling but protect against abuse.
+// Reception, housekeeping and maintenance screens all use these routes, from
+// the hotel's one address, so the limit is per person (it runs after protect()).
 export const receptionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: isDev ? 5000 : 2000, // dev: 5000 | prod: 2000 requests per 15 min (~2.2 req/sec)
+  max: isDev ? 5000 : 2000, // dev: 5000 | prod: 2000 requests per 15 min per person (~2.2 req/sec)
+  keyGenerator: personKey,
   store: redisStore("reception"),
   message: {
     success: false,
@@ -274,10 +337,13 @@ export const receptionLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Strict limiter for reception write operations (check-in, payments, etc.)
+// Reception write operations (check-in, check-out, room status, housekeeping
+// start/done...). Per person: the old per-address 30 a minute was shared by
+// every receptionist, housekeeper and technician at the hotel.
 export const receptionWriteLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
-  max: isDev ? 100 : 30, // dev: 100 | prod: 30 writes per minute
+  max: isDev ? 100 : 60, // dev: 100 | prod: 60 writes per minute per person
+  keyGenerator: personKey,
   store: redisStore("reception-write"),
   message: {
     success: false,
@@ -291,7 +357,8 @@ export const receptionWriteLimiter = rateLimit({
 // Batch operations limiter — prevent abuse of bulk operations
 export const batchLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: isDev ? 100 : 20, // dev: 100 | prod: 20 batch operations per hour
+  max: isDev ? 100 : 20, // dev: 100 | prod: 20 batch operations per hour per person
+  keyGenerator: personKey,
   store: redisStore("batch"),
   message: {
     success: false,
@@ -301,13 +368,15 @@ export const batchLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Payment operations limiter - strict for security. Keyed per signed-in user
-// (every payment route runs protect() first); a per-IP key made all guests on
-// one hotel Wi-Fi / mobile CGNAT address share 5 attempts (REQ-public-9).
+// Payment operations limiter. Keyed per signed-in user (every payment route
+// runs protect() first); a per-IP key made all guests on one hotel Wi-Fi /
+// mobile CGNAT address share 5 attempts (REQ-public-9). Guests keep 10 an hour;
+// staff recording desk payments get DESK_LIMITS.payment.staff, because 10 an
+// hour stopped a receptionist in the middle of a check-out rush.
 export const paymentLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: isDev ? 100 : 10, // dev: 100 | prod: 10 payment operations per hour per user
-  keyGenerator: (req) => (req.user?._id ? `user:${req.user._id}` : ipKeyGenerator(req.ip || "")),
+  limit: (req) => deskLimitFor("payment", req.user), // prod: staff 300, guests 10 per hour per person
+  keyGenerator: personKey,
   store: redisStore("payment"),
   message: {
     success: false,
@@ -320,7 +389,8 @@ export const paymentLimiter = rateLimit({
 // Export operations limiter — protect against resource-intensive exports
 export const exportLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: isDev ? 50 : 10, // dev: 50 | prod: 10 exports per 15 min
+  max: isDev ? 50 : 10, // dev: 50 | prod: 10 exports per 15 min per person
+  keyGenerator: personKey,
   store: redisStore("export"),
   message: {
     success: false,
@@ -330,10 +400,12 @@ export const exportLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Guest dashboard limiter — authenticated guest portal (read-heavy + occasional writes)
+// Guest dashboard limiter — authenticated guest portal (read-heavy + occasional
+// writes). Per guest: guests in the same hotel share its Wi-Fi address.
 export const guestLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: isDev ? 5000 : 3000, // dev: 5000 | prod: 3000 requests per 15 min (~3.3 req/sec)
+  max: isDev ? 5000 : 3000, // dev: 5000 | prod: 3000 requests per 15 min per guest (~3.3 req/sec)
+  keyGenerator: personKey,
   store: redisStore("guest"),
   message: {
     success: false,
@@ -343,10 +415,15 @@ export const guestLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Booking operations limiter — prevent booking spam
+// Booking operations limiter — prevent booking spam. Covers desk bookings,
+// walk-ins, express check-out, room moves, date changes, cancellations and
+// refund requests. It used to be keyed per address, so the whole hotel shared
+// 10 an hour; now each person has their own: guests 10, staff
+// DESK_LIMITS.booking.staff.
 export const bookingLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: isDev ? 100 : 10, // dev: 100 | prod: 10 booking operations per hour per user
+  limit: (req) => deskLimitFor("booking", req.user), // prod: staff 300, guests 10 per hour per person
+  keyGenerator: personKey,
   store: redisStore("booking"),
   message: {
     success: false,

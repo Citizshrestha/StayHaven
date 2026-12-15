@@ -47,14 +47,28 @@ Refresh tokens are **single-use**. Each refresh issues a new refresh token and i
 
 ### 3. Rate Limiting
 
-| Limiter | Window | Max Requests | Applied To |
-|---------|--------|-------------|------------|
-| `authLimiter` | 15 min | 10 | `/api/staff/login`, `/api/staff/complete-onboard` |
-| `passwordResetLimiter` | 15 min | 5 | `/api/staff/forgot-password`, `/api/staff/reset-password` |
-| `apiLimiter` | 15 min | 100 | All `/api/*` routes |
-| `sensitiveOpLimiter` | 1 hour | 20 | Available for sensitive operations |
+Production numbers. Every device at a hotel (staff screens and guests on the Wi-Fi) reaches the API from the hotel's one public address, so limits for signed-in people are counted **per person**; only signed-out traffic is counted per address. Development uses higher numbers.
 
-- **Location:** `middleware/rateLimiter.js`, wired in `server.js` and `routes/staffRoutes.js`
+| Limiter | Production limit | Counted per | Applied to |
+|---------|------------------|-------------|------------|
+| `apiLimiter` | 5,000 / 15 min | person (verified access token), else address | All `/api/*` routes |
+| `bookingLimiter` | staff 300 / hour, guests 10 / hour | person | Desk bookings, walk-ins, express check-out, room moves, date changes, cancellations, refund requests |
+| `paymentLimiter` | staff 300 / hour, guests 10 / hour | person | Desk payments, payment confirm and capture, refund requests and approvals, bank-transfer approvals; guests' online payments and membership purchases |
+| `receptionLimiter` | 2,000 / 15 min | person | All `/api/v1/reception/*` (reception, housekeeping, maintenance screens) |
+| `receptionWriteLimiter` | 60 / min | person | Check-in, check-out, room status, housekeeping and maintenance actions |
+| `writeOperationLimiter` | 600 / hour | person | Restaurant orders and bills, menus, rooms, tables, profiles and most other signed-in writes |
+| `batchLimiter` | 20 / hour | person | Bulk updates and batch creation |
+| `exportLimiter` | 10 / 15 min | person | Exports |
+| `sensitiveOpLimiter` | 20 / hour | person | Staff invites, account deletion |
+| `guestLimiter` | 3,000 / 15 min | guest | Guest portal |
+| `authLimiter` | 20 failed tries / 15 min per address; 6 / min per account | address and account | Sign-in, onboarding |
+| `passwordResetLimiter` | 5 / 15 min per address; 5 / min per account | address and account | Forgot password |
+| `otpLimiter` / `signupLimiter` | 5 / hour and 10 / hour per address; 5–6 / min per account | address and account | Sign-up codes, registration |
+| `guestOrderLimiter` / `guestRequestLimiter` | 10 / 10 min, 8 / 30 min | address + scanned QR | QR orders and room requests without sign-in |
+
+- **Location:** `middleware/rateLimiter.js`; the staff and guest numbers for bookings and payments are in `DESK_LIMITS`.
+- **Store:** Redis in production (`REDIS_URL`, authenticated), so every API instance shares the counters.
+- **Tests:** `tests/staffRateLimits.test.js` (rules, no Redis needed) and `tests/staffRateLimitsRedis.test.js` (production numbers with Redis; set `REDIS_TEST_BINARY`).
 
 ### 4. HTTP Security Headers (Helmet)
 
