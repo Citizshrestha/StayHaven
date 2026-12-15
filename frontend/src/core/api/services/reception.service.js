@@ -104,6 +104,27 @@ export const getInvoices = (params = {}) =>
   axiosClient.get(`${BASE}/billing/invoices`, { params: withHotelParam(params) }).then(r => r.data);
 export const getInvoicePdf = (invoiceId) =>
   axiosClient.get(`${BASE}/exports/invoices/${invoiceId}/pdf`, { params: withHotelParam(), responseType: 'blob' }).then(r => r.data);
+
+/* ═══ One bill per stay: guest folio before check-out, tax invoice after ═══ */
+// { folio, taxInvoice, cancelled, canIssue, billTo, sellerMissing, bookingStatus }
+export const getStayBill = (bookingId) =>
+  axiosClient.get(`${BASE}/bookings/${bookingId}/bill`, { params: withHotelParam() }).then(r => r.data);
+// Who the tax invoice is made out to: { name, address, pan }. Empty name = the guest.
+export const saveBillTo = (bookingId, billTo) =>
+  axiosClient.put(`${BASE}/bookings/${bookingId}/bill-to`, billTo, { params: withHotelParam() }).then(r => r.data);
+// Issues a checked-out stay's tax invoice (normally done by check-out itself).
+export const issueTaxInvoice = (bookingId) =>
+  axiosClient.post(`${BASE}/bookings/${bookingId}/tax-invoice`, {}, { params: withHotelParam() }).then(r => r.data);
+// Counts the print and returns the invoice with `copy` (0 = original).
+export const printTaxInvoice = (invoiceId) =>
+  axiosClient.post(`${BASE}/tax-invoices/${invoiceId}/print`, {}, { params: withHotelParam() }).then(r => r.data);
+export const cancelTaxInvoice = (invoiceId, reason) =>
+  axiosClient.post(`${BASE}/tax-invoices/${invoiceId}/cancel`, { reason }, { params: withHotelParam() }).then(r => r.data);
+// params: { bsYear, bsMonth, status, search }
+export const listTaxInvoices = (params = {}) =>
+  axiosClient.get(`${BASE}/tax-invoices`, { params: withHotelParam(params) }).then(r => r.data);
+export const downloadSalesBook = (params = {}) =>
+  axiosClient.get(`${BASE}/tax-invoices/sales-book`, { params: withHotelParam(params), responseType: 'blob' }).then(r => r.data);
 export const getBillingSummary = () =>
   axiosClient.get(`${BASE}/billing/summary`, { params: withHotelParam() }).then(r => r.data);
 export const getPendingBankTransfers = () =>

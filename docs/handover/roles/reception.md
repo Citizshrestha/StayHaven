@@ -19,7 +19,21 @@ Walk-ins: **New booking** on Reservations.
 
 ## Departures
 
-**Check out** shows the balance: room plus unpaid room service. You can't check out a guest who still owes money; take the payment first, or ask a manager, who can override it with a reason.
+**Check out** shows the balance: room plus unpaid room service. You can't check out a guest who still owes money. Take the payment first, or ask a manager, who can override it with a reason.
+
+**The bill:**
+
+- **Print folio** prints the stay's bill so far: the room and room service on one page, marked "Not a tax invoice".
+- Checking out issues the **tax invoice**, with the next invoice number, and prints it. Untick **Print the tax invoice after check-out** to skip printing.
+- **Make the invoice out to a company** puts the company's name, PAN and address on the invoice. Without it, the invoice is made out to the guest.
+
+## Tax invoices
+
+**Billing → Tax invoices** lists the invoices of one Nepali month. Use the arrows to change the month, and search by invoice number, name, PAN or booking.
+
+- **Print** reprints an invoice. Every print after the first is marked "Copy of Original – 1, 2, …".
+- Invoices can't be edited. If an invoice is wrong (for example a missing or wrong PAN), a manager cancels it with a reason. Then press **Issue new**: correct who it is made out to, and a new invoice with the next number is printed. The cancelled invoice stays in the list.
+- If a stay checked out without an invoice, printing its bill from Billing offers **Issue and print**.
 
 ## Payments and refunds
 

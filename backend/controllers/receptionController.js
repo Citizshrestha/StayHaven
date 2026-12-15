@@ -10,6 +10,7 @@ import { findReservationConflict } from "../services/bookingAvailability.js";
 import { releaseOverdueStays } from "../services/overdueStays.js";
 import { ensureBookingGuest, refreshGuestTotals, syncHotelGuests, fillGuestPhotos } from "../services/guestRecords.js";
 import { assertCheckoutAllowed, stayBalance, BALANCE_OVERRIDE_ROLES } from "../services/stayCheckout.js";
+import { issueAfterCheckOut, parseBillTo } from "../services/taxInvoice.js";
 import { effectiveRole } from "../utils/roles.js";
 import { Booking } from "../models/booking.schema.js";
 import { Room } from "../models/room.schema.js";
@@ -768,6 +769,7 @@ export const performCheckIn = async (req, res) => {
     const booking = await Booking.findById(bookingId).populate("room").populate("guest");
     if (staleLabel && !ended) console.warn(`[reception] check-in ${bookingId}: room ${booking.room?.roomNumber} was marked occupied with nobody checked in; corrected.`);
     if (ended) {
+      await issueAfterCheckOut(ended._id, req.user);
       // A separate guest record for the earlier stay no longer shows them in-house.
       if (ended.guest) {
         await Guest.updateOne({ _id: ended.guest, currentBooking: ended._id }, { status: "Checked-Out", currentBooking: null, currentRoom: null }).catch(() => {});
@@ -955,6 +957,13 @@ export const performCheckOut = async (req, res) => {
     const { userId, userName } = getCtx(req);
     const expectedVersion = req.body?.__v;
     if (!isId(bookingId)) return notFound(res, "Booking");
+    // Optional: who the tax invoice is made out to (e.g. a company with a PAN).
+    let billTo = null;
+    if (req.body?.billTo && typeof req.body.billTo === "object") {
+      const parsed = parseBillTo(req.body.billTo);
+      if (parsed.error) return res.status(400).json({ success: false, message: parsed.error });
+      billTo = parsed.billTo;
+    }
 
     await session.withTransaction(async () => {
       const booking = await Booking.findById(bookingId).populate("room").populate("guest").session(session);
@@ -983,6 +992,7 @@ export const performCheckOut = async (req, res) => {
       });
 
       booking.status = "Checked-Out";
+      if (billTo) booking.billTo = billTo.name ? billTo : undefined;
       await booking.save({ session });
 
       if (booking.room) {
@@ -999,6 +1009,8 @@ export const performCheckOut = async (req, res) => {
     });
 
     const booking = await Booking.findById(bookingId).populate("room").populate("guest");
+    // The stay's tax invoice: room and room service on one bill.
+    const taxInvoice = await issueAfterCheckOut(booking._id, req.user);
     if (booking.guest) await refreshGuestTotals([booking.guest]).catch(() => {});
 
     await logActivity({
@@ -1016,7 +1028,12 @@ export const performCheckOut = async (req, res) => {
     if (booking.user) emitToUser(booking.user.toString(), "stay-status-changed", { bookingId: String(booking._id), status: "Checked-Out" });
     await notifyGuestBooking(booking._id, { outcome: "checked_out" });
 
-    res.json({ success: true, message: "Check-out successful", data: booking });
+    res.json({
+      success: true,
+      message: taxInvoice ? `Check-out successful. Tax invoice ${taxInvoice.number} issued.` : "Check-out successful",
+      data: booking,
+      taxInvoice: taxInvoice ? { _id: String(taxInvoice._id), number: taxInvoice.number } : null,
+    });
   } catch (err) {
     const status = err.statusCode || (Number.isInteger(err.status) ? err.status : 500);
     res.status(status).json({
@@ -2785,7 +2802,8 @@ export const syncOperations = async (req, res) => {
                 await Room.findByIdAndUpdate(booking.room, { status: "cleaning" });
                 syncRoomCardsSoon({ roomIds: [booking.room], reason: "checkout" });
               }
-              result = { bookingId: booking._id, status: "Checked-Out" };
+              const taxInvoice = await issueAfterCheckOut(booking._id, req.user);
+              result = { bookingId: booking._id, status: "Checked-Out", ...(taxInvoice ? { taxInvoice: taxInvoice.number } : {}) };
             } else {
               result = { skipped: true, reason: booking ? `Booking is ${booking.status}` : "Booking not found" };
             }

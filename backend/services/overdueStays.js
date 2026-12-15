@@ -21,6 +21,7 @@ import { stayBalance } from "./stayCheckout.js";
 import { notifyDesk, deskMoney } from "./bookingAlerts.js";
 import { emitToHotel, emitToUser } from "../config/socket.js";
 import { createLogger } from "../utils/logger.js";
+import { issueAfterCheckOut } from "./taxInvoice.js";
 
 const logger = createLogger("OverdueStays");
 
@@ -140,6 +141,8 @@ export async function releaseOverdueStays({ hotelId = null, now = new Date(), li
       continue;
     }
     released += 1;
+    // The stay's tax invoice (nothing was owed, so it is fully paid).
+    await issueAfterCheckOut(stay._id, null);
 
     // Free the room unless another guest is checked in to it.
     if (stay.room) {

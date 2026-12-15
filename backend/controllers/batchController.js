@@ -11,6 +11,7 @@ import { notifyGuestBooking } from "../services/bookingAlerts.js";
 import { getReceptionScope, scopeFilter, dayRange } from "./receptionScope.js";
 import { escapeHtml } from "../utils/html.js";
 import { assertCheckoutAllowed } from "../services/stayCheckout.js";
+import { issueAfterCheckOut } from "../services/taxInvoice.js";
 import { syncRoomCardsSoon } from "../services/housekeepingBoard.js";
 
 // Helper: the caller's property scope (see receptionScope.js). Company comes
@@ -292,6 +293,12 @@ export const bulkCheckOut = async (req, res) => {
     });
 
     await refreshGuestTotals(checkedOutGuests).catch(() => {});
+
+    // Each stay's tax invoice, in the order the stays were checked out.
+    for (const r of results.success) {
+      const taxInvoice = await issueAfterCheckOut(r.bookingId, req.user);
+      if (taxInvoice) r.taxInvoice = taxInvoice.number;
+    }
 
     for (const r of results.success) await notifyGuestBooking(r.bookingId, { outcome: "checked_out" });
 

@@ -23,10 +23,13 @@ All three use the **Hotel admin** dashboard. An owner sees every hotel of the co
 
 **Billing & Payments:**
 
-- **Invoices** and **Transactions.**
+- **Invoices** and **Transactions.** Printing an invoice prints the stay's whole bill: its tax invoice after check-out, the guest folio before.
+- **Tax invoices** (Reception → Billing): cancel an invoice with a reason so the desk can issue a corrected one. **Sales book (CSV)** exports a Nepali month's invoices for the VAT return.
 - **Refunds:**
   - **Refunds waiting for approval:** refunds the front desk asked for. Approve, or reject with a reason the desk will see.
   - **To return:** refunds the hotel owes guests after a cancellation. Send the money back (ideally the way the guest paid), then record it with its transaction ID so the guest is told.
+
+**Payment Settings → Tax invoice details:** the registered business name, PAN and address printed on every tax invoice, and an optional prefix for the invoice numbers. Save them before the first check-out. Hotels that share one PAN need different prefixes. See [Tax invoices](../../TAX_INVOICES.md).
 
 **StayHaven Bills:** what the hotel owes the platform each month (commission on stays booked through the website), each bill's stays, the bank details to pay, and "I have paid" with the transaction ID.
 

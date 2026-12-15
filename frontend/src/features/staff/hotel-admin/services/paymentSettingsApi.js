@@ -10,6 +10,8 @@ const base = (hotelId) => `/hotels/${encodeURIComponent(hotelId)}/payment-settin
 
 export const getPaymentSettings = (hotelId) => api.get(base(hotelId));
 export const saveBankAccount = (hotelId, account) => api.put(`${base(hotelId)}/bank-account`, account);
+// What the hotel's tax invoices print as the seller: { legalName, pan, address, prefix }.
+export const saveTaxDetails = (hotelId, details) => api.put(`${base(hotelId)}/tax-invoice`, details);
 export const savePaymentQr = (hotelId, provider, { file, payeeName, payeeId }) => {
   const form = new FormData();
   if (file) form.append('image', file, file.name || `${provider}-qr.png`);

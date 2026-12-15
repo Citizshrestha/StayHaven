@@ -4,6 +4,7 @@ import { refreshGuestTotals } from "../services/guestRecords.js";
 import { bookingQuote } from '../utils/paymentMoney.js';
 import { getBookingTaxRate } from '../services/bookingTax.js';
 import { assertCheckoutAllowed } from '../services/stayCheckout.js';
+import { issueAfterCheckOut, parseBillTo } from '../services/taxInvoice.js';
 import { Room } from "../models/room.schema.js";
 import { Refund } from "../models/refund.model.js";
 import { Hotel } from "../models/hotel.schema.js";
@@ -450,6 +451,13 @@ export const expressCheckOut = asyncHandler(async (req, res) => {
   if (!bookingId) {
     throw Object.assign(new Error('Booking ID is required'), { status: 400 });
   }
+  // Optional: who the tax invoice is made out to.
+  let billTo = null;
+  if (req.body?.billTo && typeof req.body.billTo === 'object') {
+    const parsed = parseBillTo(req.body.billTo);
+    if (parsed.error) throw Object.assign(new Error(parsed.error), { status: 400 });
+    billTo = parsed.billTo;
+  }
 
   // Get user's hotel context for multi-tenancy validation
   const role = getUserRole(req);
@@ -489,8 +497,11 @@ export const expressCheckOut = asyncHandler(async (req, res) => {
   // Update booking
   booking.status = 'Checked-Out';
   booking.checkOut = new Date();
+  if (billTo) booking.billTo = billTo.name ? billTo : undefined;
 
   await booking.save();
+  // The stay's tax invoice: room and room service on one bill.
+  const taxInvoice = await issueAfterCheckOut(booking._id, req.user);
 
   // Move room to cleaning (same lifecycle as reception check-out endpoint)
   const room = await Room.findById(booking.room);
@@ -527,6 +538,7 @@ export const expressCheckOut = asyncHandler(async (req, res) => {
     totalAmount: booking.totalAmount,
     paymentStatus: booking.paymentStatus,
     balanceDue: balance.total,
+    taxInvoice: taxInvoice ? { _id: String(taxInvoice._id), number: taxInvoice.number } : null,
   });
 });
 

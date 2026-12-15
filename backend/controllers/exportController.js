@@ -376,7 +376,7 @@ export const generateInvoicePDF = async (req, res) => {
     const invoice = await Invoice.findById(invoiceId)
       .populate("booking", "bookingId checkIn checkOut")
       .populate("guest", "fullName email phone")
-      .populate("hotel", "name address phone email")
+      .populate("hotel", "name location contact")
       .lean();
 
     if (!invoice) {
@@ -393,16 +393,18 @@ export const generateInvoicePDF = async (req, res) => {
     doc.text(invoice.hotel?.name || "Hotel", 20, 30);
 
     doc.setFontSize(10);
-    doc.text(invoice.hotel?.address || "", 20, 40);
-    doc.text(`Phone: ${invoice.hotel?.phone || ""}`, 20, 45);
-    doc.text(`Email: ${invoice.hotel?.email || ""}`, 20, 50);
+    doc.text([invoice.hotel?.location?.address, invoice.hotel?.location?.city].filter(Boolean).join(", "), 20, 40);
+    doc.text(`Phone: ${invoice.hotel?.contact?.phone || ""}`, 20, 45);
+    doc.text(`Email: ${invoice.hotel?.contact?.email || ""}`, 20, 50);
 
-    // Invoice details
-    doc.setFontSize(16);
-    doc.text("INVOICE", 150, 30);
+    // The room charge's payment record. The legal bill is the stay's tax
+    // invoice, issued at check-out (Reception -> Billing -> Tax invoices).
+    doc.setFontSize(14);
+    doc.text("ROOM CHARGES STATEMENT", 120, 30);
 
     doc.setFontSize(10);
-    doc.text(`Invoice #: ${invoice.invoiceId}`, 150, 40);
+    doc.text("Not a tax invoice.", 120, 35);
+    doc.text(`Reference: ${invoice.invoiceId}`, 120, 40);
     doc.text(`Date: ${new Date(invoice.issuedAt).toLocaleDateString()}`, 150, 45);
     doc.text(`Due Date: ${invoice.dueDate ? new Date(invoice.dueDate).toLocaleDateString() : "Immediate"}`, 150, 50);
 
@@ -456,7 +458,7 @@ export const generateInvoicePDF = async (req, res) => {
     const pdfBuffer = doc.output("arraybuffer");
 
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename=invoice_${invoice.invoiceId}.pdf`);
+    res.setHeader("Content-Disposition", `attachment; filename=room-charges_${invoice.invoiceId}.pdf`);
     res.send(Buffer.from(pdfBuffer));
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

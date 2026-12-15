@@ -7,6 +7,8 @@ import { isAllowedImageBuffer } from '../middleware/upload.js';
 import { hotelWriteFilter } from './hotelController.js';
 import { cleanBankAccount, QR_PROVIDERS, QR_PROVIDER_LABELS } from '../utils/hotelPayments.js';
 import { listHotelAccounts, connectHotelAccount, disconnectHotelAccount, HOTEL_GATEWAYS } from '../services/hotelGatewayAccounts.js';
+import { Company } from '../models/company.schema.js';
+import { parseTaxDetails, taxDetailsView, sellerFor, invoicePrefixFor } from '../services/taxInvoice.js';
 
 // Where a hotel tells guests to pay it directly: its bank account and its own
 // eSewa / Khalti / bank QR codes. Edited by the hotel's admin or owner.
@@ -16,7 +18,7 @@ const roleOf = (req) => req.user?.role?.name || req.user?.companyRole;
 const findEditableHotel = async (req) => {
   if (!mongoose.isValidObjectId(req.params.id)) return null;
   return Hotel.findOne(hotelWriteFilter(req, roleOf(req), { allowHotelAdmin: true }))
-    .select('name bankTransferAccount paymentQrProviders');
+    .select('name company location contact taxInvoice bankTransferAccount paymentQrProviders');
 };
 
 const notFound = (res) => res.status(404).json({ success: false, message: 'Hotel not found or access denied' });
@@ -48,7 +50,11 @@ const accountView = (a = {}) => ({
 export const getPaymentSettings = asyncHandler(async (req, res) => {
   const hotel = await findEditableHotel(req);
   if (!hotel) return notFound(res);
-  const [qrs, online] = await Promise.all([HotelPaymentQr.find({ hotel: hotel._id }).lean(), listHotelAccounts(hotel._id)]);
+  const [qrs, online, company] = await Promise.all([
+    HotelPaymentQr.find({ hotel: hotel._id }).lean(),
+    listHotelAccounts(hotel._id),
+    Company.findById(hotel.company).select('name legalName taxId').lean(),
+  ]);
   res.set('Cache-Control', 'no-store');
   res.json({
     success: true,
@@ -58,8 +64,41 @@ export const getPaymentSettings = asyncHandler(async (req, res) => {
       qrs: qrs.sort((x, y) => QR_PROVIDERS.indexOf(x.provider) - QR_PROVIDERS.indexOf(y.provider)).map(qrView),
       providers: QR_PROVIDERS.map((id) => ({ id, label: QR_PROVIDER_LABELS[id] })),
       online,
+      taxInvoice: taxDetailsView(hotel, company, { prefixInUse: await invoicePrefixFor(hotel, company) }),
     },
   });
+});
+
+// What the hotel's tax invoices print as the seller: registered name, PAN,
+// address, and an optional prefix for the invoice numbers.
+// @route PUT /api/v1/hotels/:id/payment-settings/tax-invoice  { legalName, pan, address, prefix }
+export const saveTaxDetails = asyncHandler(async (req, res) => {
+  const hotel = await findEditableHotel(req);
+  if (!hotel) return notFound(res);
+  const { details, error } = parseTaxDetails(req.body || {});
+  if (error) return res.status(400).json({ success: false, message: error });
+  const company = await Company.findById(hotel.company).select('name legalName taxId').lean();
+
+  // Hotels that share a PAN need different prefixes, or two invoices would
+  // carry the same number. (A hotel left without one gets an automatic prefix.)
+  if (details.prefix) {
+    const others = await Hotel.find({ company: hotel.company, _id: { $ne: hotel._id } }).select('name company location taxInvoice').lean();
+    for (const h of others.filter((o) => sellerFor(o, company).pan === details.pan)) {
+      if ((await invoicePrefixFor(h, company)) === details.prefix) {
+        return res.status(409).json({
+          success: false,
+          message: `${h.name} uses the same PAN and prefix ${details.prefix}. Give each hotel its own invoice prefix so no two invoices share a number.`,
+        });
+      }
+    }
+  }
+
+  const before = taxDetailsView(hotel, company);
+  hotel.taxInvoice = { ...details, updatedAt: new Date() };
+  await hotel.save({ validateModifiedOnly: true });
+  await logAudit(req.user._id, 'hotel_tax_details_update', 'hotel', hotel._id,
+    { legalName: before.legalName, pan: before.pan, address: before.address, prefix: before.prefix }, details, req);
+  res.json({ success: true, message: 'Tax invoice details saved. New invoices use them.', data: taxDetailsView(hotel, company, { prefixInUse: await invoicePrefixFor(hotel, company) }) });
 });
 
 // The hotel's own Khalti / eSewa merchant account: guests' online payments go

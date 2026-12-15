@@ -120,6 +120,7 @@ export const printBill = ({ session, orders, hotel }) => {
     <div class="c b">${closed ? `RECEIPT #${esc(session.receiptNumber)}` : "BILL — NOT A RECEIPT"}</div>
     <div>${esc(tabTitle(session))}</div>
     <div class="muted">${esc(dateTime(closed ? session.closedAt : new Date()))}</div>
+    ${session.type === "roomService" ? `<div class="muted">Not a tax invoice. Room service is billed on the stay's tax invoice at check-out.</div>` : ""}
     <hr>
     <table>${rows}</table>
     <hr>
