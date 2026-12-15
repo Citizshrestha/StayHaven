@@ -136,6 +136,15 @@ import {
 import { csrfProtection } from "../middleware/csrf.js";
 import { attachReceptionScope } from "../controllers/receptionScope.js";
 import { listHotelRefunds, markRefundReturned } from "../controllers/hotelRefundController.js";
+import {
+  getStayBill,
+  issueTaxInvoice,
+  saveBillTo,
+  listTaxInvoices,
+  exportSalesBook,
+  printTaxInvoice,
+  cancelTaxInvoiceHandler,
+} from "../controllers/taxInvoiceController.js";
 
 const router = Router();
 
@@ -548,6 +557,51 @@ router.get(
   authorize("manager", "hoteladmin", "owner"),
   queryValidation.pagination,
   getBillingTransactions
+);
+
+// ── One bill per stay: guest folio before check-out, tax invoice after ──
+router.get(
+  "/bookings/:bookingId/bill",
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  getStayBill
+);
+router.put(
+  "/bookings/:bookingId/bill-to",
+  receptionWriteLimiter,
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  saveBillTo
+);
+// Issues the tax invoice of a checked-out stay (normally done at check-out).
+router.post(
+  "/bookings/:bookingId/tax-invoice",
+  receptionWriteLimiter,
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  issueTaxInvoice
+);
+router.get(
+  "/tax-invoices",
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  listTaxInvoices
+);
+// The month's sales book for the VAT return (CSV)
+router.get(
+  "/tax-invoices/sales-book",
+  exportLimiter,
+  authorize("manager", "hoteladmin", "owner"),
+  exportSalesBook
+);
+// Every print is counted: the first is the original, later ones are copies.
+router.post(
+  "/tax-invoices/:invoiceId/print",
+  receptionWriteLimiter,
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  printTaxInvoice
+);
+router.post(
+  "/tax-invoices/:invoiceId/cancel",
+  receptionWriteLimiter,
+  authorize("manager", "hoteladmin", "owner"),
+  cancelTaxInvoiceHandler
 );
 
 // ═════════════════════════════════════════════════════════════════════════════

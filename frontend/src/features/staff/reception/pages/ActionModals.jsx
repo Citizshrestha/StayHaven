@@ -5,6 +5,8 @@ import SendBillButton from '../components/SendBillButton';
 import TakePaymentButton from '../components/TakePayment';
 import { recordBookingPayment, performCheckOut, sendGuestCommunication } from '../../../../core/api/services/reception.service';
 import { printBookingInvoice } from '../lib/printBookingInvoice';
+import { openBillWindow } from '../../../../shared/billing/stayBillDocument';
+import { printTaxInvoiceInto } from '../../../../shared/billing/printStayBill';
 import axiosClient from '../../../../core/api/client';
 import { ModalErrorBoundary, withModalErrorBoundary } from '../components/ModalErrorBoundary';
 import GuestCommunicationModal from '../components/GuestCommunicationModal';
@@ -1241,6 +1243,11 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
   const [searchQuery, setSearchQuery] = useState('');
   // Optional thank-you email after check-out (same templates as Guest Emails).
   const [sendThanks, setSendThanks] = useState(false);
+  // The tax invoice issued at check-out: printed straight away (by default),
+  // made out to the guest or, when given, to a company with its PAN.
+  const [printAfter, setPrintAfter] = useState(true);
+  const [showBillTo, setShowBillTo] = useState(false);
+  const [billTo, setBillTo] = useState({ name: '', pan: '', address: '' });
 
   // Reset when modal closes
   React.useEffect(() => {
@@ -1255,6 +1262,9 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
       setError('');
       setSearchQuery('');
       setSendThanks(false);
+      setPrintAfter(true);
+      setShowBillTo(false);
+      setBillTo({ name: '', pan: '', address: '' });
     }
   }, [isOpen]);
 
@@ -1278,6 +1288,11 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
         loadBalance(bookingId),
       ]);
       setBookingData(response.data.booking);
+      const saved = response.data.booking?.billTo;
+      if (saved?.name) {
+        setBillTo({ name: saved.name, pan: saved.pan || '', address: saved.address || '' });
+        setShowBillTo(true);
+      }
     } catch {
       setError('Failed to load booking details');
     } finally {
@@ -1326,20 +1341,44 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
       setError('No booking selected');
       return;
     }
+    const buyer = { name: billTo.name.trim(), pan: billTo.pan.replace(/\D/g, ''), address: billTo.address.trim() };
+    if (showBillTo && buyer.pan && buyer.pan.length !== 9) {
+      setError("The company's PAN has 9 digits.");
+      return;
+    }
+    if (showBillTo && (buyer.pan || buyer.address) && !buyer.name) {
+      setError('Enter the name the invoice is made out to.');
+      return;
+    }
+    // The print window opens now, inside the click, or the browser blocks it.
+    const win = printAfter ? openBillWindow() : null;
+    if (printAfter && !win) toast.warning('The browser blocked the print window. Print the invoice from Billing → Tax invoices.');
     try {
       setLoading(true);
       setError('');
 
       // The same check-out as the Check-In / Out page: balance check, guest
       // notice, room to cleaning, live update of every reception screen.
-      await performCheckOut(targetId, allowOutstanding ? { allowOutstanding: true, reason: overrideReason.trim() } : {});
+      const res = await performCheckOut(targetId, {
+        ...(allowOutstanding ? { allowOutstanding: true, reason: overrideReason.trim() } : {}),
+        // Always sent: what the window shows is who the invoice is made out to.
+        billTo: showBillTo && buyer.name ? buyer : { name: '', pan: '', address: '' },
+      });
+      const invoice = res?.taxInvoice;
+      if (win) {
+        if (invoice?._id) await printTaxInvoiceInto(win, invoice._id);
+        else {
+          win.close();
+          toast.warning('Checked out, but the tax invoice was not issued. Issue it from Billing → Tax invoices.');
+        }
+      }
       if (sendThanks) {
         sendGuestCommunication({ bookingId: targetId, templateKey: 'checkout_thankyou' })
           .catch((err) => toast.warning(err.response?.data?.message || 'Checked out, but the thank-you email could not be sent.'));
       }
       onCheckedOut?.(targetId);
 
-      toast.success('Guest checked out successfully!', {
+      toast.success(invoice?.number ? `Guest checked out. Tax invoice ${invoice.number} issued.` : 'Guest checked out successfully!', {
         autoClose: 3000,
         hideProgressBar: false,
         closeOnClick: true,
@@ -1353,6 +1392,7 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
       setSelectedBookingId('');
       onClose();
     } catch (err) {
+      win?.close();
       const body = err.response?.data;
       // The server re-checks the balance; show what it found.
       if (body?.data && typeof body.data.total === 'number') setBalance((prev) => ({ ...prev, ...body.data }));
@@ -1632,6 +1672,46 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
               )}
             </div>
           )}
+          {/* The tax invoice issued at check-out */}
+          <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: rule }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '13px', color: strong, minHeight: '44px' }}>
+              <input type="checkbox" checked={printAfter} onChange={(e) => setPrintAfter(e.target.checked)} disabled={loading} style={{ cursor: 'pointer', width: '18px', height: '18px' }} />
+              Print the tax invoice after check-out
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowBillTo((v) => !v)}
+              aria-expanded={showBillTo}
+              aria-controls="checkout-bill-to"
+              disabled={loading}
+              style={{ minHeight: '44px', padding: 0, background: 'none', border: 0, color: isDark ? '#7dd3fc' : '#0369a1', fontSize: '13px', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
+            >
+              {showBillTo ? 'Make the invoice out to the guest' : 'Make the invoice out to a company (with its PAN)'}
+            </button>
+            {showBillTo && (
+              <div id="checkout-bill-to" style={{ display: 'grid', gap: '10px', marginTop: '4px' }}>
+                {[
+                  { key: 'name', label: 'Company or name', props: { autoComplete: 'organization', maxLength: 200 } },
+                  { key: 'pan', label: 'PAN (9 digits)', props: { inputMode: 'numeric', maxLength: 11 } },
+                  { key: 'address', label: 'Address', props: { autoComplete: 'street-address', maxLength: 300 } },
+                ].map(({ key, label, props }) => (
+                  <label key={key} style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: muted }}>
+                    {label}
+                    <input
+                      value={billTo[key]}
+                      onChange={(e) => setBillTo((b) => ({ ...b, [key]: e.target.value }))}
+                      disabled={loading}
+                      {...props}
+                      style={{
+                        display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '4px', minHeight: '44px', borderRadius: '8px', padding: '8px 12px', fontSize: '14px',
+                        border: `1px solid ${isDark ? 'rgba(255,255,255,0.12)' : '#cbd5e1'}`, background: isDark ? 'rgba(15,23,42,0.6)' : '#fff', color: strong,
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </ModalBody>
         {(bookingData?.guestInfo?.email || bookingData?.user?.email) && (
           <div style={{ padding: '0 24px 4px' }}>
@@ -1646,7 +1726,7 @@ export const ExpressCheckOutModal = ({ isOpen, onClose, isDark, activeBookingId,
             Cancel
           </SecondaryButton>
           <SecondaryButton onClick={() => printBookingInvoice(selectedBookingId || activeBookingId)} isDark={isDark} disabled={loading}>
-            <Printer size={16} /> <span style={{ whiteSpace: 'nowrap' }}>Print invoice</span>
+            <Printer size={16} /> <span style={{ whiteSpace: 'nowrap' }}>Print folio</span>
           </SecondaryButton>
           <PrimaryButton onClick={handleCheckOut} isDark={isDark} disabled={checkoutDisabled}>
             <CheckCircle size={18} />

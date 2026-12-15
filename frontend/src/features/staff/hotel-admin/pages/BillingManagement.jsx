@@ -30,12 +30,12 @@ import {
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import useTableControls from '../hooks/useTableControls';
 import { exportToCsv } from '../utils/csv';
-import { escapeHtml } from '../utils/html';
 import { getBillingSummary, getInvoices, getBillingMethods, getBillingTransactions, getHotelRefunds } from '../services/billingApi';
 import RefundsPanel from '../components/RefundsPanel';
 import RefundApprovals from '../../reception/pages/RefundApprovals';
 import useHotelId from '../hooks/useHotelId';
 import { shortRef } from '../../../../core/utils/bookingRef';
+import { printStayBill } from '../../../../shared/billing/printStayBill';
 
 const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN')}`;
 const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -184,36 +184,15 @@ export default function BillingManagement() {
     toast.success(`Exported ${invoices.length} invoices to CSV.`);
   };
 
+  // The stay's bill: its tax invoice after check-out (counted as a print,
+  // reprints marked as copies), otherwise the guest folio.
   const handlePrintInvoice = (inv) => {
-    const id = shortRef(inv.invoiceId || inv._id || '');
-    const guest = inv.guestName || '—';
-    const amount = inv.charges?.total ?? inv.paid ?? 0;
-    const status = inv.status || '—';
-    const date = fmtDate(inv.issuedAt || inv.createdAt);
-    const method = inv.paymentMethod || '—';
-    const w = window.open('', '_blank');
-    if (!w) {
-      toast.error('Popup blocked. Allow popups to print the invoice.');
+    const bookingId = inv.booking?._id || inv.booking;
+    if (!bookingId) {
+      toast.error('This invoice is not linked to a stay, so there is no bill to print.');
       return;
     }
-    w.document.write(`
-      <html><head><title>Invoice ${escapeHtml(id)}</title>
-      <style>body{font-family:Inter,Arial,sans-serif;padding:32px;color:#111827}
-      h1{font-size:20px}table{width:100%;border-collapse:collapse;margin-top:16px}
-      td,th{padding:8px 12px;border:1px solid #e5e7eb;text-align:left}
-      th{background:#f3f4f6}</style></head>
-      <body><h1>Invoice ${escapeHtml(id)}</h1>
-      <table><tbody>
-      <tr><th>Guest</th><td>${escapeHtml(guest)}</td></tr>
-      <tr><th>Amount</th><td>${escapeHtml(rs(amount))}</td></tr>
-      <tr><th>Status</th><td>${escapeHtml(status)}</td></tr>
-      <tr><th>Date</th><td>${escapeHtml(date)}</td></tr>
-      <tr><th>Method</th><td>${escapeHtml(method)}</td></tr>
-      </tbody></table></body></html>`);
-    w.document.close();
-    setTimeout(() => {
-      try { w.focus(); w.print(); } catch { /* ignore */ }
-    }, 300);
+    printStayBill(String(bookingId));
   };
 
   return (

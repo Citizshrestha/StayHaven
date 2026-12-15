@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { AlertTriangle, CheckCircle2, Eye, EyeOff, ImagePlus, KeyRound, Landmark, Pencil, QrCode, Trash2, Wallet, Zap } from 'lucide-react';
-import { getPaymentSettings, saveBankAccount, savePaymentQr, deletePaymentQr, connectOnlinePayments, disconnectOnlinePayments } from '../services/paymentSettingsApi';
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, FileText, ImagePlus, KeyRound, Landmark, Pencil, QrCode, Trash2, Wallet, Zap } from 'lucide-react';
+import { getPaymentSettings, saveBankAccount, savePaymentQr, deletePaymentQr, connectOnlinePayments, disconnectOnlinePayments, saveTaxDetails } from '../services/paymentSettingsApi';
 import { prepareQrImage } from '../utils/qrImage';
 import useHotelId from '../hooks/useHotelId';
 import { PageHeader, Button, Input, Modal, ConfirmModal, EmptyState, ErrorState, Skeleton, Badge } from '../components/ui';
@@ -80,6 +80,86 @@ function BankAccountCard({ hotelId, initial, onSaved }) {
       <div className="ps-card__actions">
         {dirty && <Button variant="ghost" onClick={() => { setForm(initial); setErrors({}); }} disabled={saving}>Discard</Button>}
         <Button type="submit" loading={saving} disabled={!dirty}>Save bank account</Button>
+      </div>
+    </form>
+  );
+}
+
+// The seller on the hotel's tax invoices (VAT Rules 2053, Rule 17): the
+// registered name, the 9-digit PAN and the address, plus an optional prefix
+// for the invoice numbers (needed when two hotels share one PAN).
+const taxForm = (v) => ({
+  legalName: v.legalName || v.defaults?.legalName || '',
+  pan: v.pan || v.defaults?.pan || '',
+  address: v.address || v.defaults?.address || '',
+  prefix: v.prefix || '',
+});
+
+function TaxDetailsCard({ hotelId, initial, onSaved }) {
+  const start = taxForm;
+  const [form, setForm] = useState(() => start(initial));
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setForm(taxForm(initial)); setErrors({}); }, [initial]);
+  const dirty = !initial.saved || JSON.stringify(form) !== JSON.stringify(start(initial));
+  const set = (k) => (e) => {
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+    setErrors((x) => ({ ...x, [k]: undefined }));
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const pan = form.pan.replace(/\D/g, '');
+    const prefix = form.prefix.trim().toUpperCase();
+    const found = {};
+    if (form.legalName.trim().length < 2) found.legalName = 'Enter the registered business name';
+    if (!/^\d{9}$/.test(pan)) found.pan = 'A PAN has 9 digits';
+    if (form.address.trim().length < 3) found.address = 'Enter the address to print on invoices';
+    if (prefix && !/^[A-Z0-9]{1,10}$/.test(prefix)) found.prefix = 'Letters and numbers only, up to 10';
+    setErrors(found);
+    if (Object.keys(found).length) return;
+    setSaving(true);
+    try {
+      const { data } = await saveTaxDetails(hotelId, { legalName: form.legalName.trim(), pan, address: form.address.trim(), prefix });
+      toast.success(data.message || 'Tax invoice details saved');
+      onSaved(data.data);
+    } catch (err) {
+      toast.error(errMessage(err, 'Could not save the tax invoice details'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // With no prefix typed, a hotel sharing its PAN with an older hotel gets an automatic one.
+  const autoPrefix = !form.prefix.trim() && !initial.prefix ? (initial.effective?.prefix || '') : '';
+  const shownPrefix = form.prefix.trim().toUpperCase() || autoPrefix;
+  const sample = `${shownPrefix ? `${shownPrefix}-` : ''}2083/84-0001`;
+  return (
+    <form className="ha-card ha-card--pad ps-card" onSubmit={submit} noValidate aria-labelledby="ps-tax-title">
+      <div className="ps-card__head">
+        <span className="ps-card__icon" aria-hidden="true"><FileText size={18} /></span>
+        <div>
+          <h2 className="ps-card__title" id="ps-tax-title">Tax invoice details</h2>
+          <p className="ps-card__sub">Printed as the seller on every tax invoice, which the front desk issues at check-out. Changes apply to invoices issued from now on.</p>
+        </div>
+      </div>
+      {initial.missing?.length > 0 && !initial.saved && (
+        <div className="ps-status ps-status--off" role="status">
+          <AlertTriangle size={18} aria-hidden="true" />
+          <span>Invoices print without the {initial.missing.join(' and ')} until you save these details.</span>
+        </div>
+      )}
+      <div className="ha-form-grid">
+        <Input label="Registered business name" value={form.legalName} onChange={set('legalName')} error={errors.legalName} maxLength={200} autoComplete="organization" required hint="As on your PAN certificate" />
+        <Input label="PAN" value={form.pan} onChange={set('pan')} error={errors.pan} maxLength={11} inputMode="numeric" autoComplete="off" required hint="9 digits; this is also your VAT number" />
+        <Input label="Address on invoices" value={form.address} onChange={set('address')} error={errors.address} maxLength={300} autoComplete="street-address" required />
+        <Input label="Invoice number prefix" value={form.prefix} onChange={set('prefix')} error={errors.prefix} maxLength={10} autoComplete="off" hint={autoPrefix
+          ? `Numbers look like ${sample}: another of your hotels uses this PAN with no prefix, so this one gets ${autoPrefix} until you choose a prefix.`
+          : `Optional. Numbers look like ${sample}. Hotels that share a PAN need different prefixes.`} />
+      </div>
+      <div className="ps-card__actions">
+        {dirty && initial.saved && <Button variant="ghost" onClick={() => { setForm(start(initial)); setErrors({}); }} disabled={saving}>Discard</Button>}
+        <Button type="submit" loading={saving} disabled={!dirty}>Save tax details</Button>
       </div>
     </form>
   );
@@ -457,6 +537,11 @@ export default function PaymentSettings() {
 
       <BankAccountCard hotelId={hotelId} initial={bankAccount}
         onSaved={(a) => setState((s) => ({ ...s, data: { ...s.data, bankAccount: { ...EMPTY_ACCOUNT, ...a } } }))} />
+
+      {state.data.taxInvoice && (
+        <TaxDetailsCard hotelId={hotelId} initial={state.data.taxInvoice}
+          onSaved={(t) => setState((s) => ({ ...s, data: { ...s.data, taxInvoice: t } }))} />
+      )}
 
       {editing && (
         <QrEditor hotelId={hotelId} provider={editing.id} label={editing.label} current={byProvider[editing.id]}

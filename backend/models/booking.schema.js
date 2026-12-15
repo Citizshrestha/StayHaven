@@ -17,6 +17,13 @@ const bookingSchema = new mongoose.Schema({
     idType:  { type: String, trim: true },
     idNumber:{ type: String, trim: true },
   },
+  // Who the stay's tax invoice is made out to, when it isn't the guest
+  // (e.g. a company with a PAN). Set at the desk before check-out.
+  billTo: {
+    name:    { type: String, trim: true, maxlength: 200 },
+    address: { type: String, trim: true, maxlength: 300 },
+    pan:     { type: String, trim: true, maxlength: 9 },
+  },
   hotel: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "Hotel",

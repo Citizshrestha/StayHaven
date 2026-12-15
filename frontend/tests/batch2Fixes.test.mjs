@@ -45,9 +45,10 @@ test('batch 2 markup fixes stay fixed (#11, #12, #13, #17)', () => {
   assert.doesNotMatch(orders, /isPaid\s*=.*delivered/, '#12 delivered is not paid');
 
   const checkInOut = read('features/staff/reception/pages/CheckInOutView.jsx');
-  // Check-out (and its Print invoice) is the shared Express Check-Out window.
+  // Check-out (and its print button) is the shared Express Check-Out window.
+  // Before check-out the stay's bill prints as the guest folio.
   assert.match(checkInOut, /ExpressCheckOutModalWrapped/, '#13 check-out uses the shared window');
-  assert.match(read('features/staff/reception/pages/ActionModals.jsx'), /onClick=\{\(\) => printBookingInvoice\([\s\S]{0,200}Print invoice/, '#13 Print invoice does something');
+  assert.match(read('features/staff/reception/pages/ActionModals.jsx'), /onClick=\{\(\) => printBookingInvoice\([\s\S]{0,200}Print folio/, '#13 the print button prints the stay\'s bill');
   assert.doesNotMatch(read('features/staff/reception/pages/HousekeepingView.jsx'), /Save Changes/, '#13 no dead Save Changes');
   const receptionCss = read('features/staff/reception/pages/ReceptionDashboard.css');
   assert.doesNotMatch(receptionCss, /\.sh-user-logout\s*\{\s*display:\s*none/, '#13 logout is never hidden');

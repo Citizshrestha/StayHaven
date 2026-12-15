@@ -181,6 +181,17 @@ const hotelSchema = new mongoose.Schema({
     serviceChargeRate: { type: Number, default: 0, min: 0, max: 30 },
     taxOnServiceCharge: { type: Boolean, default: true },
   },
+  // Seller details printed on the hotel's tax invoices (Billing settings).
+  // Empty fields fall back to the company's legal name and PAN and to the
+  // hotel's own address. The prefix starts each invoice number, so hotels
+  // that share one PAN can keep their series apart.
+  taxInvoice: {
+    legalName: { type: String, trim: true, maxlength: 200 },
+    pan: { type: String, trim: true, maxlength: 9 },
+    address: { type: String, trim: true, maxlength: 300 },
+    prefix: { type: String, trim: true, maxlength: 10 },
+    updatedAt: { type: Date },
+  },
   // Counter QR for takeaway: one per hotel, printed at the counter or entrance.
   // The token is never returned unless a query asks for it ('+counterQr.token').
   counterQr: {

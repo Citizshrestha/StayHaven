@@ -123,6 +123,24 @@ button.bl-stat-card:focus-visible { outline: 2px solid #0d9488; outline-offset: 
     background: rgba(16, 185, 129, 0.1);
 }
 
+/* ── Room charges heading (below the tax invoice list) ── */
+.bl-section-title {
+    margin: 8px 0 2px;
+    font-size: 18px;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.bl-section-sub {
+    margin: 0 0 14px;
+    font-size: 14px;
+    color: #475569;
+    max-width: 72ch;
+}
+
+.billing-view.dark .bl-section-title { color: #f1f5f9; }
+.billing-view.dark .bl-section-sub { color: #94a3b8; }
+
 /* ── Filter Bar ── */
 .bl-filter-bar {
     display: flex;

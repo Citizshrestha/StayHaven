@@ -49,12 +49,15 @@ A fresh install with no old data can skip these.
 - [ ] Each hotel connects its **live** keys in Hotel admin → Payment Settings. Sandbox keys stop working when the environment switches.
 - [ ] Make one small real booking per payment method, then refund it: request in Reception → reservation → Payments → Request refund, approve in Billing → Refunds waiting for approval, send the money back, mark it returned.
 - [ ] Ask an accountant whether VAT applies to the platform's commission, and how hotels' monthly bills should show it.
+- [ ] Each year, when the official Nepali calendar for the next year is published, compare it with `backend/utils/nepaliCalendar.js` (it prints the BS date and decides the fiscal year on invoices).
 
 ## Each hotel
 
 - [ ] Hotel created and approved, with its own photos (not stock images — see [hotel-photos.md](hotel-photos.md)), rooms, rates, policies and check-in/out times.
 - [ ] Staff invited, each with the right role (see the [role guides](roles/README.md)).
 - [ ] Payment settings: Khalti/eSewa keys, QR codes and bank account.
+- [ ] **Tax invoice details** (Payment Settings): registered name, PAN and address. If several hotels share one PAN, give each its own invoice prefix. Then check out one test stay and check the printed tax invoice with the hotel's accountant.
+- [ ] Ask the accountant whether the hotel's turnover requires **IRD-enlisted billing software connected to CBMS**. StayHaven is not enlisted; see [Tax invoices](../TAX_INVOICES.md).
 - [ ] Restaurant menu with prices and photos; table and room QR codes printed.
 - [ ] Guest email times set in Reception → Guest Emails.
 
