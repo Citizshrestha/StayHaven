@@ -108,8 +108,8 @@ export function bsMonthRange(year, month, timeZone = DEFAULT_TIME_ZONE) {
   return { from: zonedMidnight(first, timeZone), to: zonedMidnight(next, timeZone) };
 }
 
-// Midnight of a calendar day in a time zone, as an instant.
-function zonedMidnight({ year, month, day }, timeZone) {
+// Midnight of a calendar day ({ year, month, day }) in a time zone, as an instant.
+export function zonedMidnight({ year, month, day }, timeZone) {
   const guess = Date.UTC(year, month - 1, day);
   // The zone's offset at that moment (Nepal is a fixed +05:45; others may vary).
   const offsetAt = (t) => {

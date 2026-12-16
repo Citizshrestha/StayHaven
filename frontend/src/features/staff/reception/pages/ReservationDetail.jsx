@@ -8,6 +8,7 @@ import { bookingRef } from '../../../../core/utils/bookingRef';
 import RoomBlockedPicker from './RoomBlockedPicker';
 import CheckInRoomSelect from './CheckInRoomSelect';
 import BookingPayments from './BookingPayments';
+import RegistrationCheck from '../registration/RegistrationCheck';
 
 // One reservation, with what reception can do to it right now:
 //  Pending / Confirmed → check in (from the check-in day), change dates or
@@ -37,7 +38,12 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
   const [error, setError] = useState('');
   const [roomProblem, setRoomProblem] = useState(null); // booked room can't take the guest
   const [chosenRoom, setChosenRoom] = useState({ id: '', number: '' }); // '' = the booked room
-  const nestedOpen = useRef(false); // a check-out window opened from the room panel
+  const nestedOpen = useRef(false); // a check-out window opened from the room panel, or the guest register
+  // Everyone staying must be registered with photo ID before check-in.
+  const [regOpen, setRegOpenState] = useState(false);
+  const [regState, setRegState] = useState({ loaded: false, complete: false, overrideReason: '' });
+  const [regProblem, setRegProblem] = useState(null);
+  const setRegOpen = useCallback((open) => { nestedOpen.current = open; setRegOpenState(open); }, []);
   const closeRef = useRef(null);
 
   useEffect(() => {
@@ -52,6 +58,7 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
   const today = dayKey(new Date());
   const arrivalDue = upcoming && dayKey(booking.checkIn) <= today;
   const paid = Number(booking.paidAmount || 0) > 0;
+  const registrationPending = arrivalDue && regState.loaded && !regState.complete && !regState.overrideReason;
 
   const run = async (fn, ok) => {
     if (busy) return;
@@ -79,7 +86,7 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
     setBusy(true);
     setError('');
     try {
-      const res = await receptionApi.performCheckIn(booking._id, extra);
+      const res = await receptionApi.performCheckIn(booking._id, regState.overrideReason ? { ...extra, registrationOverride: { reason: regState.overrideReason } } : extra);
       toast.success(res?.movedFrom
         ? `${booking.guest.name} checked in to room ${roomNumber || res?.data?.room?.roomNumber} (moved from room ${res.movedFrom})`
         : res?.endedPreviousStay
@@ -89,7 +96,8 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
       onClose();
     } catch (e) {
       const data = e?.response?.data;
-      if (String(data?.code || '').startsWith('ROOM_')) setRoomProblem(data);
+      if (data?.code === 'REGISTRATION_INCOMPLETE') { setRegProblem(data); setRegOpen(true); }
+      else if (String(data?.code || '').startsWith('ROOM_')) setRoomProblem(data);
       else setError(errMsg(e, 'That did not work. Please try again.'));
     } finally {
       setBusy(false);
@@ -198,6 +206,9 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
             </div>
           )}
           {mode === 'view' && <BookingPayments bookingId={String(booking._id)} onChanged={onChanged} />}
+          {mode === 'view' && (upcoming || status === 'Checked-In') && (
+            <RegistrationCheck bookingId={String(booking._id)} open={regOpen} onOpenChange={setRegOpen} onState={setRegState} problem={regProblem} allowOverride={arrivalDue} />
+          )}
           {mode === 'view' && arrivalDue && !roomProblem && (
             <CheckInRoomSelect bookingId={String(booking._id)} value={chosenRoom.id} disabled={busy}
               onChange={(id, r) => setChosenRoom({ id, number: r?.roomNumber || '' })} />
@@ -211,7 +222,7 @@ export default function ReservationDetail({ booking, onClose, onChanged, onCheck
             <>
               {arrivalDue && (roomProblem
                 ? <button type="button" disabled={busy} onClick={() => checkIn()} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 px-4 text-sm font-semibold text-emerald-700 disabled:opacity-60"><LogIn size={16} />Try room {booking.room.number} again</button>
-                : <button type="button" disabled={busy} onClick={() => checkIn(chosenRoom.id ? { roomId: chosenRoom.id } : {}, { roomNumber: chosenRoom.number })} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white disabled:opacity-60"><LogIn size={16} />{chosenRoom.id ? `Check in to Room ${chosenRoom.number}` : 'Check in'}</button>)}
+                : <button type="button" disabled={busy} onClick={() => (registrationPending ? setRegOpen(true) : checkIn(chosenRoom.id ? { roomId: chosenRoom.id } : {}, { roomNumber: chosenRoom.number }))} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white disabled:opacity-60"><LogIn size={16} />{registrationPending ? 'Register guests first' : chosenRoom.id ? `Check in to Room ${chosenRoom.number}` : 'Check in'}</button>)}
               <button type="button" disabled={busy} onClick={() => { setMode('dates'); setError(''); }} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 dark:text-slate-200"><CalendarDays size={16} />Change dates</button>
               {arrivalDue && <button type="button" disabled={busy} onClick={() => { setMode('noshow'); setReason(''); setError(''); }} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 dark:text-slate-200"><UserX size={16} />No-show</button>}
               <button type="button" disabled={busy} onClick={() => { setMode('cancel'); setReason(''); setError(''); }} className="flex-1 min-w-[8rem] min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-4 text-sm font-semibold text-red-600"><Ban size={16} />Cancel booking</button>

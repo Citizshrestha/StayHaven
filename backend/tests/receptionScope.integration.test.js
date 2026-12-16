@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
+import { registerStay } from './helpers/registeredGuests.js';
 
 // Regression tests for reception property scoping, IDOR and status rules (QA session 03).
 test('reception endpoints are scoped to the caller\'s hotels and enforce booking/room rules', { timeout: 600000 }, async () => {
@@ -121,6 +122,9 @@ test('reception endpoints are scoped to the caller\'s hotels and enforce booking
     await Room.updateOne({ _id: fx.room._id }, { status: 'available' });
     const ok = await call(reception.validateCheckIn, recep1, { params: { bookingId: String(today._id) } });
     assert.equal(ok.nexted, true, 'a confirmed same-day arrival into a clean room passes validation');
+    const unregistered = await call(reception.performCheckIn, recep1, { params: { bookingId: String(today._id) } });
+    assert.equal(unregistered.status, 409, 'check-in waits for the guest register');
+    await registerStay(today);
     assert.equal((await call(reception.performCheckIn, recep1, { params: { bookingId: String(today._id) } })).status, 200);
     assert.equal((await call(reception.updateRoomStatus, recep1, { params: { id: String(fx.room._id) }, body: { status: 'available' } })).status, 409,
       'a room with a checked-in guest cannot be marked available');

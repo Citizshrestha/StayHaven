@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
+import { completeAdult } from './helpers/registeredGuests.js';
 
 test('walk-in check-out date is read in the hotel time zone; today means a same-day stay', async () => {
   const { walkInCheckOut } = await import('../controllers/bookingController.js');
@@ -18,7 +19,7 @@ test('walk-in check-out date is read in the hotel time zone; today means a same-
   assert.ok(walkInCheckOut('2026-11-28', 'Not/AZone', now) > now, 'a bad zone falls back to Kathmandu');
 });
 
-test('walk-in: ID optional, eSewa/Khalti/bank transfer accepted, same-day stay billed as one night', { timeout: 600000 }, async () => {
+test('walk-in: guest register required, eSewa/Khalti/bank transfer accepted, same-day stay billed as one night', { timeout: 600000 }, async () => {
   await withEphemeralWalletDatabase(async () => {
     const { User } = await import('../models/user.schema.js');
     const { Hotel } = await import('../models/hotel.schema.js');
@@ -45,14 +46,30 @@ test('walk-in: ID optional, eSewa/Khalti/bank transfer accepted, same-day stay b
       companyRole: 'receptionist', company, assignedProperties: [hotel._id] })).toObject();
     const room = (n) => Room.create({ hotel: hotel._id, company, roomName: `R${n}`, roomNumber: String(n), type: 'double', price: 1000 });
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    const body = (r, extra = {}) => ({ guestName: 'Ram Thapa', guestPhone: '9812345678', roomId: String(r._id), hotelId: String(hotel._id), checkOutDate: today, paymentMethod: 'esewa', ...extra });
+    const body = (r, extra = {}) => ({ guestName: 'Ram Thapa', guestPhone: '9812345678', roomId: String(r._id), hotelId: String(hotel._id), checkOutDate: today, paymentMethod: 'esewa', guests: [completeAdult()], ...extra });
 
     const r1 = await room(101);
     const sameDay = await call({ user: desk, body: body(r1) });
     assert.equal(sameDay.status, 201, sameDay.body.message);
     const b1 = await Booking.findById(sameDay.body.booking._id).lean();
     assert.equal(b1.status, 'Checked-In');
-    assert.equal(b1.guestInfo.idNumber, null, 'no ID is fine');
+    assert.equal(b1.guestInfo.idNumber, '27-01-75-12345', 'the lead guest\'s ID from the register');
+    const { StayGuest } = await import('../models/stayGuest.schema.js');
+    assert.equal(await StayGuest.countDocuments({ booking: b1._id }), 1, 'the guest is on the register');
+
+    // No register, or one missing the photo ID: refused, and the room stays free.
+    const rNo = await room(110);
+    assert.equal((await call({ user: desk, body: body(rNo, { guests: undefined }) })).status, 400);
+    const noId = await call({ user: desk, body: body(rNo, { guests: [completeAdult('Ram Thapa', { idNumber: '' })] }) });
+    assert.equal(noId.status, 409, noId.body.message);
+    assert.equal((await Room.findById(rNo._id).lean()).status, 'available');
+    assert.equal(await Booking.countDocuments({ room: rNo._id }), 0);
+    // A receptionist can't override; a manager can, with a reason.
+    const tooFew = await call({ user: desk, body: body(rNo, { guests: [completeAdult('Ram Thapa', { idNumber: '' })], registrationOverride: { reason: 'Guest will bring ID in the morning' } }) });
+    assert.equal(tooFew.status, 403, tooFew.body.message);
+    const manager = { ...desk, _id: new mongoose.Types.ObjectId(), companyRole: 'manager' };
+    const overridden = await call({ user: manager, body: body(rNo, { guests: [completeAdult('Ram Thapa', { idNumber: '' })], registrationOverride: { reason: 'Guest will bring ID in the morning' } }) });
+    assert.equal(overridden.status, 201, overridden.body.message);
     assert.equal(b1.priceBreakdown.subtotalPaisa, 100000, 'same-day stay is billed as one night');
     assert.ok(b1.checkOut > b1.checkIn);
     assert.match(b1.specialRequests, /Payment: esewa/);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
+import { completeAdult } from './helpers/registeredGuests.js';
 import { withProof } from './helpers/paymentProof.js';
 
 // Import application models/service only after installing the isolated
@@ -177,7 +178,7 @@ test('bank transfer admin approval workflow against an owned ephemeral replica s
         json(body) { resolve({ status: this.code, body }); },
       }, error => resolve({ status: error.statusCode || error.status, body: { message: error.message } })));
       const walkIn = checkOutDate => call(checkInWalkInGuest, { body: {
-        hotelId, roomId, guestName: 'Walk In', guestPhone: '9800000010', paymentMethod: 'cash', checkOutDate,
+        hotelId, roomId, guestName: 'Walk In', guestPhone: '9800000010', paymentMethod: 'cash', checkOutDate, guests: [completeAdult('Walk In')],
       } });
       const ready = checkOut => call(getAvailableRooms, { params: { hotelId },
         query: { checkIn: new Date().toISOString(), checkOut, ready: '1' } });

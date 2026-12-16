@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
+import { registerStay } from './helpers/registeredGuests.js';
 
 // One bill per stay: the room and its room service on one tax invoice, issued
 // at check-out with the next number of the hotel's series for the fiscal
@@ -358,6 +359,7 @@ test('tax invoices against an owned ephemeral replica set', { timeout: 900000 },
         guests: { adults: 2, children: 0 }, totalAmount: quote.totalPaisa / 100, priceBreakdown: quote, currency: 'NPR',
         guestInfo: { name: 'Sita Gurung', phone: '9800000000' }, status: 'Confirmed',
       });
+      await registerStay(next);
       const r3 = await call(reception.performCheckIn, { user: f.desk, params: { bookingId: String(next._id) }, body: { endPreviousStay: String(earlier._id) } });
       assert.equal(r3.status, 200, r3.body.message);
       assert.equal((await Booking.findById(earlier._id).lean()).status, 'Checked-Out');
