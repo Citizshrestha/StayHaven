@@ -18,6 +18,7 @@ import { Invoice } from '../models/invoice.schema.js';
 import { DiningSession } from '../models/diningSession.schema.js';
 import { createLogger } from '../utils/logger.js';
 import { releaseOverdueStays } from './overdueStays.js';
+import { purgeExpiredIdPhotos } from './guestRegistration.js';
 import { emailConfigured } from '../config/nodemailer.js';
 
 const logger = createLogger('WalletReconciliation');
@@ -227,6 +228,7 @@ export function startWalletReconciliation() {
   schedule('booking holds', releaseExpiredHolds);
   schedule('hotel billing', hotelBillingTick);
   schedule('guest reminders', guestReminderTick);
+  schedule('guest ID photo retention', () => purgeExpiredIdPhotos(), 60 * 60 * 1000);
   schedule('overdue stays', releaseOverdueStays);
   return () => {
     controller.abort();

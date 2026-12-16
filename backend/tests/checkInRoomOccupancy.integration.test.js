@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
+import { registerStay } from './helpers/registeredGuests.js';
 
 // Check-in decides whether a room is taken by who is checked in to it, not by
 // the room's status label, and never leaves a room marked "occupied" when the
@@ -46,8 +47,13 @@ test('check-in: stale room label, guest still in the room, moving rooms, races',
 
     const H = 3600000;
     const room = (n, extra = {}) => Room.create({ hotel: hotel._id, company, roomName: `R${n}`, roomNumber: String(n), type: 'double', price: 1000, maxGuests: 3, ...extra });
-    const booking = (r, extra = {}) => Booking.create({ hotel: hotel._id, company, room: r._id, checkIn: new Date(Date.now() - H), checkOut: new Date(Date.now() + 23 * H),
-      guests: { adults: 2, children: 0 }, totalAmount: 1469, status: 'Confirmed', paymentStatus: 'paid', guestInfo: { name: 'Citiz Shrestha', email: 'c@ci.test' }, ...extra });
+    // Each stay has its guest registered with photo ID, as check-in requires.
+    const booking = async (r, extra = {}) => {
+      const b = await Booking.create({ hotel: hotel._id, company, room: r._id, checkIn: new Date(Date.now() - H), checkOut: new Date(Date.now() + 23 * H),
+        guests: { adults: 2, children: 0 }, totalAmount: 1469, status: 'Confirmed', paymentStatus: 'paid', guestInfo: { name: 'Citiz Shrestha', email: 'c@ci.test' }, ...extra });
+      await registerStay(b);
+      return b;
+    };
 
     // 1. Room marked "occupied" but nobody is checked in: the label is stale, check-in goes ahead.
     const r1 = await room(1, { status: 'occupied' });

@@ -177,3 +177,36 @@ export const bulkMarkPayment = (payload) =>
 export const getGuestEmails = (params = {}) => axiosClient.get(`${BASE}/guest-emails`, { params: withHotelParam(params) }).then(r => r.data);
 export const updateGuestEmailSettings = (body) => axiosClient.put(`${BASE}/guest-emails/settings`, body).then(r => r.data);
 export const sendGuestEmailNow = (bookingId, kind) => axiosClient.post(`${BASE}/guest-emails/send`, { bookingId, kind }).then(r => r.data);
+
+/* ═══ Guest register (directive of 12 Nov 2026) ═══ */
+// { booking, guests, status: { complete, missing, adults, children }, canEdit, canOverride, idTypes, idPhotoRetentionDays }
+export const getStayRegistration = (bookingId) =>
+  axiosClient.get(`${BASE}/bookings/${bookingId}/registration`, { params: withHotelParam() }).then(r => r.data);
+// guests: the whole list; records sent back with their _id are updated, the rest added, missing ones removed.
+export const saveStayRegistration = (bookingId, guests) =>
+  axiosClient.put(`${BASE}/bookings/${bookingId}/registration`, { guests }, { params: withHotelParam() }).then(r => r.data);
+export const uploadGuestIdPhoto = (stayGuestId, file) => {
+  const form = new FormData();
+  form.append('photo', file);
+  return axiosClient.put(`${BASE}/stay-guests/${stayGuestId}/id-photo`, form, { params: withHotelParam() }).then(r => r.data);
+};
+// Each view is logged on the server.
+export const getGuestIdPhoto = (stayGuestId) =>
+  axiosClient.get(`${BASE}/stay-guests/${stayGuestId}/id-photo`, { params: withHotelParam(), responseType: 'blob' }).then(r => r.data);
+export const deleteGuestIdPhoto = (stayGuestId) =>
+  axiosClient.delete(`${BASE}/stay-guests/${stayGuestId}/id-photo`, { params: withHotelParam() }).then(r => r.data);
+// params: { from, to } as YYYY-MM-DD in the hotel's time zone (default today), foreign: '1'
+export const getGuestRegister = (params = {}) =>
+  axiosClient.get(`${BASE}/guest-register`, { params: withHotelParam(params) }).then(r => r.data);
+export const downloadGuestRegister = (params = {}) =>
+  axiosClient.get(`${BASE}/guest-register/export`, { params: withHotelParam(params), responseType: 'blob' }).then(r => r.data);
+// params: { inside: '1' } for those in the building now, or { from, to }
+export const getRoomVisitors = (params = {}) =>
+  axiosClient.get(`${BASE}/visitors`, { params: withHotelParam(params) }).then(r => r.data);
+export const downloadRoomVisitors = (params = {}) =>
+  axiosClient.get(`${BASE}/visitors/export`, { params: withHotelParam(params), responseType: 'blob' }).then(r => r.data);
+// body: { bookingId, fullName, phone, idType, idNumber, address, purpose }
+export const signInRoomVisitor = (body) =>
+  axiosClient.post(`${BASE}/visitors`, body, { params: withHotelParam() }).then(r => r.data);
+export const signOutRoomVisitor = (visitorId) =>
+  axiosClient.post(`${BASE}/visitors/${visitorId}/sign-out`, {}, { params: withHotelParam() }).then(r => r.data);

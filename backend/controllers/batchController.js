@@ -13,6 +13,7 @@ import { escapeHtml } from "../utils/html.js";
 import { assertCheckoutAllowed } from "../services/stayCheckout.js";
 import { issueAfterCheckOut } from "../services/taxInvoice.js";
 import { syncRoomCardsSoon } from "../services/housekeepingBoard.js";
+import { stayRegistration } from "../services/guestRegistration.js";
 
 // Helper: the caller's property scope (see receptionScope.js). Company comes
 // from the authenticated user only; hotel is the selected hotel or null when
@@ -89,6 +90,13 @@ export const bulkCheckIn = async (req, res) => {
           // Check if booking is confirmed/pending
           if (!["Confirmed", "Pending"].includes(booking.status)) {
             results.failed.push({ bookingId, reason: `Cannot check in booking with status: ${booking.status}` });
+            continue;
+          }
+
+          // Everyone staying must be registered with photo ID first.
+          const registration = await stayRegistration(booking._id, session);
+          if (!registration.status.complete) {
+            results.failed.push({ bookingId, reason: `Register the guests first: ${registration.status.missing.slice(0, 2).join("; ")}` });
             continue;
           }
 

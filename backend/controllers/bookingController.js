@@ -13,6 +13,8 @@ import { Guest } from "../models/guest.schema.js";
 import { User } from "../models/user.schema.js";
 import { Role } from "../models/role.schema.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { parseGuests, registrationStatus, saveRegistration, assertRegistrationComplete, OVERRIDE_ROLES } from "../services/guestRegistration.js";
+import { effectiveRole } from "../utils/roles.js";
 import crypto from "crypto";
 import mongoose from "mongoose";
 import { validateStayDates, findReservationConflict, activeReservationFilter } from "../services/bookingAvailability.js";
@@ -326,6 +328,25 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
 
   await assertHotelAccess(req, hotelId);
 
+  // Everyone staying is registered with photo ID (directive of 12 Nov 2026).
+  // A manager may check them in with details missing, giving a logged reason.
+  const parsedGuests = parseGuests(req.body.guests);
+  if (parsedGuests.error) throw Object.assign(new Error(parsedGuests.error), { status: 400 });
+  if (!parsedGuests.guests.some((g) => g.kind === 'adult')) {
+    throw Object.assign(new Error('Register the guests staying, with at least one adult.'), { status: 400 });
+  }
+  const registrationOverride = req.body.registrationOverride || null;
+  const preview = registrationStatus(parsedGuests.guests);
+  const canOverride = OVERRIDE_ROLES.includes(effectiveRole(req.user));
+  if (!preview.complete && registrationOverride && !canOverride) {
+    throw Object.assign(new Error('Only a manager, hotel admin or owner can check in a guest whose registration is not complete.'), { status: 403, code: 'OVERRIDE_NOT_ALLOWED', isOperational: true });
+  }
+  if (!preview.complete && !registrationOverride) {
+    throw Object.assign(new Error(`Register the guests before check-in. Still needed: ${preview.missing.join('; ')}`), {
+      status: 409, statusCode: 409, isOperational: true, code: 'REGISTRATION_INCOMPLETE', data: { missing: preview.missing, canOverride },
+    });
+  }
+
   // Check-out is read in the hotel's own time zone, so "today" works.
   const company = hotel.company ? await mongoose.model('Company').findById(hotel.company).select('settings.timezone').lean() : null;
   const checkOut = walkInCheckOut(checkOutDate, company?.settings?.timezone || 'Asia/Kathmandu');
@@ -369,6 +390,8 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
   const priceBreakdown = bookingQuote(room.price, nights, await getBookingTaxRate());
   const totalAmount = priceBreakdown.totalPaisa / 100;
 
+  const leadGuest = parsedGuests.guests.find((g) => g.kind === 'adult');
+
   // Create booking — user is optional for walk-in guests
   const bookingPayload = {
     hotel: hotelId,
@@ -391,8 +414,8 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
       name:     guestName,
       phone:    guestPhone,
       email:    guestEmail || null,
-      idType:   idGiven ? (idType || null) : null,
-      idNumber: idGiven || null,
+      idType:   idGiven ? (idType || null) : (leadGuest?.idType || null),
+      idNumber: idGiven || leadGuest?.idNumber || null,
     },
   };
   if (guestUser?._id) {
@@ -423,6 +446,8 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
       throw Object.assign(new Error('Room is already booked for selected dates'), { status: 409 });
     }
     [booking] = await Booking.create([bookingPayload], { session });
+    await saveRegistration({ booking, input: req.body.guests, actor: req.user, dbSession: session });
+    await assertRegistrationComplete({ booking, user: req.user, override: registrationOverride, dbSession: session });
     await session.commitTransaction();
   } catch (err) {
     if (session.inTransaction()) await session.abortTransaction();

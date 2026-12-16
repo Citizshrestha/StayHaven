@@ -11,6 +11,8 @@ import { releaseOverdueStays } from "../services/overdueStays.js";
 import { ensureBookingGuest, refreshGuestTotals, syncHotelGuests, fillGuestPhotos } from "../services/guestRecords.js";
 import { assertCheckoutAllowed, stayBalance, BALANCE_OVERRIDE_ROLES } from "../services/stayCheckout.js";
 import { issueAfterCheckOut, parseBillTo } from "../services/taxInvoice.js";
+import { assertRegistrationComplete, registrationStatus } from "../services/guestRegistration.js";
+import { StayGuest } from "../models/stayGuest.schema.js";
 import { effectiveRole } from "../utils/roles.js";
 import { Booking } from "../models/booking.schema.js";
 import { Room } from "../models/room.schema.js";
@@ -709,6 +711,10 @@ export const performCheckIn = async (req, res) => {
         throw Object.assign(new Error(`A ${booking.status.toLowerCase()} booking cannot be checked in.`), { status: 409 });
       }
 
+      // Everyone staying is registered with photo ID (directive of 12 Nov
+      // 2026), or a manager checks them in anyway with a logged reason.
+      await assertRegistrationComplete({ booking, user: req.user, override: req.body?.registrationOverride || null, dbSession: session });
+
       // The room: the booked one, or another the desk chose because the
       // booked one is still taken. Decided by who is checked in, not by the
       // room's label; nothing is written unless check-in goes through.
@@ -817,7 +823,10 @@ export const performCheckIn = async (req, res) => {
       if (booking) return sendRoomProblem(res, err, booking);
     }
     const status = err.statusCode || err.status || 500;
-    res.status(status).json({ success: false, message: err.message });
+    res.status(status).json({
+      success: false, message: err.message,
+      ...(typeof err.code === "string" && /^(REGISTRATION_INCOMPLETE|OVERRIDE_NOT_ALLOWED)$/.test(err.code) ? { code: err.code, data: err.data || null } : {}),
+    });
   } finally {
     session.endSession();
   }
@@ -2769,7 +2778,12 @@ export const syncOperations = async (req, res) => {
             const occupant = booking && CHECKIN_FROM.includes(booking.status) && booking.room
               ? await findRoomOccupant(booking.room, { exclude: booking._id })
               : null;
-            if (occupant) {
+            const unregistered = booking && CHECKIN_FROM.includes(booking.status)
+              ? registrationStatus(await StayGuest.find({ booking: booking._id }).lean())
+              : null;
+            if (unregistered && !unregistered.complete) {
+              result = { skipped: true, reason: `Register the guests first: ${unregistered.missing.slice(0, 2).join("; ")}` };
+            } else if (occupant) {
               result = { skipped: true, reason: `Room still has ${occupant.guestInfo?.name || "another guest"} checked in` };
             } else if (booking && CHECKIN_FROM.includes(booking.status)) {
               booking.status = "Checked-In";

@@ -27,6 +27,7 @@ import {
 import * as receptionApi from '../../../../core/api/services/reception.service';
 import RoomBlockedPicker from './RoomBlockedPicker';
 import CheckInRoomSelect from './CheckInRoomSelect';
+import RegistrationCheck from '../registration/RegistrationCheck';
 import { toast } from 'react-toastify';
 import './CheckInOutView.css';
 import { bookingRef } from '../../../../core/utils/bookingRef';
@@ -124,6 +125,10 @@ const CheckInOutView = () => {
   });
   const [roomProblem, setRoomProblem] = useState(null); // booked room can't take the guest
   const [chosenRoom, setChosenRoom] = useState({ id: '', number: '' }); // '' = the booked room
+  // Everyone staying must be registered with photo ID before check-in.
+  const [regOpen, setRegOpen] = useState(false);
+  const [regState, setRegState] = useState({ loaded: false, complete: false, overrideReason: '' });
+  const [regProblem, setRegProblem] = useState(null);
   const [selectedBookingIds, setSelectedBookingIds] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [bulkResult, setBulkResult] = useState(null);
@@ -318,6 +323,8 @@ const CheckInOutView = () => {
     setSelectedGuest(item);
     setActionType(type);
     setRoomProblem(null);
+    setRegProblem(null);
+    setRegOpen(false);
     setChosenRoom({ id: '', number: '' });
     setSendCommunication(false);
     setTemplateCustomBody('');
@@ -325,8 +332,11 @@ const CheckInOutView = () => {
     setShowModal(true);
   };
 
-  const processAction = async (extra = {}, { roomNumber } = {}) => {
+  const processAction = async (extraIn = {}, { roomNumber } = {}) => {
     let keepOpen = false;
+    const extra = actionType === 'checkin' && regState.overrideReason
+      ? { ...extraIn, registrationOverride: { reason: regState.overrideReason } }
+      : extraIn;
     // Edge case guards
     if (actionType === 'checkin' && selectedGuest.status === 'checked-in') {
       toast.info('This guest is already checked in.', {
@@ -400,6 +410,13 @@ const CheckInOutView = () => {
         }
       }
     } catch (err) {
+      // Not everyone is registered yet: show what is missing and open the register.
+      if (actionType === 'checkin' && err.response?.data?.code === 'REGISTRATION_INCOMPLETE') {
+        keepOpen = true;
+        setRegProblem(err.response.data);
+        setRegOpen(true);
+        return;
+      }
       // The booked room is still taken or not clean: say why and offer free rooms.
       if (actionType === 'checkin' && String(err.response?.data?.code || '').startsWith('ROOM_')) {
         keepOpen = true;
@@ -424,6 +441,10 @@ const CheckInOutView = () => {
       }
     }
   };
+
+  // The register is known to be incomplete and no manager reason is given.
+  const registrationPending = actionType === 'checkin' && Boolean(selectedGuest?.recordId)
+    && regState.loaded && !regState.complete && !regState.overrideReason;
 
   const stats = useMemo(() => {
     if (activeTab === 'arrivals') {
@@ -871,10 +892,6 @@ const CheckInOutView = () => {
                   <h4 className="text-sm font-semibold mb-3">Check-In Checklist</h4>
                   <label className="cio-checkbox flex items-center gap-3 py-2 cursor-pointer">
                     <input type="checkbox" defaultChecked className="w-4 h-4 rounded" />
-                    <span className="text-sm">ID Verification Complete</span>
-                  </label>
-                  <label className="cio-checkbox flex items-center gap-3 py-2 cursor-pointer">
-                    <input type="checkbox" defaultChecked className="w-4 h-4 rounded" />
                     <span className="text-sm">Payment Confirmed</span>
                   </label>
                   <label className="cio-checkbox flex items-center gap-3 py-2 cursor-pointer">
@@ -935,6 +952,11 @@ const CheckInOutView = () => {
               )}
             </div>
 
+            {actionType === 'checkin' && selectedGuest?.recordId && (
+              <div className="mb-4">
+                <RegistrationCheck bookingId={String(selectedGuest.recordId)} open={regOpen} onOpenChange={setRegOpen} onState={setRegState} problem={regProblem} />
+              </div>
+            )}
             {!roomProblem && actionType === 'checkin' && selectedGuest?.recordId && (
               <div className="mb-4">
                 <CheckInRoomSelect bookingId={String(selectedGuest.recordId)} value={chosenRoom.id} disabled={processingAction}
@@ -957,9 +979,11 @@ const CheckInOutView = () => {
               </button>
               <button
                 className={`cio-modal-btn primary ${actionType} flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200`}
-                onClick={() => (actionType === 'checkin' && !roomProblem && chosenRoom.id
-                  ? processAction({ roomId: chosenRoom.id }, { roomNumber: chosenRoom.number })
-                  : processAction())}
+                onClick={() => (registrationPending
+                  ? setRegOpen(true)
+                  : actionType === 'checkin' && !roomProblem && chosenRoom.id
+                    ? processAction({ roomId: chosenRoom.id }, { roomNumber: chosenRoom.number })
+                    : processAction())}
                 disabled={processingAction || sendingCommunication}
               >
                 {processingAction ? (
@@ -975,7 +999,7 @@ const CheckInOutView = () => {
                 ) : (
                   <>
                     {actionType === 'checkin' ? <LogIn size={16} /> : <LogOut size={16} />}
-                    {actionType === 'checkin' && roomProblem ? 'Try booked room again' : `Confirm ${actionType === 'checkin' ? 'Check-In' : 'Check-Out'}`}
+                    {registrationPending ? 'Register guests first' : actionType === 'checkin' && roomProblem ? 'Try booked room again' : `Confirm ${actionType === 'checkin' ? 'Check-In' : 'Check-Out'}`}
                   </>
                 )}
               </button>

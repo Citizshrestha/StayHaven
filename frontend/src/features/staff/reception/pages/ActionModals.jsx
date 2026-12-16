@@ -11,6 +11,9 @@ import axiosClient from '../../../../core/api/client';
 import { ModalErrorBoundary, withModalErrorBoundary } from '../components/ModalErrorBoundary';
 import GuestCommunicationModal from '../components/GuestCommunicationModal';
 import BulkCheckInModal from '../components/BulkCheckInModal';
+import GuestListEditor from '../registration/GuestListEditor';
+import { blankGuest, registrationStatus, toPayload } from '../registration/guestRegister';
+import '../registration/GuestRegistration.css';
 import { toast } from 'react-toastify';
 import {
   X,
@@ -897,9 +900,12 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successData, setSuccessData] = useState(null); // { confirmationCode, guestName, roomLabel }
+  // Everyone staying, with photo ID (directive of 12 Nov 2026). Saved with the check-in.
+  const [guests, setGuests] = useState(() => [blankGuest('adult')]);
 
   const resetForm = () => {
     setFormData({ guestName: '', guestEmail: '', guestPhone: '', idType: 'passport', idNumber: '', roomId: '', checkOutDate: '', paymentMethod: 'cash', paidNow: true });
+    setGuests([blankGuest('adult')]);
     setError('');
     setSuccessData(null);
   };
@@ -948,6 +954,17 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
       return;
     }
 
+    // The first adult is the guest named above unless the desk typed otherwise.
+    const register = guests.map((g, i) => (i === 0 && g.kind === 'adult'
+      ? { ...g, fullName: g.fullName || formData.guestName, phone: g.phone || formData.guestPhone, email: g.email || formData.guestEmail }
+      : g));
+    const regStatus = registrationStatus(register);
+    if (!regStatus.complete) {
+      setGuests(register);
+      setError(`Register everyone staying first. ${regStatus.missing.join(' ')}`);
+      return;
+    }
+
     try {
       setLoading(true);
       setError('');
@@ -956,8 +973,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
         guestName: formData.guestName,
         guestEmail: formData.guestEmail,
         guestPhone: formData.guestPhone,
-        idType: formData.idType,
-        idNumber: formData.idNumber,
+        guests: toPayload(register),
         roomId: formData.roomId,
         checkOutDate: formData.checkOutDate,
         paymentMethod: formData.paymentMethod,
@@ -997,11 +1013,6 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
     label: `Room ${room.roomNumber} - ${room.type} (NPR ${Number(room.price || 0).toLocaleString('en-IN')}/night)`
   }));
 
-  const idTypes = [
-    { value: 'passport', label: 'Passport' },
-    { value: 'drivers_license', label: "Driver's License" },
-    { value: 'national_id', label: 'National ID' }
-  ];
 
   // How the guest pays. Ticked "paid now" records it at check-in; otherwise
   // it shows in Billing → Money due.
@@ -1106,7 +1117,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
               isDark={isDark}
               placeholder="Enter guest full name"
               value={formData.guestName}
-              onChange={(e) => setFormData({ ...formData, guestName: e.target.value })}
+              onChange={(e) => { const v = e.target.value; setGuests((list) => list.map((g, i) => (i === 0 && g.fullName === formData.guestName ? { ...g, fullName: v } : g))); setFormData({ ...formData, guestName: v }); }}
               disabled={loading}
             />
           </FormGroup>
@@ -1117,7 +1128,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
               isDark={isDark}
               placeholder="+977 98XXXXXXXX"
               value={formData.guestPhone}
-              onChange={(e) => setFormData({ ...formData, guestPhone: e.target.value })}
+              onChange={(e) => { const v = e.target.value; setGuests((list) => list.map((g, i) => (i === 0 && g.phone === formData.guestPhone ? { ...g, phone: v } : g))); setFormData({ ...formData, guestPhone: v }); }}
               disabled={loading}
             />
           </FormGroup>
@@ -1134,28 +1145,16 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
             />
           </FormGroup>
 
-          <FormRow>
-            <FormGroup label="ID Type (Optional)" isDark={isDark}>
-              <Select
-                icon={FileText}
-                isDark={isDark}
-                options={idTypes}
-                value={formData.idType}
-                onChange={(e) => setFormData({ ...formData, idType: e.target.value })}
+          <FormGroup label="Everyone staying (photo ID required)" isDark={isDark} required>
+            <div className={isDark ? 'gr-dark' : ''}>
+              <GuestListEditor
+                guests={guests}
+                onChange={setGuests}
                 disabled={loading}
+                draft
               />
-            </FormGroup>
-            <FormGroup label="ID Number (Optional)" isDark={isDark}>
-              <Input
-                icon={Hash}
-                isDark={isDark}
-                placeholder="Enter ID number"
-                value={formData.idNumber}
-                onChange={(e) => setFormData({ ...formData, idNumber: e.target.value })}
-                disabled={loading}
-              />
-            </FormGroup>
-          </FormRow>
+            </div>
+          </FormGroup>
 
           <FormGroup label="Available Room" isDark={isDark} required>
             <Select

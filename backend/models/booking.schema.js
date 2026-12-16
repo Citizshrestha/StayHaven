@@ -124,6 +124,10 @@ const bookingSchema = new mongoose.Schema({
     type: String,
     maxlength: 500,
   },
+  // When the guest actually arrived and left (the guest register needs both
+  // times). Set whenever the status changes; see the hooks below.
+  checkedInAt: { type: Date },
+  checkedOutAt: { type: Date },
   // When the front desk was told this stay is past its check-out date but
   // still owes money (so it was not checked out automatically). Once per stay.
   overdueDueNoticeAt: {
@@ -182,6 +186,25 @@ const bookingSchema = new mongoose.Schema({
   },
 }, { timestamps: true });
 
+// The actual arrival and departure times, for the guest register.
+function stampStatusTime(target, status) {
+  const now = new Date();
+  if (status === "Checked-In" && !target.checkedInAt) target.checkedInAt = now;
+  if (status === "Checked-Out" && !target.checkedOutAt) target.checkedOutAt = now;
+}
+
+// Updates that change the status by query (e.g. the overnight check-out) get the same times.
+bookingSchema.pre(["findOneAndUpdate", "updateOne", "updateMany"], function () {
+  const update = this.getUpdate();
+  if (!update || Array.isArray(update)) return;
+  const status = update.$set?.status ?? update.status;
+  if (status !== "Checked-In" && status !== "Checked-Out") return;
+  const field = status === "Checked-In" ? "checkedInAt" : "checkedOutAt";
+  if (update.$set?.[field] !== undefined || update[field] !== undefined) return;
+  update.$set = { ...(update.$set || {}), [field]: new Date() };
+  this.setUpdate(update);
+});
+
 // Auto-generate bookingId with collision handling
 bookingSchema.pre("save", async function () {
   if (!this.bookingId) {
@@ -196,6 +219,7 @@ bookingSchema.pre("save", async function () {
       this.cancellationRule = ruleForHotel(null);
     }
   }
+  if (this.isModified('status')) stampStatusTime(this, this.status);
   if (this.checkIn && this.checkOut && !this.isModified('durationNights') &&
       (this.isNew || this.isModified('checkIn') || this.isModified('checkOut') || !this.durationNights)) {
     this.durationNights = stayNights(this.checkIn, this.checkOut);

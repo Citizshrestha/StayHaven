@@ -137,6 +137,21 @@ import { csrfProtection } from "../middleware/csrf.js";
 import { attachReceptionScope } from "../controllers/receptionScope.js";
 import { listHotelRefunds, markRefundReturned } from "../controllers/hotelRefundController.js";
 import {
+  getRegistration,
+  putRegistration,
+  putIdPhoto,
+  getIdPhoto,
+  deleteIdPhoto,
+  listRegister,
+  exportRegister,
+  listVisitors,
+  exportVisitors,
+  postVisitor,
+  postVisitorOut,
+} from "../controllers/guestRegistrationController.js";
+import { imageUpload } from "../middleware/upload.js";
+import { ID_PHOTO_MAX_BYTES } from "../services/guestRegistration.js";
+import {
   getStayBill,
   issueTaxInvoice,
   saveBillTo,
@@ -239,6 +254,21 @@ router.get(
   authorize("receptionist", "manager", "hoteladmin", "owner"),
   getStayBalance
 );
+
+// ── Guest register (directive of 12 Nov 2026): photo ID for every guest,
+// consent of adults sharing, children's guardians, room visitors ──
+const DESK = ["receptionist", "manager", "hoteladmin", "owner"];
+router.get("/bookings/:bookingId/registration", authorize(...DESK), getRegistration);
+router.put("/bookings/:bookingId/registration", receptionWriteLimiter, authorize(...DESK), putRegistration);
+router.put("/stay-guests/:id/id-photo", receptionWriteLimiter, authorize(...DESK), imageUpload("photo", ID_PHOTO_MAX_BYTES), putIdPhoto);
+router.get("/stay-guests/:id/id-photo", authorize(...DESK), getIdPhoto);
+router.delete("/stay-guests/:id/id-photo", receptionWriteLimiter, authorize(...DESK), deleteIdPhoto);
+router.get("/guest-register", authorize(...DESK), listRegister);
+router.get("/guest-register/export", exportLimiter, authorize(...DESK), exportRegister);
+router.get("/visitors", authorize(...DESK), listVisitors);
+router.get("/visitors/export", exportLimiter, authorize(...DESK), exportVisitors);
+router.post("/visitors", receptionWriteLimiter, authorize(...DESK), postVisitor);
+router.post("/visitors/:id/sign-out", receptionWriteLimiter, authorize(...DESK), postVisitorOut);
 
 // Record a room payment taken at the desk
 router.post(

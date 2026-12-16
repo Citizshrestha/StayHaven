@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { withEphemeralWalletDatabase } from './helpers/ephemeralWalletDatabase.js';
+import { completeAdult } from './helpers/registeredGuests.js';
 
 test('an unpaid walk-in shows as due in the guest app; reception can send the bill to the app and the guest can then pay it', { timeout: 600000 }, async () => {
   await withEphemeralWalletDatabase(async () => {
@@ -38,7 +39,7 @@ test('an unpaid walk-in shows as due in the guest app; reception can send the bi
 
     const walkIn = await call(checkInWalkInGuest, { user: desk, body: {
       guestName: 'Mina Shrestha', guestPhone: '9845111646', guestEmail: 'citiz@sb.test', roomId: String((await room(5))._id),
-      hotelId: String(hotel._id), checkOutDate: tomorrow, paymentMethod: 'cash' } });
+      hotelId: String(hotel._id), checkOutDate: tomorrow, paymentMethod: 'cash', guests: [completeAdult('Mina Shrestha')] } });
     assert.equal(walkIn.status, 201, walkIn.body.message);
     const booking = await Booking.findById(walkIn.body.booking._id).lean();
     assert.equal(String(booking.user), String(guest._id), 'the walk-in is linked to the guest account');
@@ -137,7 +138,7 @@ test('an unpaid walk-in shows as due in the guest app; reception can send the bi
 
     // A guest with no account can't get it in the app; a paid stay has nothing to send; another hotel's booking is hidden.
     const noAccount = await call(checkInWalkInGuest, { user: desk, body: {
-      guestName: 'Walk Only', guestPhone: '9800000009', roomId: String((await room(6))._id), hotelId: String(hotel._id), checkOutDate: tomorrow, paymentMethod: 'cash' } });
+      guestName: 'Walk Only', guestPhone: '9800000009', roomId: String((await room(6))._id), hotelId: String(hotel._id), checkOutDate: tomorrow, paymentMethod: 'cash', guests: [completeAdult('Walk Only')] } });
     const r1 = await call(sendBookingBill, { user: desk, params: { bookingId: noAccount.body.booking._id }, body: { channels: ['app'] } });
     assert.equal(r1.status, 409);
     assert.match(r1.body.message, /only go by email|no StayHaven account/);
