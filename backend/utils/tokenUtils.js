@@ -32,24 +32,24 @@ export const resolveAccessTokenExpire = () => {
 
 // M-3: tokens carry a `type` claim so a stolen/leaked refresh token can't be
 // replayed as an access token (protect()/refreshAccessToken() both check it).
-export const generateAccessToken = (id) => {
+export const generateAccessToken = (id, mfa = false) => {
   const secret = ensureSecret(
     getAccessTokenSecret(),
     "JWT_ACCESS_SECRET/JWT_SECRET"
   );
 
-  return jwt.sign({ id, type: "access" }, secret, {
+  return jwt.sign({ id, type: "access", ...(mfa === true && { mfa: true }) }, secret, {
     expiresIn: resolveAccessTokenExpire(),
   });
 };
 
-export const generateRefreshToken = (id) => {
+export const generateRefreshToken = (id, mfa = false) => {
   const secret = ensureSecret(
     getRefreshTokenSecret(),
     "JWT_REFRESH_SECRET/JWT_ACCESS_SECRET/JWT_SECRET"
   );
 
-  return jwt.sign({ id, type: "refresh", jti: crypto.randomUUID() }, secret, {
+  return jwt.sign({ id, type: "refresh", jti: crypto.randomUUID(), ...(mfa === true && { mfa: true }) }, secret, {
     expiresIn: "7d", // 7 days for refresh token
   });
 };

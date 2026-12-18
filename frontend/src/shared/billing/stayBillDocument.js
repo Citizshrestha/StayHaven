@@ -94,14 +94,15 @@ const sumRow = (label, value, cls = '') => `<tr class="${cls}"><td>${esc(label)}
 
 /** The whole printable page for a bill from the API (kind 'tax-invoice' or 'folio'). */
 export function buildStayBillHTML(doc) {
-  const isInvoice = doc.kind === 'tax-invoice';
+  const credit = doc.kind === 'credit-note';
+  const isInvoice = doc.kind === 'tax-invoice' || credit;
   const seller = doc.seller || {};
   const buyer = doc.buyer || {};
   const stay = doc.stay || {};
   const totals = doc.totals || {};
-  const cancelled = isInvoice && doc.status === 'cancelled';
+  const cancelled = !credit && isInvoice && doc.status === 'cancelled';
   const title = isInvoice ? (doc.title || 'TAX INVOICE') : 'GUEST FOLIO';
-  const titleNe = isInvoice ? (title === 'TAX INVOICE' ? 'कर बीजक' : 'बीजक') : '';
+  const titleNe = credit ? 'क्रेडिट नोट' : isInvoice ? (title === 'TAX INVOICE' ? 'कर बीजक' : 'बीजक') : '';
   const vatRows = (doc.vat || []).filter((v) => v.rate > 0)
     .map((v) => sumRow(`VAT ${v.rate}%`, amount(v.vat))).join('');
   const paidSum = (doc.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0);
@@ -129,7 +130,8 @@ export function buildStayBillHTML(doc) {
         <div class="doc-title">${esc(title)}</div>
         ${titleNe ? `<div class="doc-title-ne" lang="ne">${titleNe}</div>` : ''}
         <dl>
-          ${isInvoice ? `<dt>Invoice no.</dt><dd>${esc(doc.number)}</dd>` : ''}
+          ${isInvoice ? `<dt>${credit ? 'Credit note' : 'Invoice'} no.</dt><dd>${esc(doc.number)}</dd>` : ''}
+          ${credit ? `<dt>Original invoice</dt><dd>${esc(doc.originalNumber)} · ${esc(bsText(doc.originalDate))}</dd>` : ''}
           ${isInvoice ? `<dt>Date (BS)</dt><dd>${esc(bsText(doc.issuedDateBs))}</dd>` : ''}
           <dt>Date (AD)</dt><dd>${esc(adDate(isInvoice ? doc.issuedAt : doc.printedAt))}</dd>
           ${isInvoice && doc.fiscalYear ? `<dt>Fiscal year</dt><dd>${esc(doc.fiscalYear)}</dd>` : ''}
@@ -148,10 +150,12 @@ export function buildStayBillHTML(doc) {
         ${buyer.pan ? `<div>PAN ${esc(buyer.pan)}</div>` : ''}
       </div>
       <div>
+        ${doc.receiptNumber ? `<div class="label">Restaurant</div><div>Receipt #${esc(doc.receiptNumber)}</div>` : `
         <div class="label">Stay</div>
         <div>${esc([stay.roomNumber ? `Room ${stay.roomNumber}` : 'Room to be assigned', stay.roomType].filter(Boolean).join(', '))}</div>
         ${stayDates ? `<div>${esc(stayDates)}${stay.nights ? ` (${esc(stay.nights)} night${stay.nights === 1 ? '' : 's'})` : ''}</div>` : ''}
         ${stay.bookingRef ? `<div>Booking ${esc(stay.bookingRef)}</div>` : ''}
+        `}
       </div>
     </section>
     <table class="lines">
@@ -169,7 +173,7 @@ export function buildStayBillHTML(doc) {
         ${sumRow('Total (Rs)', amount(totals.total), 'total')}
       </table>
     </section>
-    <section class="pay">
+    ${credit ? `<section class="pay"><div>Full credit against invoice ${esc(doc.originalNumber)}. ${esc(doc.cancelReason)}</div><strong>Credit (Rs) ${amount(totals.total)}</strong></section>` : `<section class="pay">
       <div><div class="label">Payment</div>${esc(paymentText)}</div>
       <div>
         <table>
@@ -177,7 +181,7 @@ export function buildStayBillHTML(doc) {
           ${sumRow(balance >= 0 ? 'Balance due' : 'Refund due', `Rs ${amount(Math.abs(balance))}`, balance > 0.005 ? 'due' : '')}
         </table>
       </div>
-    </section>
+    </section>`}
     <footer class="foot">
       <div>
         ${isInvoice ? `Issued by ${esc(doc.issuedByName || '—')} on ${esc(adDateTime(doc.issuedAt))}.` : `Printed ${esc(adDateTime(doc.printedAt || new Date()))}.`}

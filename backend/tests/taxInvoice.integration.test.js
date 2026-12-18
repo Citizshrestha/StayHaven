@@ -287,6 +287,17 @@ test('tax invoices against an owned ephemeral replica set', { timeout: 900000 },
       const ok = await cancel({ reason: 'Buyer PAN was missing' });
       assert.equal(ok.status, 200, ok.body.message);
       assert.equal(ok.body.data.status, 'cancelled');
+      assert.equal(ok.body.data.creditNote.number, 'CN-' + num(1));
+      const printCredit = user => call(bills.printTaxInvoice, { user, params: { invoiceId: id }, body: { creditNote: true } });
+      const credit = await printCredit(f.desk);
+      assert.equal(credit.body.data.originalNumber, num(1));
+      assert.equal(credit.body.data.totals.total, 12430);
+      assert.equal(credit.body.data.kind, 'credit-note');
+      assert.equal(credit.body.data.copy, 0);
+      assert.equal((await printCredit(f.desk)).body.data.copy, 1);
+      assert.equal((await TaxInvoice.findById(id)).printCount, 3);
+      assert.equal((await printCredit((await fixtures({ taxId: 'PAN-608888888' })).desk)).status, 404);
+      await assert.rejects(TaxInvoice.updateOne({ _id: id }, { $set: { 'creditNote.number': 'changed' } }), /cannot be changed/);
       assert.equal((await cancel({ reason: 'Buyer PAN was missing' })).status, 409);
 
       // Now the desk can correct who it's made out to and issue a new one.
@@ -302,7 +313,7 @@ test('tax invoices against an owned ephemeral replica set', { timeout: 900000 },
       assert.deepEqual(re.body.data.buyer, { name: 'Everest Tours', address: 'Durbar Marg', pan: '609876543' });
       assert.equal(await TaxInvoice.countDocuments({ booking: booking._id }), 2, 'the cancelled one stays on record');
 
-      // The month's list and the sales book show both, the cancelled one with no sales.
+      // The book includes the original, its credit and the replacement.
       const bs = toBs(new Date());
       const list = await call(bills.listTaxInvoices, { user: f.desk, query: {} });
       assert.equal(list.status, 200, list.body.message);
@@ -313,8 +324,9 @@ test('tax invoices against an owned ephemeral replica set', { timeout: 900000 },
       const csv = await call(bills.exportSalesBook, { user: f.manager, query: { bsYear: String(bs.year), bsMonth: String(bs.month) } });
       assert.equal(csv.status, 200);
       const rows = csv.body.replace(/^\uFEFF/, '').trim().split('\r\n');
-      assert.equal(rows.length, 3);
-      assert.match(rows[1], new RegExp(`${num(1).replace('/', '\\/')},Sita Gurung,,0.00,0.00,0.00,0.00,Cancelled,Cancelled: Buyer PAN was missing`));
+      assert.equal(rows.length, 4);
+      assert.ok(rows[1].includes(num(1) + ',Sita Gurung,,12430.00,0.00,11000.00,1430.00,Issued'));
+      assert.ok(rows[3].includes('CN-' + num(1) + ',Sita Gurung,,-12430.00,0.00,-11000.00,-1430.00,Credit note,Reverses ' + num(1)));
       assert.match(rows[2], new RegExp(`${num(2).replace('/', '\\/')},Everest Tours,609876543,12430.00,0.00,11000.00,1430.00,Issued,Replaces ${num(1).replace('/', '\\/')}`));
     });
 
@@ -373,6 +385,56 @@ test('tax invoices against an owned ephemeral replica set', { timeout: 900000 },
       const synced = await call(reception.syncOperations, { user: f.desk });
       assert.equal(synced.status, 200, synced.body.message);
       assert.equal((await TaxInvoice.findOne({ booking: queued._id }).lean()).number, num(6));
+    });
+
+    await scenario('restaurant invoices use only matching settled receipts and share the hotel series', async () => {
+      const f = await fixtures({ hotels: 2 });
+      const { upgradeInvoiceIndexes } = await import('../migrations/restaurantInvoiceIndexes.mjs');
+      await TaxInvoice.collection.createIndex({ booking: 1 }, { unique: true, partialFilterExpression: { status: 'issued' } });
+      await upgradeInvoiceIndexes(TaxInvoice.collection);
+      await upgradeInvoiceIndexes(TaxInvoice.collection);
+      const issue = (receiptNumber, user = f.desk, extra = {}) => call(bills.issueReceiptInvoice,
+        { user, body: { receiptNumber, name: 'Test Buyer', ...extra } });
+      const receipt = async (receiptNumber, type, hotel = f.hotel) => {
+        const tab = await DiningSession.create({
+          hotel: hotel._id, company: f.company._id, type, status: 'closed', isActive: false, receiptNumber,
+          charges: { taxRate: 13, serviceChargeRate: 10, taxOnServiceCharge: false },
+          discount: { kind: 'amount', value: 20 }, payments: [{ method: 'cash', amount: 221.4 }],
+          totals: { subtotal: 200, discount: 20, serviceCharge: 18, tax: 23.4, total: 221.4, paid: 221.4 },
+        });
+        await Order.collection.insertOne({ hotel: hotel._id, session: tab._id, orderNumber: receiptNumber,
+          status: 'delivered', items: [{ name: 'Tea', price: 100, quantity: 2 }] });
+        return tab;
+      };
+      await receipt(1, 'takeaway');
+      await receipt(2, 'dineIn');
+      await receipt(3, 'roomService');
+      await receipt(4, 'dineIn', f.hotels[1]);
+      assert.equal((await issue(1, f.manager)).status, 400);
+      assert.equal((await issue(1, f.desk, { pan: '12' })).status, 400);
+      assert.equal((await issue(3)).status, 404);
+      assert.equal((await issue(4)).status, 404);
+      const pair = await Promise.all([issue(1), issue(1)]);
+      assert.deepEqual(pair.map(r => r.status).sort(), [200, 201], JSON.stringify(pair.map(r => r.body.message)));
+      const inv = pair[0].body.data;
+      assert.equal(inv._id, pair[1].body.data._id);
+      assert.equal(inv.booking, null);
+      assert.equal(inv.totals.taxable, 180);
+      assert.equal(inv.totals.nonTaxable, 18);
+      assert.equal(inv.totals.vat, 23.4);
+      assert.equal(inv.totals.total, 221.4);
+      assert.equal(inv.receiptNumber, 1);
+      assert.equal((await issue(2)).body.data.serial, 2);
+      const cancelled = await call(bills.cancelTaxInvoiceHandler, { user: f.manager, params: { invoiceId: inv._id }, body: { reason: 'Buyer correction' } });
+      assert.equal(cancelled.status, 200);
+      const corrected = await issue(1, f.desk, { name: 'Corrected' });
+      assert.equal(corrected.body.data.replacesNumber, inv.number);
+      const list = await call(bills.listTaxInvoices, { user: f.desk, query: { search: '#1' } });
+      assert.equal(list.body.data.invoices.length, 2);
+      assert.equal(list.body.data.invoices.find(i => i._id === inv._id).replaced, true);
+      const changed = await receipt(5, 'dineIn');
+      await DiningSession.updateOne({ _id: changed._id }, { $set: { 'totals.total': 99 } });
+      assert.equal((await issue(5)).status, 409);
     });
 
     await scenario('with no PAN anywhere the invoice is still issued and the desk is told what is missing', async () => {

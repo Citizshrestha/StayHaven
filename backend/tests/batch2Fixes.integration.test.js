@@ -14,7 +14,8 @@ test('invoice by booking, stay length, real commission rate', { timeout: 600000 
     const { Booking } = await import('../models/booking.schema.js');
     const { Invoice } = await import('../models/invoice.schema.js');
     const { Commission } = await import('../models/commission.model.js');
-    const { getInvoices } = await import('../controllers/receptionController.js');
+    const { getInvoices, getBillingSummary } = await import('../controllers/receptionController.js');
+    const { monthStart } = await import('../controllers/receptionScope.js');
     const { getDashboardOverview } = await import('../controllers/guestDashboardController.js');
     const { getAdminHotels } = await import('../controllers/adminController.js');
     await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
@@ -47,10 +48,22 @@ test('invoice by booking, stay length, real commission rate', { timeout: 600000 
     const otherStay = await book(-2, 3);
     const invoiceFor = (b, n) => Invoice.create({ hotel: hotel._id, company, booking: b._id, guest: new mongoose.Types.ObjectId(),
       invoiceId: `INV-B2-${n}`, guestName: 'Sita', charges: { total: 100 }, status: 'paid' });
+    assert.deepEqual((await call(getBillingSummary, { user: desk })).body.data,
+      { totalRevenue: 0, totalInvoices: 0, pending: 0, overdue: 0 });
     await invoiceFor(stay, 1);
     await invoiceFor(otherStay, 2);
+    const start = monthStart('Asia/Kathmandu');
+    await Invoice.collection.insertMany([
+      { hotel: hotel._id, status: 'pending', balance: 55, paid: 5, charges: { total: 60 }, createdAt: new Date(+start - 1) },
+      { hotel: hotel._id, status: 'overdue', balance: 90, paid: 10, charges: { total: 100 }, issuedAt: start },
+      { hotel: other._id, status: 'pending', balance: 500, paid: 500, charges: { total: 1000 }, issuedAt: start },
+    ]);
+    assert.deepEqual((await call(getBillingSummary, { user: desk })).body.data,
+      { totalRevenue: 15, totalInvoices: 4, pending: 55, overdue: 90 });
     const mine = await call(getInvoices, { user: desk, query: { booking: String(stay._id) } });
     assert.equal(mine.status, 200);
+    assert.deepEqual(mine.body.summary, { totalInvoices: 1, totalRevenue: 360, pending: 55,
+      overdue: 90, thisMonthRevenue: 300, prevMonthRevenue: 60 });
     assert.deepEqual(mine.body.data.map((i) => i.invoiceId), ['INV-B2-1']);
     const none = await call(getInvoices, { user: desk, query: { booking: String(new mongoose.Types.ObjectId()) } });
     assert.equal(none.body.data.length, 0, 'a booking without an invoice returns none, not every invoice');

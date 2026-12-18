@@ -10,6 +10,7 @@ function reception(api, modal = () => {}) {
   const View = loadModule('features/staff/reception/pages/CheckInOutView.jsx', {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'lucide-react': {}, './CheckInOutView.css': {},
     './ActionModals': {}, './RoomBlockedPicker': 'blocked', './CheckInRoomSelect': 'rooms', '../registration/RegistrationCheck': 'registration',
+    '../registration/BulkCheckInResult': 'bulk-result',
     '../../../../core/hooks/useTheme': { useTheme: () => ({}) },
     '../../../../shared/hooks/useModalA11y': modal,
     '../lib/useGuestPhotoUpdates': () => {},

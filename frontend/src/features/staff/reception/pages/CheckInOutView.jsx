@@ -28,6 +28,7 @@ import * as receptionApi from '../../../../core/api/services/reception.service';
 import RoomBlockedPicker from './RoomBlockedPicker';
 import CheckInRoomSelect from './CheckInRoomSelect';
 import RegistrationCheck from '../registration/RegistrationCheck';
+import BulkCheckInResult from '../registration/BulkCheckInResult';
 import { toast } from 'react-toastify';
 import './CheckInOutView.css';
 import { bookingRef } from '../../../../core/utils/bookingRef';
@@ -257,10 +258,7 @@ const CheckInOutView = () => {
           })
         }));
       }
-      setBulkResult({
-        success: res?.data?.success?.length || 0,
-        failed: res?.data?.failed?.length || 0,
-      });
+      setBulkResult(res.data);
       setSelectedBookingIds([]);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Bulk check-in failed. Please retry.', {
@@ -324,6 +322,7 @@ const CheckInOutView = () => {
     setActionType(type);
     setRoomProblem(null);
     setRegProblem(null);
+    setRegState({ loaded: false, complete: false, overrideReason: '' });
     setRegOpen(false);
     setChosenRoom({ id: '', number: '' });
     setSendCommunication(false);
@@ -643,9 +642,8 @@ const CheckInOutView = () => {
       )}
 
       {ready && activeTab === 'arrivals' && bulkResult && (
-        <div className="cio-bulk-result">
-          Bulk check-in completed — Success: <strong>{bulkResult.success}</strong>, Failed: <strong>{bulkResult.failed}</strong>
-        </div>
+        <BulkCheckInResult result={bulkResult} arrivals={data.arrivals} isDark={isDark}
+          onReview={item => handleAction(item, 'checkin')} onDismiss={() => setBulkResult(null)} />
       )}
 
       {/* Loading State */}

@@ -50,8 +50,9 @@ An issued invoice can't be edited or deleted. The database refuses it too (`mode
 
 To correct an invoice:
 
-1. A manager cancels it with a reason. The cancelled invoice stays on record and keeps its number.
-2. The desk issues a new one for the same stay. The new invoice gets the next number and says which invoice it replaces.
+1. A manager cancels it with a reason. The original keeps its number. Cancellation issues a full credit note in the hotel's separate CN series for the cancellation fiscal year. The note references the original invoice and reverses its frozen amounts. This does not move money.
+2. Print the credit note from the cancelled row in the original invoice month. The credit note has its own copy count.
+3. If a correction is needed, choose **Issue new** for the same stay or restaurant receipt. The replacement gets the next invoice number and references the cancelled invoice.
 
 The first print is the original. Every later print is marked **"Copy of Original – n"**, and each print is recorded with who printed it and when.
 
@@ -65,7 +66,19 @@ The first print is the original. Every later print is marked **"Copy of Original
 - total sales, non-taxable sales, taxable sales and VAT;
 - the status.
 
-Cancelled invoices are listed with zero sales. A replacement invoice says which one it replaces.
+Sales retain their original amounts in the issue month. Credit notes appear as negative entries in the cancellation month, even if the original is older. The on-screen total covers only the active invoices shown. Use the CSV for monthly activity. Historical cancellations without credit notes still show zero sales. This release does not backfill them.
+
+## Restaurant receipts
+
+Select one hotel. In **Reception → Billing → Tax invoices**, choose **Restaurant invoice**. Enter the closed dine-in or takeaway receipt number and optional buyer details, then **Issue and print**. An empty buyer defaults to Walk-in customer. Repeating the request returns the existing invoice and keeps its buyer. The original restaurant receipt remains available. Room service belongs on the stay invoice.
+
+The desk must resolve missing seller details, mismatched totals or an unsettled balance before issue. Issuing an invoice does not collect a payment. Check the receipt number before confirming.
+
+## Database rollout
+
+Before enabling restaurant invoices on an existing database, take a backup and test the migration on an isolated copy. Set `INVOICE_MIGRATION_URI` and `INVOICE_MIGRATION_DB` securely for the intended database. From the repository root run `node backend/migrations/restaurantInvoiceIndexes.mjs`. Remove the migration variables afterwards.
+
+Verify that `issued_booking` and `issued_diningSession` are present and unique, and that the old partial `booking_1` is absent. The migration creates both source indexes first and refuses to drop an unexpected index. It can be repeated. Keep the new indexes on application rollback. Recreating the old index would fail with multiple active restaurant invoices.
 
 ## Bikram Sambat calendar
 
@@ -87,7 +100,8 @@ All routes are under `/api/v1/reception` and are limited to the caller's hotels.
 | `GET /bookings/:id/bill` | desk | The folio, the issued invoice (if any), cancelled ones, `canIssue`, the bill-to details and any missing seller details. |
 | `PUT /bookings/:id/bill-to` | desk | Who the invoice is made out to: `{ name, address, pan }`. Refused once an invoice is issued. |
 | `POST /bookings/:id/tax-invoice` | desk | Issues a checked-out stay's invoice, or returns the one already issued. |
-| `POST /tax-invoices/:id/print` | desk | Records a print and returns the invoice with `copy` (0 = original). |
+| `POST /tax-invoices/restaurant` | desk | Provide a numeric `receiptNumber` and optional buyer `name`, `pan`, `address` for one hotel. |
+| `POST /tax-invoices/:id/print` | desk | Records a print and returns the invoice with `copy` (0 = original). Send `{ "creditNote": true }` to print its credit note. |
 | `POST /tax-invoices/:id/cancel` | manager, hotel admin, owner | `{ reason }`, 5–300 characters. |
 | `GET /tax-invoices?bsYear=&bsMonth=&status=&search=` | desk | One Nepali month's invoices, with totals. |
 | `GET /tax-invoices/sales-book?bsYear=&bsMonth=` | manager, hotel admin, owner | The sales book (CSV). |
@@ -99,6 +113,5 @@ The hotel's details are saved with `PUT /api/v1/hotels/:id/payment-settings/tax-
 ## What this does not cover yet
 
 - **IRD-enlisted billing software and CBMS.** Larger businesses must bill through software that IRD has enlisted and that reports to the Central Billing Monitoring System. StayHaven isn't enlisted. A hotel above that threshold needs enlistment, or an approved billing system next to StayHaven. Ask an accountant where the threshold is today.
-- **Credit notes** for refunds after an invoice is issued. Today a refund is recorded as a payment refund, and the invoice is not changed.
-- **Walk-in restaurant customers** still get the restaurant receipt, not a tax invoice. Room service for in-house guests is on the stay's invoice; its receipt says so.
+- **Partial credits and automatic refund credits.** A payment refund alone does not issue a credit note. Confirm any separate accounting adjustments with the hotel accountant.
 - **Cancellation fees** for stays that never checked in get no invoice.

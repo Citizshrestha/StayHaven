@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { toast } from 'react-toastify';
 import { AlertTriangle, ChevronLeft, ChevronRight, Download, FileText, Printer, RefreshCw, Search, XCircle } from 'lucide-react';
-import { listTaxInvoices, cancelTaxInvoice, saveBillTo, downloadSalesBook } from '../../../../core/api/services/reception.service';
+import { listTaxInvoices, cancelTaxInvoice, saveBillTo, downloadSalesBook, issueRestaurantInvoice } from '../../../../core/api/services/reception.service';
 import { getStaffRole } from '../../../../core/utils/authSession';
 import { useSocket } from '../../../../core/context/SocketContext';
-import { printTaxInvoiceById, issueAndPrintTaxInvoice } from '../../../../shared/billing/printStayBill';
+import { printTaxInvoiceById, issueAndPrintTaxInvoice, printTaxInvoiceInto } from '../../../../shared/billing/printStayBill';
 import { bsText, amount, openBillWindow } from '../../../../shared/billing/stayBillDocument';
 
 // Billing → "Tax invoices": the month's invoices (a Nepali month, as VAT returns
@@ -25,16 +25,18 @@ const shift = ({ year, month }, by) => {
 
 function Dialog({ title, onClose, children, labelledBy }) {
   const ref = useRef(null);
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
     const before = document.activeElement;
     ref.current?.querySelector('input, textarea, button')?.focus();
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e) => { if (e.key === 'Escape') close.current(); };
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); before?.focus?.(); };
-  }, [onClose]);
+  }, []);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={labelledBy} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={labelledBy} className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
         <h3 id={labelledBy} className="text-lg font-semibold text-slate-900">{title}</h3>
         {children}
       </div>
@@ -126,8 +128,16 @@ export default function TaxInvoicesPanel({ onChanged }) {
     }
     setBusy(true);
     try {
-      await saveBillTo(reissuing.booking, buyer);
-      const done = await issueAndPrintTaxInvoice(reissuing.booking, { win });
+      let done;
+      if (reissuing.receiptNumber) {
+        const result = await issueRestaurantInvoice(Number(reissuing.receiptNumber), buyer, reissuing.hotelId);
+        if (!result.created) toast.info('This receipt was already invoiced. Printing the existing invoice with its original buyer.');
+        await printTaxInvoiceInto(win, result.data._id);
+        done = true;
+      } else {
+        await saveBillTo(reissuing.booking, buyer);
+        done = await issueAndPrintTaxInvoice(reissuing.booking, { win });
+      }
       if (done) {
         setReissuing(null);
         await load();
@@ -169,9 +179,13 @@ export default function TaxInvoicesPanel({ onChanged }) {
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="tax-invoices-title" className="text-lg font-semibold text-slate-900">Tax invoices</h2>
-          <p className="text-sm text-slate-600">One invoice per stay, issued at check-out with room and room service together. Reprints print as copies.</p>
+          <p className="text-sm text-slate-600">Check-out includes room service. For walk-in dining or takeaway, use a closed receipt.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={`${BTN} bg-sky-700 text-white hover:bg-sky-800`} onClick={() => {
+            setBuyer({ name: '', address: '', pan: '' });
+            setReissuing({ newReceipt: true, receiptNumber: '' });
+          }}>Restaurant invoice</button>
           <div className="inline-flex items-center rounded-lg border border-slate-300">
             <button type="button" className={`${BTN} px-2 text-slate-700 hover:bg-slate-50`} onClick={() => go(-1)} disabled={!shown} aria-label="Previous month"><ChevronLeft size={18} aria-hidden="true" /></button>
             <span className="min-w-[8.5rem] px-1 text-center text-sm font-semibold text-slate-900" aria-live="polite">
@@ -246,7 +260,7 @@ export default function TaxInvoicesPanel({ onChanged }) {
                       </td>
                       <td className="py-2.5 pr-3 whitespace-nowrap">{bsText(r.issuedDateBs)}<span className="block text-xs text-slate-500">{adDay(r.issuedAt)}</span></td>
                       <td className="py-2.5 pr-3">{r.buyer?.name || 'Guest'}{r.buyer?.pan && <span className="block text-xs text-slate-500">PAN {r.buyer.pan}</span>}</td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap">{r.roomNumber ? `Room ${r.roomNumber}` : '—'}<span className="block text-xs text-slate-500">{r.bookingRef}</span></td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap">{r.receiptNumber ? `Receipt #${r.receiptNumber}` : r.roomNumber ? `Room ${r.roomNumber}` : '—'}<span className="block text-xs text-slate-500">{r.bookingRef}</span></td>
                       <td className="py-2.5 pr-3 text-right tabular-nums">{amount(r.totals?.vat)}</td>
                       <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{amount(r.totals?.total)}</td>
                       <td className="py-2.5 pr-3">
@@ -266,6 +280,11 @@ export default function TaxInvoicesPanel({ onChanged }) {
                             aria-label={`Print invoice ${r.number}`}>
                             <Printer size={15} aria-hidden="true" /> {r.printCount > 0 ? 'Print copy' : 'Print'}
                           </button>
+                          {cancelled && r.creditNumber && (
+                            <button type="button" className={`${BTN} border border-slate-300 text-slate-700`} onClick={() => printTaxInvoiceById(r._id, true)}>
+                              <Printer size={15} aria-hidden="true" /> Credit note {r.creditNumber}
+                            </button>
+                          )}
                           {!cancelled && supervisor && (
                             <button type="button" className={`${BTN} border border-red-200 text-red-700 hover:bg-red-50`} onClick={() => { setReason(''); setCancelling(r); }}>
                               Cancel
@@ -289,7 +308,7 @@ export default function TaxInvoicesPanel({ onChanged }) {
 
       {sum && rows.length > 0 && (
         <p className="mt-3 text-sm text-slate-600">
-          {sum.issued} issued{sum.cancelled ? `, ${sum.cancelled} cancelled` : ''} · Taxable Rs {amount(sum.taxable)}
+          {sum.issued} active invoices shown{sum.cancelled ? `, ${sum.cancelled} cancelled` : ''} · Taxable Rs {amount(sum.taxable)}
           {sum.nonTaxable > 0 ? ` · Non-taxable Rs ${amount(sum.nonTaxable)}` : ''} · VAT Rs {amount(sum.vat)} · <span className="font-semibold text-slate-900">Total Rs {amount(sum.total)}</span>
         </p>
       )}
@@ -297,7 +316,7 @@ export default function TaxInvoicesPanel({ onChanged }) {
       {cancelling && (
         <Dialog title={`Cancel invoice ${cancelling.number}?`} labelledBy="ti-cancel-title" onClose={() => !busy && setCancelling(null)}>
           <p className="mt-2 text-sm text-slate-600">
-            The invoice stays on record as cancelled and keeps its number. You can then issue a new one for the stay, with the right details.
+            Cancelling keeps the original invoice and issues a full credit note. No money is returned automatically. You can issue a corrected invoice afterwards.
           </p>
           <label className="mt-4 block text-sm font-medium text-slate-800" htmlFor="ti-cancel-reason">Reason (kept with the invoice)</label>
           <textarea id="ti-cancel-reason" rows={3} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)}
@@ -313,11 +332,19 @@ export default function TaxInvoicesPanel({ onChanged }) {
       )}
 
       {reissuing && (
-        <Dialog title="Issue the new invoice" labelledBy="ti-reissue-title" onClose={() => !busy && setReissuing(null)}>
+        <Dialog title={reissuing.newReceipt ? 'Restaurant invoice' : 'Issue the new invoice'} labelledBy="ti-reissue-title" onClose={() => !busy && setReissuing(null)}>
           <p className="mt-2 text-sm text-slate-600">
-            For booking {reissuing.bookingRef}{reissuing.roomNumber ? `, Room ${reissuing.roomNumber}` : ''}. It gets the next number and is dated today. Leave the name empty to make it out to the guest.
+            {reissuing.newReceipt ? 'Use the receipt number from this hotel. An existing invoice will be reprinted.'
+              : reissuing.receiptNumber ? `For receipt #${reissuing.receiptNumber}.` : `For booking ${reissuing.bookingRef}.`}
+            {' '}New invoices are dated today. Leave the buyer fields empty for the original guest or walk-in customer.
           </p>
           <div className="mt-4 space-y-3">
+            {reissuing.newReceipt && (
+              <label className="block text-sm font-medium text-slate-800">Receipt number
+                <input className={FIELD} required inputMode="numeric" maxLength={15} value={reissuing.receiptNumber}
+                  onChange={(e) => setReissuing({ ...reissuing, receiptNumber: e.target.value.replace(/\D/g, '') })} />
+              </label>
+            )}
             <label className="block text-sm font-medium text-slate-800">Bill to (name)
               <input className={FIELD} value={buyer.name} maxLength={200} onChange={(e) => setBuyer((b) => ({ ...b, name: e.target.value }))} />
             </label>
@@ -330,7 +357,7 @@ export default function TaxInvoicesPanel({ onChanged }) {
           </div>
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <button type="button" className={`${BTN} border border-slate-300 text-slate-700 hover:bg-slate-50`} onClick={() => setReissuing(null)} disabled={busy}>Later</button>
-            <button type="button" className={`${BTN} bg-sky-700 text-white hover:bg-sky-800`} onClick={doReissue} disabled={busy}>
+            <button type="button" className={`${BTN} bg-sky-700 text-white hover:bg-sky-800`} onClick={doReissue} disabled={busy || (reissuing.newReceipt && !Number(reissuing.receiptNumber))}>
               {busy ? 'Issuing…' : 'Issue and print'}
             </button>
           </div>

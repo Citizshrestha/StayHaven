@@ -48,15 +48,18 @@ const ReportsView = () => {
   });
 
   useEffect(() => {
+    let active = true;
     const loadData = async () => {
       setIsLoading(true);
       setLoadError('');
       try {
         const res = await receptionApi.getReportsOverview({ period: dateRange });
-        if (res?.success && res.data) {
+        if (!active) return;
+        if (res?.success && res.data?.period?.key === dateRange && res.data.occupancy) {
           const d = res.data;
           setReportData(prev => ({
-            occupancy: d.occupancy || prev.occupancy,
+            period: d.period,
+            occupancy: d.occupancy,
             checkIns: d.checkIns || prev.checkIns,
             checkOuts: d.checkOuts || prev.checkOuts,
             housekeeping: d.housekeeping || prev.housekeeping,
@@ -75,12 +78,13 @@ const ReportsView = () => {
         }
         else setLoadError('Could not load the report.');
       } catch {
-        setLoadError('Could not load the report. Check your connection and try again.');
+        if (active) setLoadError('Could not load the report. Check your connection and try again.');
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
     loadData();
+    return () => { active = false; };
   }, [dateRange, reloadKey]);
 
   useEffect(() => {
@@ -104,12 +108,17 @@ const ReportsView = () => {
     return labels[dateRange] || 'Today';
   };
 
-  const formatDate = () => {
-    const today = new Date();
-    return today.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  };
+  const { period, occupancy } = reportData;
+  const ready = !isLoading && !loadError && period?.key === dateRange;
+  const periodLabel = ready ? new Intl.DateTimeFormat('en-GB', {
+    dateStyle: 'medium', timeZone: period.timezone,
+  }).formatRange(new Date(period.start), new Date(period.end)) : '';
+  const occupancyLabel = occupancy.live ? 'Live occupancy' : 'Room-night occupancy';
+  const comparison = occupancy.live ? 'yesterday' : occupancy.nights === 1 ? 'the previous night' : `the previous ${occupancy.nights} nights`;
+  const occupancySummary = `${occupancy.occupied} of ${occupancy.capacity} ${occupancy.live ? 'rooms' : 'room-nights'} occupied`;
 
   const getTrendIcon = (trend) => {
+    if (!trend) return null;
     return trend === 'up'
       ? <ArrowUpRight className="rv-trend-icon up" size={16} />
       : <ArrowDownRight className="rv-trend-icon down" size={16} />;
@@ -156,6 +165,7 @@ const ReportsView = () => {
     (reportData.occupancy.rooms.occupied || 0) +
     (reportData.occupancy.rooms.available || 0) +
     (reportData.occupancy.rooms.reserved || 0) +
+    (reportData.occupancy.rooms.cleaning || 0) +
     (reportData.occupancy.rooms.maintenance || 0);
   const arcLen = (count) => (totalRoomsCount > 0 ? (count / totalRoomsCount) * 251 : 0);
 
@@ -172,11 +182,19 @@ const ReportsView = () => {
     const rows = [
       ['Metric', 'Value'],
       ['Period', getDateLabel()],
-      ['Occupancy Rate (%)', reportData.occupancy.current ?? 0],
-      ['Occupied Rooms', reportData.occupancy.rooms.occupied ?? 0],
-      ['Available Rooms', reportData.occupancy.rooms.available ?? 0],
-      ['Reserved Rooms', reportData.occupancy.rooms.reserved ?? 0],
-      ['Maintenance Rooms', reportData.occupancy.rooms.maintenance ?? 0],
+      ['Hotel dates', periodLabel],
+      ['Time zone', period.timezone],
+      [`${occupancyLabel} (%)`, occupancy.current],
+      ...(!occupancy.live ? [
+        ['Occupied room-nights', occupancy.occupied],
+        ['Room-night capacity (current inventory)', occupancy.capacity],
+        ['Estimated occupied room-nights', occupancy.estimated],
+      ] : []),
+      ['Live occupied rooms', occupancy.rooms.occupied],
+      ['Live available rooms', occupancy.rooms.available],
+      ['Live reserved rooms', occupancy.rooms.reserved],
+      ['Live maintenance rooms', occupancy.rooms.maintenance],
+      ['Live rooms being cleaned', occupancy.rooms.cleaning],
       ['Check-ins Expected', reportData.checkIns.today ?? 0],
       ['Check-ins Completed', reportData.checkIns.completed ?? 0],
       ['Check-outs Expected', reportData.checkOuts.today ?? 0],
@@ -198,7 +216,7 @@ const ReportsView = () => {
       <div className="rv-header flex items-center justify-between mb-6 flex-wrap gap-4">
         <div className="rv-header-left">
           <h1 className="text-2xl font-bold mb-1">Operations Report · {getDateLabel()}</h1>
-          <p className="rv-date text-sm text-slate-500">{formatDate()}</p>
+          <p className="rv-date text-sm text-slate-500">{periodLabel}</p>
         </div>
         <div className="rv-header-right flex items-center gap-3">
           <div className="rv-date-dropdown relative">
@@ -235,6 +253,7 @@ const ReportsView = () => {
           <button
             className="rv-export-btn flex items-center gap-2 h-11 px-5 rounded-xl text-sm font-medium transition-all duration-200"
             onClick={handleExportReport}
+            disabled={!ready}
           >
             <Download size={18} />
             <span>Export Report</span>
@@ -272,27 +291,28 @@ const ReportsView = () => {
       )}
 
       {/* Overview Report */}
-      {!isLoading && selectedReport === 'overview' && (
+      {ready && selectedReport === 'overview' && (
         <>
           {/* Key Metrics */}
           <div className="rv-metrics-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <div className="rv-metric-card occupancy p-5 rounded-xl">
               <div className="rv-metric-header flex items-center gap-2 mb-3">
                 <Bed size={20} className="text-indigo-600" />
-                <span className="text-sm font-medium">Occupancy Rate</span>
+                <span className="text-sm font-medium">{occupancyLabel}</span>
               </div>
               <div className="rv-metric-value flex items-center gap-2 mb-3">
                 <span className="value text-3xl font-bold">{showValue(reportData.occupancy.current, '%')}</span>
                 {hasPrevious && (
-                  <span className={`trend flex items-center text-sm font-medium ${reportData.occupancy.trend}`} title="Change from yesterday">
+                  <span className={`trend flex items-center text-sm font-medium ${occupancy.trend || ''}`} title={`Percentage point change from ${comparison}`}>
                     {getTrendIcon(reportData.occupancy.trend)}
-                    {showValue(occupancyChange, '%')}
+                    {showValue(occupancyChange, ' pp')}
                   </span>
                 )}
               </div>
               <div className="rv-metric-bar h-2 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
                 <div className="rv-bar-fill h-full rounded-full bg-indigo-600 transition-all duration-500" style={{ width: `${reportData.occupancy.current}%` }}></div>
               </div>
+              <p className="mt-2 text-xs">{occupancySummary}{occupancy.estimated > 0 && ` · ${occupancy.estimated} estimated`}</p>
             </div>
 
             <div className="rv-metric-card check-ins p-5 rounded-xl">
@@ -358,7 +378,7 @@ const ReportsView = () => {
             {/* Room Status Chart */}
             <div className="rv-card rounded-xl p-5">
               <div className="rv-card-header flex items-center justify-between mb-4">
-                <h3 className="text-base font-semibold">Room Status Distribution</h3>
+                <h3 className="text-base font-semibold">Live room status</h3>
                 <PieChart size={18} className="text-slate-400" />
               </div>
               <div className="rv-room-distribution flex items-center gap-6">
@@ -392,6 +412,12 @@ const ReportsView = () => {
                       strokeDashoffset={`-${arcLen(reportData.occupancy.rooms.occupied) + arcLen(reportData.occupancy.rooms.reserved)}`}
                       transform="rotate(-90 50 50)"
                     />
+                    <circle
+                      cx="50" cy="50" r="40" fill="none" stroke="#a855f7" strokeWidth="12"
+                      strokeDasharray={`${arcLen(occupancy.rooms.cleaning)} 251`}
+                      strokeDashoffset={`-${arcLen(occupancy.rooms.occupied + occupancy.rooms.reserved + occupancy.rooms.maintenance)}`}
+                      transform="rotate(-90 50 50)"
+                    />
                     <text x="50" y="46" textAnchor="middle" className="rv-donut-value text-lg font-bold" fill="currentColor">
                       {totalRoomsCount}
                     </text>
@@ -417,6 +443,10 @@ const ReportsView = () => {
                     <span className="flex items-center gap-2"><span className="dot maintenance w-3 h-3 rounded-full bg-amber-500"></span><span className="label text-sm">Maintenance</span></span>
                     <span className="value text-sm font-semibold">{reportData.occupancy.rooms.maintenance}</span>
                   </div>
+                  <div className="rv-legend-item flex items-center justify-between">
+                    <span className="flex items-center gap-2"><span className="dot w-3 h-3 rounded-full bg-purple-500"></span><span className="label text-sm">Cleaning</span></span>
+                    <span className="value text-sm font-semibold">{occupancy.rooms.cleaning}</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -424,7 +454,7 @@ const ReportsView = () => {
             {/* Room Type Breakdown */}
             <div className="rv-card rounded-xl p-5">
               <div className="rv-card-header flex items-center justify-between mb-4">
-                <h3 className="text-base font-semibold">Occupancy by Room Type</h3>
+                <h3 className="text-base font-semibold">Live occupancy by room type</h3>
                 <BarChart3 size={18} className="text-slate-400" />
               </div>
               <div className="rv-room-types flex flex-col gap-4">
@@ -508,7 +538,7 @@ const ReportsView = () => {
       )}
 
       {/* Occupancy Report */}
-      {!isLoading && selectedReport === 'occupancy' && (
+      {ready && selectedReport === 'occupancy' && (
         <div className="rv-detail-report rounded-xl p-6">
           <div className="rv-detail-header flex items-center gap-3 mb-6">
             <Bed size={24} className="text-indigo-600" />
@@ -516,16 +546,22 @@ const ReportsView = () => {
           </div>
           <div className="rv-detail-content">
             <div className="rv-big-stat text-center mb-8 p-6 rounded-xl">
-              <span className="label text-sm text-slate-500 block mb-2">Current Occupancy</span>
+              <span className="label text-sm text-slate-500 block mb-2">{occupancyLabel}</span>
               <span className="value text-5xl font-bold block mb-2">{showValue(reportData.occupancy.current, '%')}</span>
+              <p className="mb-2 text-sm">{occupancySummary}</p>
               {hasPrevious && (
-                <span className={`change flex items-center justify-center gap-1 text-sm font-medium ${reportData.occupancy.trend}`}>
+                <span className={`change flex items-center justify-center gap-1 text-sm font-medium ${occupancy.trend || ''}`}>
                   {getTrendIcon(reportData.occupancy.trend)}
-                  {showValue(occupancyChange, '%')} vs yesterday
+                  {showValue(occupancyChange, ' pp')} vs {comparison} ({occupancy.previous}%)
                 </span>
               )}
+              {!occupancy.live && <p className="mt-3 text-sm">Based on current inventory. The departure date is excluded.
+                {dateRange !== 'yesterday' && ' Tonight is provisional.'}</p>}
+              {occupancy.estimated > 0 && <p className="text-sm">{occupancy.estimated} room-night(s) estimated from scheduled dates.</p>}
+              {occupancy.previousEstimated > 0 && <p className="text-sm">Comparison includes {occupancy.previousEstimated} estimated room-night(s).</p>}
             </div>
-            <div className="rv-stat-grid grid grid-cols-2 md:grid-cols-4 gap-4">
+            <h3 className="mb-3 font-semibold">Live room status</h3>
+            <div className="rv-stat-grid grid grid-cols-2 md:grid-cols-5 gap-4">
               <div className="rv-stat-box p-4 rounded-xl text-center">
                 <span className="label text-xs text-slate-500 block mb-1">Occupied Rooms</span>
                 <span className="value text-2xl font-bold">{showValue(reportData.occupancy.rooms.occupied)}</span>
@@ -542,13 +578,17 @@ const ReportsView = () => {
                 <span className="label text-xs text-slate-500 block mb-1">Under Maintenance</span>
                 <span className="value text-2xl font-bold">{showValue(reportData.occupancy.rooms.maintenance)}</span>
               </div>
+              <div className="rv-stat-box p-4 rounded-xl text-center">
+                <span className="label text-xs text-slate-500 block mb-1">Cleaning</span>
+                <span className="value text-2xl font-bold">{showValue(occupancy.rooms.cleaning)}</span>
+              </div>
             </div>
           </div>
         </div>
       )}
 
       {/* Operations Report */}
-      {!isLoading && selectedReport === 'operations' && (
+      {ready && selectedReport === 'operations' && (
         <div className="rv-detail-report rounded-xl p-6">
           <div className="rv-detail-header flex items-center gap-3 mb-6">
             <Clock size={24} className="text-blue-600" />
@@ -602,7 +642,7 @@ const ReportsView = () => {
       )}
 
       {/* Housekeeping Report */}
-      {!isLoading && selectedReport === 'housekeeping' && (
+      {ready && selectedReport === 'housekeeping' && (
         <div className="rv-detail-report rounded-xl p-6">
           <div className="rv-detail-header flex items-center gap-3 mb-6">
             <Sparkles size={24} className="text-purple-600" />

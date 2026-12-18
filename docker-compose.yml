@@ -65,6 +65,7 @@ services:
       - "${BACKEND_PORT:-3000}:3000"
     environment:
       NODE_ENV: ${NODE_ENV:-development}
+      STAFF_MFA_KEY: ${STAFF_MFA_KEY:-}
       PORT: 3000
       MONGODB_URI: ${MONGODB_URI:-mongodb://${MONGO_ROOT_USERNAME:-stayhaven}:${MONGO_ROOT_PASSWORD:-changeme_stayhaven_dev}@mongodb:27017/${DB_NAME:-stayhaven_dev}?authSource=admin&replicaSet=rs0}
       DB_NAME: ${DB_NAME:-stayhaven_dev}

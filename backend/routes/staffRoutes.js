@@ -8,6 +8,8 @@ import {
 } from '../controllers/staffManagementController.js';
 import {
   staffLogin,
+  unlockStaffLogin,
+  verifyStaffMfa,
   staffLogout,
   refreshAccessToken,
   getStaffProfile,
@@ -105,6 +107,7 @@ router.use(sanitizeAll());
 // PUBLIC ROUTES (No authentication required)
 // Rate-limited auth endpoints to prevent brute force attacks
 router.post("/login", authLimiter, staffLogin);
+router.post("/login/verify", authLimiter, verifyStaffMfa);
 router.post("/refresh-token", validateCsrfToken, authLimiter, refreshAccessToken);
 router.get("/verify-invite/:token", verifyInviteToken);
 router.post("/complete-onboard", authLimiter, completeOnBoarding);
@@ -121,6 +124,7 @@ router.post("/logout", validateLogoutCsrf, staffLogout);
 
 // PROTECTED ROUTES (Requires valid access token from a staff account)
 router.use(protect, requireStaffRole);
+router.post("/unlock/:userId", authorize("superadmin"), sensitiveOpLimiter, unlockStaffLogin);
 router.get("/me", protect, getStaffProfile);
 router.get("/hotel-brand", getStaffHotelBrand);
 router.put("/change-password", protect, writeOperationLimiter, changePassword);

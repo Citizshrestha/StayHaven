@@ -146,6 +146,19 @@ test('an unpaid walk-in shows as due in the guest app; reception can send the bi
     assert.equal(r2.status, 409, 'no email on the booking');
     await Booking.updateOne({ _id: noAccount.body.booking._id }, { $set: { paymentStatus: 'paid', paidAmount: 999999 } });
     assert.equal((await call(sendBookingBill, { user: desk, params: { bookingId: noAccount.body.booking._id }, body: { channels: ['app'] } })).status, 409);
+    const contested = await room(7);
+    const concurrent = await Promise.all(Array.from({ length: 20 }, () => call(checkInWalkInGuest, {
+      user: desk, body: { guestName: 'Walk Test', guestPhone: '9800000011', guests: [completeAdult('Walk Test')],
+        roomId: String(contested._id), hotelId: String(hotel._id), checkOutDate: tomorrow, paymentMethod: 'cash' },
+    })));
+    assert.equal(concurrent.filter(r => r.status === 201).length, 1);
+    assert.equal(await Booking.countDocuments({ room: contested._id }), 1);
+    for (const result of concurrent.filter(r => r.status !== 201)) {
+      assert.equal(result.status, 409, result.body.message);
+      assert.match(result.body.message, /room/i);
+      assert.doesNotMatch(result.body.message, /write conflict|plan execution|Mongo/i);
+    }
+
     const outsider = { ...desk, _id: new mongoose.Types.ObjectId(), assignedProperties: [new mongoose.Types.ObjectId()] };
     assert.equal((await call(sendBookingBill, { user: outsider, params: { bookingId: String(booking._id) }, body: { channels: ['app'] } })).status, 404);
     assert.equal((await call(sendBookingBill, { user: desk, params: { bookingId: String(booking._id) }, body: { channels: ['sms'] } })).status, 400);

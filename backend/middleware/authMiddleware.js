@@ -6,6 +6,7 @@ import { getAccessTokenSecret } from '../utils/tokenUtils.js';
 import { STAFF_ROLES } from '../utils/staffRoleRoutes.js';
 import { validateCsrfToken } from './csrf.js';
 import { applyCanonicalRole } from '../utils/roles.js';
+import { needsSecondFactor } from '../utils/staffMfaPolicy.js';
 import { accountBlock, sendAccountBlock } from '../utils/accountStatus.js';
 import { isAccessTokenRevoked } from '../utils/tokenRevocation.js';
 
@@ -75,6 +76,9 @@ export const protect = asyncHandler(async (req, res, next) => {
     // "session expired".
     const block = accountBlock(req.user);
     if (block) return sendAccountBlock(res, block);
+    if (needsSecondFactor(req.user, decoded)) {
+      return res.status(401).json({ success: false, message: 'Sign in again with two-step verification.' });
+    }
     if (req.user.passwordChangedAt && decoded.iat < Math.floor(req.user.passwordChangedAt.getTime() / 1000)) {
       return res.status(401).json({ success: false, message: 'Session expired. Please sign in again.' });
     }

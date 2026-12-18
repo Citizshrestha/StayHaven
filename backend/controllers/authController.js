@@ -1,4 +1,5 @@
 import { User } from "../models/user.schema.js";
+import { checkLoginPassword, clearStaffLocks } from "../services/staffLoginAttempts.js";
 import { Role } from "../models/role.schema.js";
 import { OTP } from "../models/otp.schema.js";
 import jwt from "jsonwebtoken";
@@ -88,22 +89,15 @@ export const loginUser = asyncHandler(async (req, res) => {
     return invalidCredentials();
   }
 
-  // Brute-force protection: the User model already tracks loginAttempts/
-  // lockUntil (see user.schema.js) — this was never wired up here before,
-  // so the lockout it implements never actually engaged.
-  if (user.isLocked) {
+  const result = await checkLoginPassword(req, user, password);
+  if (result === "locked") {
     return res.status(423).json({
       success: false,
       message: "Too many failed login attempts. This account is temporarily locked — please try again later.",
     });
   }
 
-  if (!(await user.matchPassword(password))) {
-    await user.incrementLoginAttempts();
-    return invalidCredentials();
-  }
-
-  await user.resetLoginAttempts();
+  if (result !== "ok") return invalidCredentials();
 
   // M-2: reject deactivated/suspended accounts even with a correct password.
   const block = accountBlock(user) || staffAccountBlock(user);
@@ -830,6 +824,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
   user.loginAttempts = 0;
   user.lockUntil = undefined;
   await user.save();
+  await clearStaffLocks(user._id);
 
   return res.status(200).json({
     success: true,
@@ -960,7 +955,8 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
       });
     }
 
-    const user = await User.findById(decoded.id);
+    const user = await User.findById(decoded.id).populate('role');
+    if (staffAccountBlock(user)) return res.status(401).json({ success: false, message: 'Use staff sign-in.' });
 
     // The refresh token is genuine, so its owner may hear why it stopped working.
     const block = accountBlock(user);

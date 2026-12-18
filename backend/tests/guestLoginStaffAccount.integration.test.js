@@ -95,6 +95,24 @@ test('guest login refuses staff accounts and points them to the staff login', { 
         await User.updateOne({ _id: chef._id }, { isActive: true });
       });
 
+      await t.test('one source cannot lock a staff account across networks or login routes', async () => {
+        const signIn = (ip, password = PASSWORD, handler = staff.staffLogin) =>
+          call(handler, { ip, body: { email: boss.email, password } });
+        for (let i = 0; i < 6; i++) {
+          assert.equal((await signIn('192.0.2.5', 'incorrect', i % 2 ? staff.staffLogin : auth.loginUser)).status, 401);
+        }
+        assert.equal((await signIn('192.0.2.5')).status, 423);
+        assert.equal((await signIn('198.51.100.9')).status, 200);
+        assert.equal((await signIn('192.0.2.5')).status, 423);
+        assert.equal((await User.findById(boss._id)).isLocked, false);
+        const { Notification } = await import('../models/notification.schema.js');
+        assert.equal(await Notification.countDocuments({ user: boss._id, type: 'account' }), 1);
+        const unlock = user => call(staff.unlockStaffLogin, { user, params: { userId: String(boss._id) } });
+        assert.equal((await unlock(chef)).status, 403);
+        assert.equal((await unlock(await User.findById(boss._id).populate('role'))).status, 200);
+        assert.equal((await signIn('192.0.2.5')).status, 200);
+      });
+
       await t.test('the staff login still works for staff', async () => {
         const res = await call(staff.staffLogin, { body: { email: boss.email, password: PASSWORD } });
         assert.equal(res.status, 200);

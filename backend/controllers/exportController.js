@@ -3,8 +3,9 @@ import { Invoice } from "../models/invoice.schema.js";
 import { Guest } from "../models/guest.schema.js";
 import { Room } from "../models/room.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
-import { scopeFilter, inScope } from "./receptionScope.js";
+import { getReceptionScope, monthStart, scopeFilter, inScope } from "./receptionScope.js";
 import { PaymentTransaction } from "../models/paymentTransaction.schema.js";
+import { User } from "../models/user.schema.js";
 import { jsPDF } from "jspdf";
 import "jspdf-autotable";
 
@@ -30,7 +31,7 @@ const assertHotelAccess = async (req, hotelId) => {
 function convertToCSV(data, headers) {
   if (!data || data.length === 0) return "";
 
-  const csvHeaders = headers.map((h) => `"${h.label}"`).join(",");
+  const csvHeaders = headers.map((h) => `"${h.label.replace(/"/g, '""')}"`).join(",");
 
   const csvRows = data.map((row) => {
     return headers
@@ -259,77 +260,98 @@ export const exportGuestsCSV = async (req, res) => {
  */
 export const exportRevenueCSV = async (req, res) => {
   try {
-    const { year, month } = req.query;
+    const { filter, timezone, company } = getReceptionScope(req);
+    const localDate = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone, year: "numeric", month: "numeric", day: "numeric",
+    });
+    const today = Object.fromEntries(localDate.formatToParts(new Date()).map(p => [p.type, p.value]));
+    const { year = today.year, month = today.month } = req.query;
+    if (typeof year !== "string" || !/^[1-9]\d{3}$/.test(year) ||
+        typeof month !== "string" || !/^(0?[1-9]|1[0-2])$/.test(month)) {
+      return res.status(400).json({ success: false, message: "Provide a four-digit year and a month from 1 to 12." });
+    }
+    const filterYear = Number(year), filterMonth = Number(month) - 1;
+    const anchor = new Date(Date.UTC(filterYear, filterMonth, 15));
+    const start = monthStart(timezone, 0, anchor);
+    const end = monthStart(timezone, 1, anchor);
+    const range = { $gte: start, $lt: end };
+    const days = new Date(Date.UTC(filterYear, filterMonth + 1, 0)).getUTCDate();
+    const dayNumber = new Intl.DateTimeFormat("en-US", { timeZone: timezone, day: "numeric" });
+    const dayLabel = new Intl.DateTimeFormat("en-US", {
+      timeZone: "UTC", weekday: "short", month: "short", day: "numeric",
+    });
+    const reports = new Map();
+    function reportFor(currency = "NPR") {
+      if (!reports.has(currency)) {
+        reports.set(currency, Array.from({ length: days }, (_, i) => ({
+          dateFormatted: dayLabel.format(Date.UTC(filterYear, filterMonth, i + 1)), currency,
+          bookings: 0, checkIns: 0, checkOuts: 0, roomRevenue: 0, paymentsReceived: 0, refunds: 0,
+        })));
+      }
+      return reports.get(currency);
+    }
+    const rowFor = (currency, date) => date && date >= start && date < end
+      ? reportFor(currency || "NPR")[Number(dayNumber.format(date)) - 1] : null;
+    const minorUnits = amount => Math.round((amount || 0) * 100);
 
-    const filter = scopeFilter(req);
-
-    // Date filter
-    const now = new Date();
-    const filterYear = year ? parseInt(year) : now.getFullYear();
-    const filterMonth = month ? parseInt(month) - 1 : now.getMonth();
-
-    const startOfMonth = new Date(filterYear, filterMonth, 1);
-    const endOfMonth = new Date(filterYear, filterMonth + 1, 0);
-
-    filter.createdAt = { $gte: startOfMonth, $lte: endOfMonth };
-
-    // Get daily revenue data
-    const bookings = await Booking.find({
-      ...filter,
-      status: { $nin: ["Cancelled"] },
-    }).lean();
-
-    const payments = await PaymentTransaction.find({
-      ...filter,
-      status: { $in: ["captured", "settled"] },
-    }).lean();
-
-    // Group by day
-    const dailyData = {};
-    for (let d = 1; d <= endOfMonth.getDate(); d++) {
-      const date = new Date(filterYear, filterMonth, d);
-      const dateKey = date.toISOString().split("T")[0];
-      dailyData[dateKey] = {
-        date: dateKey,
-        dateFormatted: date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }),
-        bookings: 0,
-        roomRevenue: 0,
-        paymentsReceived: 0,
-        checkIns: 0,
-        checkOuts: 0,
-      };
+    // A stay can be booked, started and completed in three different months.
+    // Only use scheduled dates for legacy stays without actual timestamps.
+    const arrived = ["Checked-In", "Checked-Out"];
+    const bookings = Booking.find({
+      ...filter, status: { $ne: "Cancelled" },
+      $or: [
+        { createdAt: range }, { checkedInAt: range }, { checkedOutAt: range },
+        { checkedInAt: null, checkIn: range, status: { $in: arrived } },
+        { checkedOutAt: null, checkOut: range, status: "Checked-Out" },
+      ],
+    }).select("createdAt status checkIn checkOut checkedInAt checkedOutAt totalAmount currency").lean().cursor();
+    for await (const b of bookings) {
+      const booked = rowFor(b.currency, b.createdAt);
+      if (booked) {
+        booked.bookings++;
+        booked.roomRevenue += minorUnits(b.totalAmount);
+      }
+      if (arrived.includes(b.status)) {
+        const arrival = rowFor(b.currency, b.checkedInAt ?? b.checkIn);
+        if (arrival) arrival.checkIns++;
+      }
+      if (b.status === "Checked-Out") {
+        const departure = rowFor(b.currency, b.checkedOutAt ?? b.checkOut);
+        if (departure) departure.checkOuts++;
+      }
     }
 
-    bookings.forEach((b) => {
-      const dateKey = new Date(b.createdAt).toISOString().split("T")[0];
-      if (dailyData[dateKey]) {
-        dailyData[dateKey].bookings += 1;
-        dailyData[dateKey].roomRevenue += b.totalAmount || 0;
-      }
+    // Guest self-service transactions can also contain processedByName.
+    // Only this company's staff may be identified as cashiers in the CSV.
+    const staff = await User.find({ company, companyRole: { $ne: null } }).select("fullname").lean();
+    const cashiers = new Map(staff.map(user => [
+      String(user._id), `${user.fullname?.replace(/[\r\n]+/g, " ").trim() || "Staff"} (${user._id})`,
+    ]));
 
-      // Count check-ins
-      if (b.status === "Checked-In") {
-        const checkInKey = new Date(b.checkIn).toISOString().split("T")[0];
-        if (dailyData[checkInKey]) {
-          dailyData[checkInKey].checkIns += 1;
-        }
-      }
-
-      // Count check-outs
-      if (b.status === "Checked-Out") {
-        const checkOutKey = new Date(b.checkOut).toISOString().split("T")[0];
-        if (dailyData[checkOutKey]) {
-          dailyData[checkOutKey].checkOuts += 1;
-        }
-      }
-    });
-
-    payments.forEach((p) => {
-      const dateKey = new Date(p.createdAt).toISOString().split("T")[0];
-      if (dailyData[dateKey]) {
-        dailyData[dateKey].paymentsReceived += p.amount || 0;
-      }
-    });
+    // Match the dashboard ledger. A request is not a return until paid.
+    const payments = PaymentTransaction.find({
+      ...filter,
+      $or: [
+        { type: "capture", status: { $in: ["captured", "settled"] }, createdAt: range },
+        { type: "refund", status: "refunded", $or: [
+          { payoutRecordedAt: range }, { payoutRecordedAt: null, createdAt: range },
+        ] },
+      ],
+    }).select("type amount currency createdAt method processedBy payoutMethod payoutRecordedAt payoutRecordedBy").lean().cursor();
+    const breakdown = new Map();
+    for await (const p of payments) {
+      const refund = p.type === "refund";
+      const row = rowFor(p.currency, refund ? p.payoutRecordedAt ?? p.createdAt : p.createdAt);
+      const method = (refund && p.payoutMethod) || p.method || "unknown";
+      const id = (refund && p.payoutRecordedBy) || p.processedBy;
+      const cashier = cashiers.get(String(id)) || "Unassigned";
+      const key = JSON.stringify([method, cashier]);
+      breakdown.set(key, { method, cashier });
+      const field = refund ? "refunds" : "paymentsReceived";
+      const amount = minorUnits(p.amount);
+      row[field] += amount;
+      row[key + field] = (row[key + field] || 0) + amount;
+    }
 
     const headers = [
       { key: "dateFormatted", label: "Date" },
@@ -338,21 +360,39 @@ export const exportRevenueCSV = async (req, res) => {
       { key: "checkOuts", label: "Check-outs" },
       { key: "roomRevenue", label: "Room Revenue" },
       { key: "paymentsReceived", label: "Payments Received" },
+      { key: "refunds", label: "Refunds" },
+      { key: "net", label: "Net Payments" },
+      { key: "currency", label: "Currency" },
     ];
+    for (const key of [...breakdown.keys()].sort()) {
+      const { method, cashier } = breakdown.get(key);
+      headers.push(
+        { key: key + "paymentsReceived", label: `Received | ${method} | ${cashier}` },
+        { key: key + "refunds", label: `Refunds | ${method} | ${cashier}` },
+        { key: key + "net", label: `Net | ${method} | ${cashier}` },
+      );
+    }
 
-    const csvData = Object.values(dailyData);
-
-    // Add summary row
-    const summary = {
-      dateFormatted: "TOTAL",
-      bookings: csvData.reduce((s, d) => s + d.bookings, 0),
-      checkIns: csvData.reduce((s, d) => s + d.checkIns, 0),
-      checkOuts: csvData.reduce((s, d) => s + d.checkOuts, 0),
-      roomRevenue: csvData.reduce((s, d) => s + d.roomRevenue, 0),
-      paymentsReceived: csvData.reduce((s, d) => s + d.paymentsReceived, 0),
-    };
-    csvData.push(summary);
-
+    // Sum integer minor units, then convert exactly once for display.
+    if (!reports.size) reportFor();
+    const csvData = [];
+    const counts = ["bookings", "checkIns", "checkOuts"];
+    const amounts = headers.map(h => h.key).filter(key => !["dateFormatted", "currency", ...counts].includes(key));
+    const categories = ["", ...breakdown.keys()];
+    for (const currency of [...reports.keys()].sort()) {
+      const rows = reports.get(currency);
+      const total = { dateFormatted: "TOTAL", currency };
+      for (const row of rows) {
+        for (const key of categories) {
+          row[key + "net"] = (row[key + "paymentsReceived"] || 0) - (row[key + "refunds"] || 0);
+        }
+        for (const key of [...counts, ...amounts]) total[key] = (total[key] || 0) + (row[key] || 0);
+      }
+      for (const row of [...rows, total]) {
+        for (const key of amounts) row[key] = (row[key] || 0) / 100;
+        csvData.push(row);
+      }
+    }
     const csv = convertToCSV(csvData, headers);
 
     res.setHeader("Content-Type", "text/csv");

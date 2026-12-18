@@ -37,13 +37,23 @@ Refresh tokens are **single-use**. Each refresh issues a new refresh token and i
 - **Validation:** Minimum 8 characters, requires uppercase, lowercase, number, and special character
 - **Location:** `models/user.schema.js` (pre-save hook), `utils/passwordValidation.js`
 
+### Administrator two-step sign-in
+
+Before deploying, set **STAFF_MFA_KEY** to a dedicated random 32-byte key encoded as 64 hexadecimal characters in the backend secret store. Keep the same key on all replicas, back it up securely, and verify that the sender address and email provider work. Never paste this key, enrollment QR codes or recovery codes into tickets or logs. Changing the key without re-encrypting the stored secrets will prevent authenticator verification.
+
+Production requires two-step verification for owners, hotel admins (including legacy admin) and superadmins. A missing or malformed key blocks their sign-ins. Setting the key in development enables the same flow. Older privileged sessions require a fresh sign-in. Coordinate frontend and backend rollout and keep a verified administrator available during staging.
+
+1. Sign in with your password or Google. At first setup, check your work email, enter the six digits, then scan the QR code with your authenticator or enter the key manually.
+2. Save all six single-use recovery codes privately. Enter the current six-digit app code to complete enrollment. Each challenge expires after five minutes and allows five attempts.
+3. On later sign-ins use a fresh app code or one saved recovery code. Password reset does not remove the authenticator. A lost phone and exhausted recovery codes require administrator-assisted identity verification. There is no self-service factor reset.
+
+The staff login and invitation routes return HTTP 202 during verification. POST the in-memory challenge token and code to `/api/v1/staff/login/verify`. Only a completed sign-in issues cookies and tokens. Privileged HTTP requests, token refresh and socket connections require a verified session.
+
 ### 2. Brute Force Protection
 
-- **Max Attempts:** 5 failed login attempts
-- **Lock Duration:** 30 minutes
-- **Fields:** `loginAttempts` (counter), `lockUntil` (timestamp) on User model
-- **Behavior:** After 5 failures, account is locked with HTTP 423 response. Lock auto-expires after 30 minutes. Successful login resets the counter.
-- **Location:** `models/user.schema.js` (methods), `controllers/staffController.js` (staffLogin)
+- Six consecutive failed staff passwords within the rolling inactivity window pause that account on the source network for 30 minutes. Both login pages share the bucket. IPv6 uses the rate limiter’s subnet grouping. Configure trusted proxy hops correctly.
+- Sign-in elsewhere remains available. A successful password clears its own bucket. Verified password reset clears all buckets for the account. Guests keep the existing account lock.
+- The user receives an in-app account notification. After checking identity a superadmin can select **Clear password lock** in User Management. This calls `POST /api/v1/staff/unlock/:userId` and leaves suspension, two-step verification and route-wide throttling in place.
 
 ### 3. Rate Limiting
 

@@ -47,7 +47,7 @@ services:
       - |
         umask 077
         digest=$$(printf '%s' "$$REDIS_PASSWORD" | sha256sum | cut -d' ' -f1)
-        printf 'user default off\nuser stayhaven on #%s ~rl:* -@all +ping +script|load +evalsha +get +set +incr +decr +del +pttl\n' "$$digest" > /tmp/redis.acl
+        printf 'user default off\nuser stayhaven on #%s ~rl:* -@all +ping +script|load +evalsha +get +set +incr +decr +del +pttl +publish +subscribe +psubscribe +unsubscribe +punsubscribe &stayhaven:io#/#* &stayhaven:io-request#/# &stayhaven:io-response#/#*\n' "$$digest" > /tmp/redis.acl
         chown redis:redis /tmp/redis.acl
         unset REDIS_PASSWORD
         exec docker-entrypoint.sh redis-server --aclfile /tmp/redis.acl --appendonly yes
@@ -80,6 +80,7 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:?FRONTEND_URL must be set}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      STAFF_MFA_KEY: ${STAFF_MFA_KEY:?STAFF_MFA_KEY must be set}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET must be set}
       JWT_EXPIRE: ${JWT_EXPIRE:-1h}

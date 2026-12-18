@@ -25,7 +25,7 @@ Optional. Re-encoded to JPEG (no camera or location data), at most 1600 px, stor
 - `POST /api/v1/reception/visitors` signs a visitor in to a checked-in room (name, phone, ID type and number required); `POST /visitors/:id/sign-out`; `GET /visitors?inside=1`.
 - `GET /api/v1/reception/guest-register?from=YYYY-MM-DD&to=YYYY-MM-DD&foreign=1` and `/guest-register/export` (CSV, hotel time zone, at most 92 days) for the police or for entering foreign guests in FNMIS. `GET /visitors/export` likewise.
 
-The reception screen for the register and visitor log is not built yet: the API above is ready for it.
+Open **Register** in Reception or **More → Register** on a phone. Export only the dates needed and store files in the hotel's approved location.
 
 ## Not covered
 

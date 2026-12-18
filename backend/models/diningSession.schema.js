@@ -151,6 +151,7 @@ diningSessionSchema.index(
   { unique: true, partialFilterExpression: { isActive: true, type: "roomService", booking: { $exists: true } } }
 );
 diningSessionSchema.index({ guestUser: 1, type: 1, status: 1 });
+diningSessionSchema.index({ booking: 1, hotel: 1 }, { partialFilterExpression: { booking: { $exists: true } } });
 diningSessionSchema.index({ hotel: 1, status: 1, openedAt: -1 });
 diningSessionSchema.index({ hotel: 1, closedAt: -1 });
 diningSessionSchema.index({ guestSessionIds: 1, updatedAt: -1 });

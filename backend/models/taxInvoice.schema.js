@@ -23,7 +23,7 @@ const partySchema = new mongoose.Schema({
 }, { _id: false });
 
 const lineSchema = new mongoose.Schema({
-  kind: { type: String, enum: ['room', 'roomService', 'serviceCharge'], required: true },
+  kind: { type: String, enum: ['room', 'roomService', 'restaurant', 'serviceCharge'], required: true },
   description: { type: String, required: true, maxlength: 300 },
   quantity: { type: Number, required: true },
   unit: { type: String, maxlength: 20 },
@@ -58,7 +58,10 @@ const printSchema = new mongoose.Schema({
 const taxInvoiceSchema = new mongoose.Schema({
   hotel: { type: mongoose.Schema.Types.ObjectId, ref: 'Hotel', required: true },
   company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', required: true },
-  booking: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking', required: true },
+  booking: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking', required() { return !this.diningSession; } },
+  diningSession: { type: mongoose.Schema.Types.ObjectId, ref: 'DiningSession',
+    validate() { return !this.booking && this.receiptNumber > 0; } },
+  receiptNumber: Number,
   guest: { type: mongoose.Schema.Types.ObjectId, ref: 'Guest' },
 
   // "2083/84-0001", or "THM-2083/84-0001" with the hotel's prefix.
@@ -119,6 +122,13 @@ const taxInvoiceSchema = new mongoose.Schema({
   cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   cancelledByName: { type: String, maxlength: 120 },
   cancelReason: { type: String, maxlength: 300 },
+  // A full reversal references the frozen lines, parties and tax of this invoice.
+  creditNote: {
+    number: String, fiscalYear: String, issuedDateBs: String, issuedAt: Date,
+    year: Number, month: Number,
+  },
+  creditPrintCount: Number,
+  creditPrints: { type: [printSchema], default: undefined },
   // A replacement issued after a cancellation, and the invoice it replaces.
   replaces: { type: mongoose.Schema.Types.ObjectId, ref: 'TaxInvoice' },
   replacesNumber: { type: String },
@@ -130,11 +140,17 @@ const taxInvoiceSchema = new mongoose.Schema({
 
 // One series per hotel and fiscal year, with no number used twice.
 taxInvoiceSchema.index({ hotel: 1, fiscalYear: 1, serial: 1 }, { unique: true });
-// One live invoice per stay. A cancelled one doesn't count, so a replacement can be issued.
-taxInvoiceSchema.index({ booking: 1 }, { unique: true, partialFilterExpression: { status: 'issued' } });
+// Install both before retiring the old booking-only index on existing databases.
+for (const field of ['booking', 'diningSession']) {
+  taxInvoiceSchema.index({ [field]: 1 }, {
+    name: 'issued_' + field, unique: true,
+    partialFilterExpression: { status: 'issued', [field]: { $type: 'objectId' } },
+  });
+}
 taxInvoiceSchema.index({ booking: 1, issuedAt: -1 });
 taxInvoiceSchema.index({ hotel: 1, issuedAt: -1 });
 taxInvoiceSchema.index({ hotel: 1, 'issuedBs.year': 1, 'issuedBs.month': 1, serial: 1 });
+taxInvoiceSchema.index({ hotel: 1, 'creditNote.year': 1, 'creditNote.month': 1 });
 
 // ── Issued invoices can't be changed or deleted ──────────────────────────────
 // What may change after issue: the print record and the cancellation.
@@ -157,7 +173,14 @@ const touchedPaths = (update) => {
 function guardUpdate() {
   const update = this.getUpdate();
   if (Array.isArray(update)) throw new Error(LOCKED_MESSAGE);
-  const bad = touchedPaths(update).filter((p) => !CHANGEABLE.has(p));
+  const cancelling = this.getFilter().status === 'issued' && update.$set?.status === 'cancelled'
+    && update.$set?.creditNote?.number;
+  const allowed = new Set(['printCount', 'prints', 'updatedAt', 'creditPrintCount', 'creditPrints']);
+  if (cancelling) {
+    for (const key of CHANGEABLE) allowed.add(key);
+    allowed.add('creditNote');
+  }
+  const bad = touchedPaths(update).filter((p) => !allowed.has(p));
   if (bad.length) throw new Error(`${LOCKED_MESSAGE} (${bad.join(', ')})`);
   const status = update?.$set?.status ?? update?.status;
   if (status !== undefined && status !== 'cancelled') throw new Error(LOCKED_MESSAGE);
@@ -173,7 +196,7 @@ taxInvoiceSchema.pre('deleteOne', { document: true, query: false }, function () 
 });
 taxInvoiceSchema.pre('save', function () {
   if (this.isNew) return;
-  const bad = this.modifiedPaths({ includeChildren: false }).map((p) => p.split('.')[0]).filter((p) => !CHANGEABLE.has(p));
+  const bad = this.modifiedPaths({ includeChildren: false }).map((p) => p.split('.')[0]).filter((p) => !['printCount', 'prints', 'updatedAt'].includes(p));
   if (bad.length) throw new Error(`${LOCKED_MESSAGE} (${[...new Set(bad)].join(', ')})`);
   if (this.isModified('status') && this.status !== 'cancelled') throw new Error(LOCKED_MESSAGE);
 });

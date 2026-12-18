@@ -6,6 +6,8 @@ import SuperAdminLayout from './SuperAdminLayout';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
 import { getAdminUsers, updateUserStatus, deleteUser, bringBackUser, permanentlyDeleteUser, USER_COPY } from '../../../../core/api/services/user.service';
 import { useConfirm } from '../../../../core/hooks/useConfirm';
+import { unlockStaffLogin } from '../../../../core/api/services/staff.service';
+import { LockKeyholeOpen } from 'lucide-react';
 import UserActionModals from '../components/UserActionModals';
 import AddUserModal from '../components/AddUserModal';
 import './UserManagement.css';
@@ -185,6 +187,21 @@ const UserManagement = () => {
   // Refresh the list after any change (edit, add, delete, bring back).
   const handleModalSuccess = () => {
     loadUsers();
+  };
+
+  const handleUnlock = async user => {
+    const ok = await confirm({
+      title: 'Clear password lock?',
+      message: `Confirm you verified the identity of ${user.fullname || user.username}. This clears password locks on all networks. Two-step verification stays in place.`,
+      confirmText: 'Clear lock',
+    });
+    if (!ok) return;
+    try {
+      await unlockStaffLogin(user._id);
+      toast.success('Password locks cleared. The staff member can try signing in again.');
+    } catch (error) {
+      toast.error(apiError(error, 'Could not clear password locks.'));
+    }
   };
 
   const handleBringBack = async (user) => {
@@ -523,6 +540,13 @@ const UserManagement = () => {
                             </div>
                           ) : (
                           <div className="um-actions">
+                            {roleName !== 'guest' && user.isActive && (
+                              <button type="button" className="um-action-btn um-view" title="Clear password lock"
+                                aria-label={`Clear password lock for ${user.fullname || user.username}`}
+                                onClick={() => handleUnlock(user)}>
+                                <LockKeyholeOpen size={17} aria-hidden="true" />
+                              </button>
+                            )}
                             <button
                               className="um-action-btn um-view"
                               onClick={() => handleOpenModal('view', user)}

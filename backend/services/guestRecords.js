@@ -60,12 +60,12 @@ export async function ensureBookingGuest(booking, { session = null, email: known
 
 // Money actually received for each booking: the invoice's paid amount (zero
 // once refunded), or the booking's own record when it has no invoice.
-async function paidPerBooking(bookings) {
+async function paidPerBooking(bookings, scope = {}) {
   const ids = bookings.map((b) => b._id);
   const out = new Map();
   if (!ids.length) return out;
   const invoices = await Invoice.aggregate([
-    { $match: { booking: { $in: ids } } },
+    { $match: { ...scope, booking: { $in: ids } } },
     { $group: { _id: "$booking", paid: { $sum: { $cond: [{ $eq: ["$status", "refunded"] }, 0, { $ifNull: ["$paid", 0] }] } } } },
   ]);
   const invoiced = new Map(invoices.map((r) => [String(r._id), r.paid]));
@@ -79,22 +79,22 @@ async function paidPerBooking(bookings) {
 }
 
 // Net money on food bills (payments less refunds), keyed by booking.
-async function foodPerBooking(bookingIds) {
+async function foodPerBooking(bookingIds, scope) {
   if (!bookingIds.length) return new Map();
   const rows = await DiningSession.aggregate([
-    { $match: { booking: { $in: bookingIds }, status: { $ne: "void" } } },
+    { $match: { ...scope, booking: { $in: bookingIds }, status: { $ne: "void" } } },
     { $group: { _id: "$booking", net: { $sum: { $subtract: [{ $sum: "$payments.amount" }, { $sum: "$refunds.amount" }] } } } },
   ]);
   return new Map(rows.map((r) => [String(r._id), r.net]));
 }
 
 /** Real stays and spend for hotel guest records, from bookings, invoices and food bills. */
-export async function liveGuestTotals(guestIds) {
+export async function liveGuestTotals(guestIds, scope = {}) {
   const totals = new Map();
   if (!guestIds.length) return totals;
-  const bookings = await Booking.find({ guest: { $in: guestIds } })
+  const bookings = await Booking.find({ ...scope, guest: { $in: guestIds } })
     .select("_id guest status paymentStatus paidAmount totalAmount").lean();
-  const [paid, food] = await Promise.all([paidPerBooking(bookings), foodPerBooking(bookings.map((b) => b._id))]);
+  const [paid, food] = await Promise.all([paidPerBooking(bookings, scope), foodPerBooking(bookings.map((b) => b._id), scope)]);
   for (const b of bookings) {
     const key = String(b.guest);
     const row = totals.get(key) || { stays: 0, spent: 0, hasRecords: true };
@@ -106,31 +106,31 @@ export async function liveGuestTotals(guestIds) {
   return totals;
 }
 
-/**
- * Brings a hotel's guest list up to date before it is shown or exported:
- * links paid bookings that never got a guest record, then stores each guest's
- * real stays and spend. Guests with no bookings on file (imported or older
- * records) keep the numbers they already have.
- */
-export async function syncHotelGuests(filter) {
-  const hotelScope = {};
-  if (filter.hotel) hotelScope.hotel = filter.hotel;
-  if (filter.company) hotelScope.company = filter.company;
+/** Bounded backfill for older bookings that never got a guest record. */
+export async function linkMissingGuests(hotelScope) {
   if (!hotelScope.hotel && !hotelScope.company) return;
 
   const unlinked = await Booking.find({
     ...hotelScope,
     status: { $in: KEPT },
-    $or: [{ guest: null }, { guest: { $exists: false } }],
+    guest: null, // matches missing fields too
   }).populate("user", "email fullname contact").limit(200);
   for (const booking of unlinked) {
     try { await ensureBookingGuest(booking); } catch { /* next request retries */ }
   }
+}
 
+/** Refresh stored totals for reports sorted or filtered by lifetime spending. */
+export async function syncHotelGuests(filter) {
+  const hotelScope = {};
+  if (filter.hotel) hotelScope.hotel = filter.hotel;
+  if (filter.company) hotelScope.company = filter.company;
+  if (!hotelScope.hotel && !hotelScope.company) return;
+  await linkMissingGuests(hotelScope);
   await fillGuestPhotos(hotelScope);
 
   const guests = await Guest.find(hotelScope).select("_id totalStays totalSpent").lean();
-  const live = await liveGuestTotals(guests.map((g) => g._id));
+  const live = await liveGuestTotals(guests.map((g) => g._id), hotelScope);
   const ops = [];
   for (const g of guests) {
     const row = live.get(String(g._id));

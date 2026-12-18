@@ -154,6 +154,7 @@ import { ID_PHOTO_MAX_BYTES } from "../services/guestRegistration.js";
 import {
   getStayBill,
   issueTaxInvoice,
+  issueReceiptInvoice,
   saveBillTo,
   listTaxInvoices,
   exportSalesBook,
@@ -607,6 +608,12 @@ router.post(
   receptionWriteLimiter,
   authorize("receptionist", "manager", "hoteladmin", "owner"),
   issueTaxInvoice
+);
+router.post(
+  "/tax-invoices/restaurant",
+  receptionWriteLimiter,
+  authorize("receptionist", "manager", "hoteladmin", "owner"),
+  issueReceiptInvoice
 );
 router.get(
   "/tax-invoices",
