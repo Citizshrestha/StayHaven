@@ -53,7 +53,7 @@ import { auditMiddleware } from "./middleware/auditLogger.js";
 import { generateCsrfToken } from "./middleware/csrf.js";
 import { sanitizeMongoOperators } from "./middleware/sanitization.js";
 import { apiVersion } from "./middleware/apiVersion.js";
-import { initSentry, sentryRequestHandler, sentryTracingHandler, sentryErrorHandler, captureException } from "./config/sentry.js";
+import { initSentry, checkSentryDelivery, sentryErrorHandler, captureException } from "./config/sentry.js";
 import mongoose from "mongoose";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { createLogger } from "./utils/logger.js";
@@ -76,9 +76,7 @@ const trustProxyHops = process.env.TRUST_PROXY_HOPS !== undefined && process.env
 app.set("trust proxy", Number.isFinite(trustProxyHops) ? trustProxyHops : 0);
 
 // Initialize Sentry BEFORE any other middleware
-initSentry(app);
-app.use(sentryRequestHandler());
-app.use(sentryTracingHandler());
+initSentry();
 
 // Create HTTP server for Socket.io
 const httpServer = createServer(app);
@@ -451,6 +449,7 @@ const bootstrapServer = async () => {
   await startRateLimits();
   app.locals.socketAdapter = await startSocketAdapter(io);
   await startServer();
+  checkSentryDelivery();
   stopWalletReconciliation = startWalletReconciliation();
 
   const databaseConnected = await connectDB();

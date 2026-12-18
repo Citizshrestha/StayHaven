@@ -1,4 +1,5 @@
 import { PlatformSettings } from "../models/platformSettings.model.js";
+import { sentryConfigured } from "../config/sentry.js";
 import { AuditLog } from "../models/auditLog.model.js";
 import { logAudit } from "../middleware/auditLogger.js";
 import { checkKhaltiConnection, getPaymentGatewayConfig } from "../services/paymentGatewayService.js";
@@ -460,8 +461,8 @@ export const getIntegrationStatus = async (req, res) => {
         lastTested: null,
       },
       sentry: {
-        configured: !!(env.SENTRY_DSN || settings?.sentryDsn),
-        dsn: env.SENTRY_DSN || settings?.sentryDsn ? "***MASKED***" : null,
+        configured: sentryConfigured(),
+        dsn: sentryConfigured() ? "***MASKED***" : null,
       },
     };
 
