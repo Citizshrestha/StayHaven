@@ -28,6 +28,7 @@ export default defineConfig(({ mode, command }) => {
     // VITE_* files live in frontend/ (.env, .env.production). A repo-root
     // .env is not read.
     envDir: root,
+    define: { 'import.meta.env.VITE_SENTRY_RELEASE': JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA || '') },
     plugins: [react(), tailwindcss()],
     resolve: { alias: { '@': fileURLToPath(new URL('./frontend/src', import.meta.url)) } },
     build: {

@@ -27,7 +27,7 @@ class ErrorBoundary extends React.Component {
     // than showing the error screen.
     if (isStaleBuildError(error) && reloadForNewBuild()) return;
 
-    // Log error to error reporting service (Sentry)
+    // Include the support reference without passing component props or stack text.
     console.error('ErrorBoundary caught an error:', error, errorInfo);
 
     this.setState({
@@ -35,17 +35,7 @@ class ErrorBoundary extends React.Component {
       errorInfo,
     });
 
-    // Send to Sentry if configured
-    if (typeof window.Sentry?.captureException === 'function') {
-      window.Sentry.captureException(error, {
-        tags: { errorId: this.state.errorId },
-        contexts: {
-          react: {
-            componentStack: errorInfo.componentStack,
-          },
-        },
-      });
-    }
+    window.Sentry?.captureException?.(error, { tags: { errorId: this.state.errorId } });
   }
 
   componentDidUpdate(prevProps) {

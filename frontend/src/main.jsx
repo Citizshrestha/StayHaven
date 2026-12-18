@@ -1,3 +1,4 @@
+import { installMonitoring } from './core/utils/sentry'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
@@ -89,7 +90,12 @@ if ('serviceWorker' in navigator) {
     }
 }
 
-const root = createRoot(document.getElementById('root'))
+const monitoring = import.meta.env.PROD ? installMonitoring(window, {
+  dsn: import.meta.env.VITE_SENTRY_DSN,
+  release: import.meta.env.VITE_SENTRY_RELEASE,
+  checkId: import.meta.env.VITE_SENTRY_CHECK_ID,
+}) : undefined
+const root = createRoot(document.getElementById('root'), monitoring)
 // Resolve both identities before protected routes or payment returns can redirect.
 async function start() {
   root.render(<main role="status" className="p-6">Opening StayHaven…</main>)

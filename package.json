@@ -31,6 +31,7 @@
     "@radix-ui/react-separator": "^1.1.8",
     "@react-oauth/google": "^0.12.2",
     "@sbmdkl/nepali-date-converter": "^2.0.5",
+    "@sentry/browser": "11.28.0",
     "axios": "^1.12.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
