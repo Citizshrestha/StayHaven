@@ -37,11 +37,11 @@ export async function printStayBill(bookingId) {
 }
 
 /** Prints an issued (or cancelled) tax invoice by its id. */
-export async function printTaxInvoiceById(invoiceId) {
+export async function printTaxInvoiceById(invoiceId, creditNote = false) {
   const win = openBillWindow();
   if (!win) return blocked();
   try {
-    const printed = await printTaxInvoice(invoiceId);
+    const printed = await printTaxInvoice(invoiceId, creditNote);
     printInto(win, printed.data);
     return { number: printed.data.number, copy: printed.data.copy };
   } catch (err) {
@@ -82,7 +82,7 @@ export async function printTaxInvoiceInto(win, invoiceId) {
     return printed.data;
   } catch (err) {
     win?.close();
-    toast.error(errText(err, 'The guest is checked out, but the invoice could not be printed. Print it from Billing → Tax invoices.'));
+    toast.error(errText(err, 'Invoice saved. Retry printing from Billing → Tax invoices.'));
     return null;
   }
 }

@@ -120,6 +120,9 @@ paymentTransactionSchema.index({ hotel: 1, status: 1, createdAt: -1 });
 // Refund workflow queries
 paymentTransactionSchema.index({ status: 1, type: 1 }); // For finding refund requests
 paymentTransactionSchema.index({ hotel: 1, status: 1, type: 1 });
+paymentTransactionSchema.index({ hotel: 1, type: 1, status: 1, amount: 1 }); // covered lifetime totals
+paymentTransactionSchema.index({ hotel: 1, type: 1, status: 1, payoutRecordedAt: 1, createdAt: 1 },
+  { partialFilterExpression: { type: "refund" } });
 paymentTransactionSchema.index({ hotel: 1, type: 1, status: 1, createdAt: -1, _id: -1 }); // pending refund queue pages
 paymentTransactionSchema.index({ refundOf: 1 }, { sparse: true });
 

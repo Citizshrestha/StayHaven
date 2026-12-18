@@ -1,0 +1,19 @@
+/* Keep the shared check-in controls usable at narrow dashboard widths. */
+.register-screen { min-width: 0; overflow-wrap: anywhere; }
+.register-screen .gr-field :is(input, select) { min-width: 0; font-size: 16px; }
+.register-screen .gr-field select { text-overflow: ellipsis; }
+.register-screen .gr-modal-head, .register-screen .gr-modal-foot { flex-shrink: 0; }
+.register-screen .gr-modal-foot [role="alert"] { flex-basis: 100%; margin: 0; }
+.register-screen .gr-room { overflow-wrap: anywhere; }
+.register-screen.gr-dark { color-scheme: dark; }
+.register-screen.gr-dark :is(.gr-empty, .gr-center) { color: #cbd5e1; }
+.register-screen.gr-dark :focus-visible { outline: 2px solid #5eead4; outline-offset: 2px; }
+
+@media (max-width: 479px) {
+  .register-screen.gr-page { padding: 12px; gap: 12px; }
+  .register-screen .gr-filters .gr-field { flex-basis: 120px; }
+  .register-screen .gr-filters .gr-check { flex-basis: 100%; }
+  .register-screen .gr-filters .gr-btn { flex: 1 1 auto; padding-inline: 8px; }
+  .register-screen .gr-tab { padding: 4px; }
+  .register-screen .gr-modal-foot .gr-btn { padding-inline: 8px; }
+}

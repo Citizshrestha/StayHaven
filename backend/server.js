@@ -46,6 +46,7 @@ import { startWalletReconciliation } from "./services/walletReconciliation.js";
 import cookieParser from "cookie-parser";
 import { initCloudinary } from "./config/cloudinary.js";
 import { initSocket } from "./config/socket.js";
+import { startSocketAdapter } from "./config/socketAdapter.js";
 import { checkMaintenanceMode, getMaintenanceStatus } from "./middleware/maintenanceMode.js";
 import { apiLimiter, startRateLimits, stopRateLimits } from "./middleware/rateLimiter.js";
 import { auditMiddleware } from "./middleware/auditLogger.js";
@@ -448,6 +449,7 @@ let shuttingDown = false;
 // Verify shared limits before listening. Readiness also waits for MongoDB.
 const bootstrapServer = async () => {
   await startRateLimits();
+  app.locals.socketAdapter = await startSocketAdapter(io);
   await startServer();
   stopWalletReconciliation = startWalletReconciliation();
 
@@ -497,6 +499,7 @@ bootstrapServer().catch((err) => {
   // Nothing ever bound, so there are no connections to drain — bypass
   // gracefulShutdown entirely and just release the background timer.
   shuttingDown = true;
+  app.locals.socketAdapter?.stop();
   stopRateLimits();
   try {
     stopWalletReconciliation?.();
@@ -593,6 +596,7 @@ const gracefulShutdown = (reason, exitCode = 0) => {
   };
 
   closeSocketIo()
+    .then(() => app.locals.socketAdapter?.stop())
     .then(closeHttpServer)
     .then(() => walletDrain)
     .then(stopRateLimits)

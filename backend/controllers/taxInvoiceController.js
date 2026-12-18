@@ -5,7 +5,7 @@ import { Company } from '../models/company.schema.js';
 import { TaxInvoice } from '../models/taxInvoice.schema.js';
 import { getReceptionScope, scopeFilter, inScope, escapeRegex } from './receptionScope.js';
 import {
-  buildStayBill, issueStayInvoice, cancelTaxInvoice, recordPrint, parseBillTo,
+  buildStayBill, issueStayInvoice, issueRestaurantInvoice, cancelTaxInvoice, recordPrint, parseBillTo,
   invoiceView, folioView, salesBookCsv, taxDetailsView,
 } from '../services/taxInvoice.js';
 import { toBs, bsMonthRange, BS_MONTHS } from '../utils/nepaliCalendar.js';
@@ -77,6 +77,25 @@ export const issueTaxInvoice = async (req, res) => {
   }
 };
 
+export const issueReceiptInvoice = async (req, res) => {
+  try {
+    const hotelId = getReceptionScope(req).hotel;
+    if (!hotelId) return res.status(400).json({ success: false, message: 'Select one hotel first.' });
+    const receiptNumber = req.body?.receiptNumber;
+    if (!Number.isSafeInteger(receiptNumber) || receiptNumber < 1) {
+      return res.status(400).json({ success: false, message: 'Enter a valid restaurant receipt number.' });
+    }
+    const { billTo, error } = parseBillTo(req.body);
+    if (error) return res.status(400).json({ success: false, message: error });
+    const { invoice, created } = await issueRestaurantInvoice({
+      hotelId, receiptNumber, buyer: billTo.name ? billTo : { name: 'Walk-in customer' }, actor: req.user,
+    });
+    res.status(created ? 201 : 200).json({ success: true, created, data: invoiceView(invoice.toObject()) });
+  } catch (err) {
+    fail(res, err, 'Could not issue the restaurant invoice.');
+  }
+};
+
 // @route PUT /api/v1/reception/bookings/:bookingId/bill-to  { name, address, pan }
 // Who the tax invoice is made out to. Empty name = the guest.
 export const saveBillTo = async (req, res) => {
@@ -113,6 +132,7 @@ const listFilter = (req, month) => {
   if (q) {
     const rx = new RegExp(escapeRegex(q), 'i');
     filter.$or = [{ number: rx }, { 'buyer.name': rx }, { 'buyer.pan': rx }, { 'stay.bookingRef': rx }];
+    if (/^#?\d{1,15}$/.test(q)) filter.$or.push({ receiptNumber: Number(q.replace('#', '')) });
   }
   return filter;
 };
@@ -123,15 +143,18 @@ export const listTaxInvoices = async (req, res) => {
     const month = monthOf(req);
     try { bsMonthRange(month.year, month.month); } catch (e) { return res.status(400).json({ success: false, message: e.message }); }
     const rows = await TaxInvoice.find(listFilter(req, month))
-      .select('number fiscalYear serial title issuedAt issuedDateBs issuedByName buyer stay totals paid balance status cancelReason cancelledAt cancelledByName replacesNumber printCount booking hotel')
+      .select('number fiscalYear serial title issuedAt issuedDateBs issuedByName buyer stay totals paid balance status cancelReason cancelledAt cancelledByName replacesNumber printCount booking hotel creditNote diningSession receiptNumber')
       .sort({ hotel: 1, fiscalYear: 1, serial: 1 }).limit(2000).lean();
     const live = rows.filter((r) => r.status === 'issued');
     const sum = (key) => Math.round(live.reduce((s, r) => s + (Number(r.totals?.[key]) || 0), 0) * 100) / 100;
-    // Cancelled invoices whose stay already has a new one.
-    const cancelledStays = rows.filter((r) => r.status === 'cancelled').map((r) => r.booking);
-    const replaced = new Set(cancelledStays.length
-      ? (await TaxInvoice.find({ booking: { $in: cancelledStays }, status: 'issued' }).distinct('booking')).map(String)
-      : []);
+    const cancelled = rows.filter((r) => r.status === 'cancelled');
+    const sourceKey = (r) => r.booking ? 'stay:' + r.booking : 'receipt:' + r.diningSession;
+    const replacements = cancelled.length ? await TaxInvoice.find({
+      ...scopeFilter(req), status: 'issued', $or: ['booking', 'diningSession'].map((field) => ({
+        [field]: { $in: cancelled.map((r) => r[field]).filter(Boolean) },
+      })),
+    }).select('booking diningSession').lean() : [];
+    const replaced = new Set(replacements.map(sourceKey));
     // Hotels in view whose invoices lack a required seller detail.
     const scope = getReceptionScope(req);
     const [hotels, companies] = await Promise.all([
@@ -148,10 +171,12 @@ export const listTaxInvoices = async (req, res) => {
         month: { ...month, label: `${BS_MONTHS[month.month - 1]} ${month.year}` },
         invoices: rows.map((r) => ({
           _id: String(r._id), number: r.number, title: r.title, issuedAt: r.issuedAt, issuedDateBs: r.issuedDateBs, issuedByName: r.issuedByName || '',
-          buyer: r.buyer, bookingRef: r.stay?.bookingRef || '', roomNumber: r.stay?.roomNumber || '', booking: String(r.booking),
+          buyer: r.buyer, bookingRef: r.stay?.bookingRef || '', roomNumber: r.stay?.roomNumber || '', booking: r.booking ? String(r.booking) : null,
+          receiptNumber: r.receiptNumber || null, hotelId: String(r.hotel),
           totals: r.totals, paid: r.paid, balance: r.balance, status: r.status, cancelReason: r.cancelReason || '',
+          creditNumber: r.creditNote?.number || '',
           cancelledAt: r.cancelledAt || null, cancelledByName: r.cancelledByName || '', replacesNumber: r.replacesNumber || '', printCount: r.printCount || 0,
-          replaced: r.status === 'cancelled' ? replaced.has(String(r.booking)) : undefined,
+          replaced: r.status === 'cancelled' ? replaced.has(sourceKey(r)) : undefined,
         })),
         setupNeeded,
         summary: { issued: live.length, cancelled: rows.length - live.length, taxable: sum('taxable'), nonTaxable: sum('nonTaxable'), vat: sum('vat'), total: sum('total') },
@@ -168,14 +193,16 @@ export const exportSalesBook = async (req, res) => {
     const month = monthOf(req);
     try { bsMonthRange(month.year, month.month); } catch (e) { return res.status(400).json({ success: false, message: e.message }); }
     const rows = await TaxInvoice.find({ ...scopeFilter(req), 'issuedBs.year': month.year, 'issuedBs.month': month.month })
-      .select('number issuedAt issuedDateBs buyer totals status cancelReason replacesNumber hotel fiscalYear serial')
+      .select('number issuedAt issuedDateBs buyer totals status cancelReason replacesNumber hotel fiscalYear serial creditNote')
       .sort({ hotel: 1, fiscalYear: 1, serial: 1 }).lean();
+    const credits = await TaxInvoice.find({ ...scopeFilter(req), 'creditNote.year': month.year, 'creditNote.month': month.month })
+      .select('number buyer totals cancelReason creditNote').sort({ hotel: 1, cancelledAt: 1 }).lean();
     const name = `sales-book-${month.year}-${String(month.month).padStart(2, '0')}-${BS_MONTHS[month.month - 1].toLowerCase()}.csv`;
     res.set('Content-Type', 'text/csv; charset=utf-8');
     res.set('Content-Disposition', `attachment; filename="${name}"`);
     res.set('Cache-Control', 'no-store');
     // BOM so Excel opens the file as UTF-8.
-    res.send(`\uFEFF${salesBookCsv(rows)}\r\n`);
+    res.send(`\uFEFF${salesBookCsv(rows, credits)}\r\n`);
   } catch (err) {
     fail(res, err, 'Could not export the sales book. Try again.');
   }
@@ -185,8 +212,15 @@ export const exportSalesBook = async (req, res) => {
 // Records the print and returns the invoice to print, with which copy it is.
 export const printTaxInvoice = async (req, res) => {
   try {
-    const { invoice, copy } = await recordPrint(req.params.invoiceId, { actor: req.user, inScope: (h) => inScope(req, h) });
-    res.json({ success: true, data: invoiceView(invoice, { copy }) });
+    const credit = req.body?.creditNote === true;
+    const { invoice, copy } = await recordPrint(req.params.invoiceId, { actor: req.user, inScope: (h) => inScope(req, h), credit });
+    const data = invoiceView(invoice, { copy });
+    if (credit) Object.assign(data, invoice.creditNote, {
+      kind: 'credit-note', title: 'CREDIT NOTE', originalNumber: invoice.number,
+      originalDate: invoice.issuedDateBs, issuedByName: invoice.cancelledByName,
+      printCount: invoice.creditPrintCount, replacesNumber: '',
+    });
+    res.json({ success: true, data });
   } catch (err) {
     fail(res, err, 'Could not print the invoice. Try again.');
   }
@@ -196,7 +230,7 @@ export const printTaxInvoice = async (req, res) => {
 export const cancelTaxInvoiceHandler = async (req, res) => {
   try {
     const invoice = await cancelTaxInvoice(req.params.invoiceId, { actor: req.user, reason: req.body?.reason, inScope: (h) => inScope(req, h) });
-    res.json({ success: true, message: `Invoice ${invoice.number} cancelled. Issue a new one from the stay's bill.`, data: invoiceView(invoice.toObject()) });
+    res.json({ success: true, message: `Invoice ${invoice.number} cancelled. Credit note ${invoice.creditNote.number} issued.`, data: invoiceView(invoice.toObject()) });
   } catch (err) {
     fail(res, err, 'Could not cancel the invoice. Try again.');
   }

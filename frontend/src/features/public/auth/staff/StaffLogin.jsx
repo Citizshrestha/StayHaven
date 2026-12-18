@@ -1,4 +1,5 @@
 import { useState } from "react";
+import StaffVerification from "./StaffVerification";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, ClipboardList, BarChart3, Bell, UserRound, ArrowRight } from "lucide-react";
 import { toast } from "react-toastify";
@@ -41,6 +42,7 @@ const StaffLogin = () => {
   const [error, setError] = useState("");
   // A guest account signed in with the right password: say where to go instead.
   const [guestAccount, setGuestAccount] = useState(null);
+  const [challenge, setChallenge] = useState(null);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -67,6 +69,11 @@ const StaffLogin = () => {
     setGuestAccount(null);
     try {
       const response = await request();
+      if (response.mfa) {
+        setFormData(prev => ({ ...prev, password: "" }));
+        setChallenge(response.mfa);
+        return;
+      }
       if (response.success) {
         toast.success(`Welcome back, ${response.user.fullname}!`);
         login(response.user);
@@ -115,6 +122,11 @@ const StaffLogin = () => {
     return <Navigate to={signedInHome} replace />;
   }
 
+  if (challenge) return (
+    <StaffAuthLayout title="Staff Portal" text="Protect your account" features={LOGIN_POINTS} scene={<StaffOrders />}>
+      <StaffVerification challenge={challenge} onCancel={() => setChallenge(null)} onSuccess={data => signIn(() => data)} />
+    </StaffAuthLayout>
+  );
   return (
     <StaffAuthLayout
       title="Staff Portal"

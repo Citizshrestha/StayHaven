@@ -36,8 +36,9 @@ class ErrorBoundary extends React.Component {
     });
 
     // Send to Sentry if configured
-    if (window.Sentry) {
+    if (typeof window.Sentry?.captureException === 'function') {
       window.Sentry.captureException(error, {
+        tags: { errorId: this.state.errorId },
         contexts: {
           react: {
             componentStack: errorInfo.componentStack,
@@ -73,10 +74,10 @@ class ErrorBoundary extends React.Component {
               <AlertTriangle className={styles.icon} aria-hidden="true" />
             </div>
 
-            <h1 className={styles.title}>Oops! Something went wrong</h1>
+            <h1 className={styles.title}>This page couldn’t load</h1>
 
             <p className={styles.message}>
-              We're sorry, but something unexpected happened. Our team has been notified and we're working on it.
+              Reload the page to try again. If you just submitted a booking or payment, check its status before submitting again.
             </p>
 
             {this.state.errorId && (
@@ -86,7 +87,7 @@ class ErrorBoundary extends React.Component {
               </div>
             )}
 
-            {import.meta.env.DEV && this.state.error && (
+            {import.meta.env?.DEV && this.state.error && (
               <details className={styles.errorDetails}>
                 <summary className={styles.errorSummary}>Technical Details (Development Only)</summary>
                 <div className={styles.errorStack}>
@@ -112,10 +113,7 @@ class ErrorBoundary extends React.Component {
             </div>
 
             <p className={styles.helpText}>
-              If this problem persists, please contact support at{' '}
-              <a href="mailto:support@stayhaven.com" className={styles.link}>
-                support@stayhaven.com
-              </a>
+              If this keeps happening, share the error ID and the time it happened with support.
             </p>
           </div>
         </div>

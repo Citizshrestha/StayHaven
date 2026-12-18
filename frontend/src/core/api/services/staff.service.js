@@ -13,6 +13,14 @@ import {
 // Keep the staff identity separate from the guest booking session.
 export const storeStaffSession = (data) => persistStaffSession(data);
 
+export const unlockStaffLogin = userId => axiosClient.post(`/api/v1/staff/unlock/${userId}`);
+
+export const verifyStaffMfa = async (token, code) => {
+  const { data } = await axiosClient.post("/api/v1/staff/login/verify", { token, code });
+  if (data.success) storeStaffSession(data);
+  return data;
+};
+
 // Staff Login
 export const staffLogin = async (email, password) => {
   const response = await axiosClient.post("/api/v1/staff/login", { email, password });

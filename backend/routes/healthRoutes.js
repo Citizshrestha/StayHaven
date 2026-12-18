@@ -168,7 +168,8 @@ router.get("/ready", async (req, res) => {
   try {
     const dbReady = mongoose.connection.readyState === 1;
 
-    if (dbReady && await rateLimitsReady()) {
+    const relayReady = req.app.locals.socketAdapter?.ready() ?? true;
+    if (dbReady && relayReady && await rateLimitsReady()) {
       return res.status(200).json({
         ready: true,
         timestamp: new Date().toISOString(),
@@ -177,7 +178,7 @@ router.get("/ready", async (req, res) => {
       return res.status(503).json({
         ready: false,
         timestamp: new Date().toISOString(),
-        reason: dbReady ? "Rate limiting unavailable" : "Database not connected",
+        reason: !dbReady ? "Database not connected" : !relayReady ? "Socket relay unavailable" : "Rate limiting unavailable",
       });
     }
   } catch {

@@ -1,4 +1,7 @@
 import { User } from "../models/user.schema.js";
+import { checkLoginPassword, clearStaffLocks } from "../services/staffLoginAttempts.js";
+import { requiresStaffMfa, needsSecondFactor } from "../utils/staffMfaPolicy.js";
+import { beginMfa, verifyMfa } from "../services/staffMfa.js";
 import { accountBlock, sendAccountBlock } from "../utils/accountStatus.js";
 import { Role } from "../models/role.schema.js";
 import { Hotel } from "../models/hotel.schema.js";
@@ -158,7 +161,7 @@ const getStaffInviteEmailTemplate = ({
 
 // Everything after the person proved who they are (password, Google or an
 // accepted invitation): role, account and hotel checks, then the session.
-const finishStaffLogin = async (req, res, user) => {
+const finishStaffLogin = async (req, res, user, verified = false) => {
   // Check if user has a staff role
   // Use companyRole as fallback if role.name is not available
   const allowedRoles = STAFF_ROLES;
@@ -209,9 +212,9 @@ const finishStaffLogin = async (req, res, user) => {
     });
   }
 
-  // Generate tokens
-  const accessToken = generateAccessToken(user._id);
-  const refreshToken = generateRefreshToken(user._id);
+  if (requiresStaffMfa(user) && !verified) return beginMfa(user, res);
+  const accessToken = generateAccessToken(user._id, verified);
+  const refreshToken = generateRefreshToken(user._id, verified);
 
   // Cookie options for cross-origin compatibility
   const cookieOptions = authCookieBase();
@@ -279,6 +282,11 @@ const finishStaffLogin = async (req, res, user) => {
   });
 };
 
+export const verifyStaffMfa = asyncHandler(async (req, res) => {
+  const user = await verifyMfa(req.body, res, loadForLogin);
+  if (user) return finishStaffLogin(req, res, user, true);
+});
+
 export const staffLogin = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
 
@@ -307,21 +315,15 @@ export const staffLogin = asyncHandler(async (req, res) => {
     });
   }
 
-  // Check if account is locked due to brute force
-  if (user.isLocked) {
-    const lockRemaining = Math.ceil((user.lockUntil - Date.now()) / 60000);
-    await req.audit?.accountLocked(user._id);
+  const result = await checkLoginPassword(req, user, password);
+  if (result === "locked") {
     return res.status(423).json({
       success: false,
-      message: `Account is temporarily locked due to too many failed login attempts. Please try again in ${lockRemaining} minute(s).`,
+      message: "Too many failed attempts. Try again later or reset your password.",
     });
   }
 
-  // Check password
-  const isMatch = await user.matchPassword(password);
-  if (!isMatch) {
-    // Increment failed login attempts
-    await user.incrementLoginAttempts();
+  if (result !== "ok") {
     await req.audit?.loginFailure(user._id);
     return res.status(401).json({
       success: false,
@@ -329,12 +331,17 @@ export const staffLogin = asyncHandler(async (req, res) => {
     });
   }
 
-  // Successful password match — reset any failed login attempts
-  if (user.loginAttempts > 0) {
-    await user.resetLoginAttempts();
-  }
-
   return finishStaffLogin(req, res, user);
+});
+
+export const unlockStaffLogin = asyncHandler(async (req, res) => {
+  if (effectiveRole(req.user) !== "superadmin") return res.status(403).json({ success: false, message: "Administrator access required." });
+  const id = req.params.userId;
+  const target = /^[a-f\d]{24}$/i.test(id) ? await User.findById(id).populate("role") : null;
+  if (!target || !STAFF_ROLES.includes(effectiveRole(target))) return res.status(404).json({ success: false, message: "Staff account not found." });
+  await clearStaffLocks(target._id);
+  if (typeof req.audit === "function") await req.audit("staff_account_unlocked", "staff_auth", target._id);
+  return res.status(200).json({ success: true, message: "Staff sign-in limits cleared for this account." });
 });
 
 export const getStaffProfile = asyncHandler(async (req, res) => {
@@ -673,8 +680,8 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
     success: false,
     message: "Invalid Refresh Token. Please Login Again",
   });
-  const user = await User.findById(decoded.id).select("+previousRefreshTokenHash +refreshRotatedAt");
-  if (!user) return invalid();
+  const user = await User.findById(decoded.id).select("+previousRefreshTokenHash +refreshRotatedAt").populate("role");
+  if (!user || needsSecondFactor(user, decoded)) return invalid();
   // The refresh token is genuine, so its owner may hear why it stopped working.
   const block = accountBlock(user);
   if (block) {
@@ -683,8 +690,8 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
   }
 
   const presentedHash = hashToken(refreshToken);
-  const newAccessToken = generateAccessToken(user._id);
-  const newRefreshToken = generateRefreshToken(user._id);
+  const newAccessToken = generateAccessToken(user._id, decoded.mfa);
+  const newRefreshToken = generateRefreshToken(user._id, decoded.mfa);
   // Atomic compare-and-swap: of two simultaneous requests carrying the same
   // cookie exactly one rotates; the other falls through to the grace check.
   const rotated = user.refreshToken === refreshToken && (await User.updateOne(
@@ -1012,10 +1019,7 @@ export const staffGoogleLogin = asyncHandler(async (req, res) => {
   if (!user) {
     return res.status(404).json({ success: false, code: "NO_STAFF_ACCOUNT", message: "There's no staff account for this Google email. Staff accounts are created from an invitation email." });
   }
-  if (user.isLocked) {
-    const minutes = Math.ceil((user.lockUntil - Date.now()) / 60000);
-    return res.status(423).json({ success: false, message: `Account is temporarily locked. Try again in ${minutes} minute(s).` });
-  }
+  // Verified Google credentials are independent of password failures.
   if (!user.googleId) { user.googleId = payload.sub; user.isGoogleUser = true; }
   return finishStaffLogin(req, res, user);
 });
@@ -1489,6 +1493,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
   user.loginAttempts = 0;
   user.lockUntil = undefined;
   await user.save({ validateModifiedOnly: true });
+  await clearStaffLocks(user._id);
 
   await req.audit?.passwordResetCompleted(user._id);
 

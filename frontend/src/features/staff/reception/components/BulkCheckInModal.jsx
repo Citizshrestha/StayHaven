@@ -12,6 +12,7 @@ import {
   Bed,
 } from 'lucide-react';
 import { useTheme } from '../../../../core/hooks/useTheme';
+import BulkCheckInResult from '../registration/BulkCheckInResult';
 
 // ============================================
 // BULK CHECK-IN MODAL
@@ -30,21 +31,9 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
     try {
       setLoading(true);
       setError('');
-      const response = await axiosClient.get(
-        `/api/v1/reception/reservations?hotelId=${hotelId}&status=Confirmed&limit=100`
-      );
-      // Filter to only show today's arrivals
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const tomorrow = new Date(today);
-      tomorrow.setDate(tomorrow.getDate() + 1);
-
-      const todayArrivals = (response.data?.data || []).filter((b) => {
-        const checkIn = new Date(b.checkIn);
-        return checkIn >= today && checkIn < tomorrow;
-      });
-
-      setBookings(todayArrivals);
+      // Use the hotel's day and the same eligibility as the arrivals screen.
+      const response = await axiosClient.get('/api/v1/reception/arrivals/today', { params: { hotelId } });
+      setBookings((response.data?.data || []).filter(b => b.status === 'expected'));
     } catch {
       setError('Failed to load bookings');
     } finally {
@@ -54,6 +43,9 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
 
   useEffect(() => {
     if (isOpen && hotelId) {
+      setBookings([]);
+      setSelectedBookings([]);
+      setSuccess(null);
       fetchBookings();
     }
   }, [isOpen, hotelId, fetchBookings]);
@@ -116,7 +108,7 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
     const q = searchQuery.toLowerCase();
     const guestName = b.guest?.name?.toLowerCase() || '';
     const roomNum = String(b.room?.number || '');
-    const bookingId = String(b.id || '').toLowerCase();
+    const bookingId = String(b.bookingId || '').toLowerCase();
     return (
       guestName.includes(q) || roomNum.includes(q) || bookingId.includes(q)
     );
@@ -138,7 +130,7 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 1000,
-        padding: '24px',
+        padding: 'clamp(8px, 3vw, 24px)',
       }}
       onClick={(e) => e.target === e.currentTarget && handleClose()}
     >
@@ -233,72 +225,12 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
 
         {/* Body */}
         <div
-          style={{ padding: '24px 28px', overflowY: 'auto', flex: 1 }}
+          style={{ padding: 'clamp(12px, 4vw, 28px)', overflowY: 'auto', flex: 1 }}
         >
           {/* Success State */}
           {success ? (
-            <div style={{ textAlign: 'center', padding: '40px 20px' }}>
-              <div
-                style={{
-                  width: 64,
-                  height: 64,
-                  borderRadius: '50%',
-                  background: '#d1fae5',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  margin: '0 auto 16px',
-                }}
-              >
-                <CheckCircle size={32} style={{ color: '#10b981' }} />
-              </div>
-              <h3
-                style={{
-                  fontSize: 18,
-                  fontWeight: 700,
-                  color: isDark ? '#f1f5f9' : '#0f172a',
-                }}
-              >
-                Check-In Complete!
-              </h3>
-              <p style={{ fontSize: 14, color: isDark ? '#94a3b8' : '#64748b' }}>
-                <strong>{success.success?.length || 0}</strong> guests checked in
-                successfully
-                {success.failed?.length > 0 && (
-                  <>, <strong>{success.failed.length}</strong> failed</>
-                )}
-              </p>
-
-              {success.failed?.length > 0 && (
-                <div
-                  style={{
-                    marginTop: '20px',
-                    padding: '12px 16px',
-                    background: '#fef2f2',
-                    borderRadius: '8px',
-                    textAlign: 'left',
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: '#dc2626',
-                      marginBottom: '8px',
-                    }}
-                  >
-                    Failed Check-ins:
-                  </div>
-                  {success.failed.map((f, i) => (
-                    <div
-                      key={i}
-                      style={{ fontSize: '12px', color: '#b91c1c' }}
-                    >
-                      • {f.reason}
-                    </div>
-                  ))}
-                </div>
-              )}
+            <div style={{ textAlign: 'center' }}>
+              <BulkCheckInResult result={success} arrivals={bookings} isDark={isDark} />
 
               <button
                 onClick={handleClose}
@@ -354,6 +286,7 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  flexWrap: 'wrap',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -426,6 +359,7 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     style={{
                       flex: 1,
+                      minWidth: 0,
                       border: 'none',
                       outline: 'none',
                       fontSize: '13px',
@@ -524,7 +458,7 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
                           )}
                         </div>
 
-                        <div style={{ flex: 1 }}>
+                        <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                           <div
                             style={{
                               fontSize: '14px',
@@ -549,7 +483,7 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
                               }}
                             />
                             Room {b.room?.number || 'N/A'} • {b.room?.type} •{' '}
-                            {b.id}
+                            {b.bookingId}
                           </div>
                         </div>
 
@@ -570,7 +504,9 @@ const BulkCheckInModal = ({ isOpen, onClose, hotelId = null }) => {
         {!success && (
           <div
             style={{
-              padding: '20px 28px',
+              padding: 'clamp(12px, 4vw, 24px)',
+              flexWrap: 'wrap',
+              gap: '8px',
               borderTop: isDark
                 ? '1px solid rgba(255,255,255,0.06)'
                 : '1px solid rgba(0,0,0,0.06)',

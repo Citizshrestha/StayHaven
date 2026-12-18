@@ -162,6 +162,10 @@ export const SocketProvider = ({ children }) => {
     // Create socket connection
     const socketInstance = io(SOCKET_URL, {
       auth: currentAuth,
+      // A WebSocket stays on one API instance. Proxies that block upgrades
+      // can still use HTTP polling when the load balancer pins the session.
+      transports: ['websocket', 'polling'],
+      tryAllTransports: true,
       reconnection: true,
       // Staff dashboards stay open all day: never give up reconnecting (the
       // old limit of 5 attempts meant a short outage or backend restart left

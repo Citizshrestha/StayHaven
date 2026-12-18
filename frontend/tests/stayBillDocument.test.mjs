@@ -2,6 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildStayBillHTML, bsText, copyLabel, amount } from '../src/shared/billing/stayBillDocument.js';
 
+test('credit note links the original and omits payment instructions', () => {
+  const page = buildStayBillHTML({ ...invoice, kind: 'credit-note', title: 'CREDIT NOTE',
+    number: 'CN-001', originalNumber: invoice.number, originalDate: invoice.issuedDateBs,
+    status: 'cancelled', cancelReason: 'Fix <address>' });
+  assert.match(page, /Credit note no\./);
+  assert.ok(page.includes(invoice.number));
+  assert.match(page, /Fix &lt;address&gt;/);
+  assert.doesNotMatch(page, /Balance due|CANCELLED|Room to be paid/);
+});
+
 const invoice = {
   kind: 'tax-invoice',
   title: 'TAX INVOICE',
@@ -50,6 +60,12 @@ test('reprints are copies, cancelled invoices say so, the folio is not a tax inv
   assert.ok(folio.includes('Balance due'));
   const plain = buildStayBillHTML({ ...invoice, title: 'INVOICE', vat: [], totals: { ...invoice.totals, vat: 0 } });
   assert.ok(plain.includes('>INVOICE<') && plain.includes('बीजक') && !plain.includes('कर बीजक'));
+});
+
+test('restaurant invoices show the receipt without a room placeholder', () => {
+  const html = buildStayBillHTML({ ...invoice, stay: undefined, receiptNumber: 456 });
+  assert.match(html, /Receipt #456/);
+  assert.doesNotMatch(html, /Room to be assigned/);
 });
 
 test('helpers', () => {

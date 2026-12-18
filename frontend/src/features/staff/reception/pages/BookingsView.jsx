@@ -196,7 +196,6 @@ const BookingsView = ({ focusBooking = null, onFocusHandled }) => {
     return subscribe('notification', (n) => {
       if (String(n?.type || '').startsWith('booking_') && n?.payload?.bookingId) loadBookings({ quiet: true });
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subscribe]);
 
   // Close dropdowns when clicking outside

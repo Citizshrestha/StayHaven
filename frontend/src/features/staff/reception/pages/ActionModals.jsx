@@ -12,7 +12,8 @@ import { ModalErrorBoundary, withModalErrorBoundary } from '../components/ModalE
 import GuestCommunicationModal from '../components/GuestCommunicationModal';
 import BulkCheckInModal from '../components/BulkCheckInModal';
 import GuestListEditor from '../registration/GuestListEditor';
-import { blankGuest, registrationStatus, toPayload } from '../registration/guestRegister';
+import { blankGuest, toPayload } from '../registration/guestRegister';
+import { registrationProblem, walkInOverride } from '../registration/checkInFeedback';
 import '../registration/GuestRegistration.css';
 import { toast } from 'react-toastify';
 import {
@@ -68,7 +69,7 @@ const ModalOverlay = ({ isOpen, onClose, children, isDark, busy }) => {
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 1000,
-        padding: '24px',
+        padding: 'clamp(8px, 3vw, 24px)',
         animation: 'fadeIn 0.2s ease-out'
       }}
       onClick={(e) => !busy && e.target === e.currentTarget && onClose()}
@@ -122,7 +123,7 @@ const ModalContainer = ({ children, isDark, width = '560px', label }) => (
 const ModalHeader = ({ icon: Icon, title, subtitle, onClose, isDark, accentColor = '#3b82f6' }) => (
   <div
     style={{
-      padding: '24px 28px 20px',
+      padding: 'clamp(12px, 4vw, 24px) clamp(12px, 4vw, 28px) 16px',
       borderBottom: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid rgba(0,0,0,0.06)',
       display: 'flex',
       alignItems: 'flex-start',
@@ -205,7 +206,7 @@ const ModalHeader = ({ icon: Icon, title, subtitle, onClose, isDark, accentColor
 const ModalBody = ({ children }) => (
   <div
     style={{
-      padding: '24px 28px',
+      padding: 'clamp(12px, 4vw, 24px) clamp(12px, 4vw, 28px)',
       overflowY: 'auto',
       flex: 1
     }}
@@ -217,7 +218,8 @@ const ModalBody = ({ children }) => (
 const ModalFooter = ({ children, isDark }) => (
   <div
     style={{
-      padding: '20px 28px',
+      padding: 'clamp(12px, 4vw, 20px) clamp(12px, 4vw, 28px)',
+      flexWrap: 'wrap',
       borderTop: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid rgba(0,0,0,0.06)',
       display: 'flex',
       alignItems: 'center',
@@ -902,15 +904,25 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
   const [successData, setSuccessData] = useState(null); // { confirmationCode, guestName, roomLabel }
   // Everyone staying, with photo ID (directive of 12 Nov 2026). Saved with the check-in.
   const [guests, setGuests] = useState(() => [blankGuest('adult')]);
+  const [problem, setProblem] = useState(null);
+  const feedback = React.useRef(null);
+  const override = walkInOverride(problem);
+
+  const editingReason = problem?.reason != null;
+  useEffect(() => {
+    if (problem?.missing || error) feedback.current?.scrollIntoView({ block: 'nearest' });
+  }, [problem?.missing, editingReason, error]);
 
   const resetForm = () => {
     setFormData({ guestName: '', guestEmail: '', guestPhone: '', idType: 'passport', idNumber: '', roomId: '', checkOutDate: '', paymentMethod: 'cash', paidNow: true });
     setGuests([blankGuest('adult')]);
+    setProblem(null);
     setError('');
     setSuccessData(null);
   };
 
   const handleClose = () => {
+    if (loading) return;
     resetForm();
     onClose();
   };
@@ -958,12 +970,8 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
     const register = guests.map((g, i) => (i === 0 && g.kind === 'adult'
       ? { ...g, fullName: g.fullName || formData.guestName, phone: g.phone || formData.guestPhone, email: g.email || formData.guestEmail }
       : g));
-    const regStatus = registrationStatus(register);
-    if (!regStatus.complete) {
-      setGuests(register);
-      setError(`Register everyone staying first. ${regStatus.missing.join(' ')}`);
-      return;
-    }
+    // Submit once without an override so the server can return missing fields and permission.
+    if (problem && !override) return;
 
     try {
       setLoading(true);
@@ -974,6 +982,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
         guestEmail: formData.guestEmail,
         guestPhone: formData.guestPhone,
         guests: toPayload(register),
+        ...(override && { registrationOverride: override }),
         roomId: formData.roomId,
         checkOutDate: formData.checkOutDate,
         paymentMethod: formData.paymentMethod,
@@ -1002,7 +1011,10 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
         payment,
       });
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to check in guest');
+      const incomplete = registrationProblem(err.response);
+      setProblem(incomplete);
+      if (incomplete) setGuests(register);
+      else setError(err.response?.data?.message || 'Failed to check in guest');
     } finally {
       setLoading(false);
     }
@@ -1079,19 +1091,7 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
             </div>
           ) : (
             <>
-          {error && (
-            <div style={{
-              padding: '12px 16px',
-              background: '#fee2e2',
-              borderRadius: '8px',
-              marginBottom: '16px',
-              color: '#dc2626',
-              fontSize: '13px'
-            }}>
-              {error}
-            </div>
-          )}
-
+          <div onChangeCapture={() => setProblem(null)}>
           {/* Today's Date Banner */}
           <div
             style={{
@@ -1146,10 +1146,10 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
           </FormGroup>
 
           <FormGroup label="Everyone staying (photo ID required)" isDark={isDark} required>
-            <div className={isDark ? 'gr-dark' : ''}>
+            <div className={isDark ? 'gr-dark' : ''} style={{ color: isDark ? '#e2e8f0' : '#1e293b' }}>
               <GuestListEditor
                 guests={guests}
-                onChange={setGuests}
+                onChange={(list) => { setGuests(list); setProblem(null); }}
                 disabled={loading}
                 draft
               />
@@ -1206,6 +1206,35 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
               Guest paid the full amount now
             </label>
           )}
+          </div>
+          <div ref={feedback} className={isDark ? 'gr-dark' : ''} style={{ color: isDark ? '#e2e8f0' : '#1e293b' }}>
+            {error && <p role="alert" className="gr-status gr-status-todo">{error}</p>}
+            {problem && (
+              <div className="gr-check-in">
+                <div role="alert">
+                  <strong>Complete the guest register</strong>
+                  <ul className="gr-missing">{problem.missing.map((m, i) => <li key={i}>{m}</li>)}</ul>
+                </div>
+                {problem.canOverride && (
+                  <div className="gr-override">
+                    <label className="gr-check">
+                      <input type="checkbox" checked={editingReason} disabled={loading}
+                        onChange={e => setProblem({ ...problem, reason: e.target.checked ? '' : null })} />
+                      <span>Use a manager override. Your name and reason will be logged.</span>
+                    </label>
+                    {editingReason && (
+                      <label className="gr-field">
+                        <span className="gr-label">Reason for incomplete registration</span>
+                        <textarea className="gr-input" required maxLength={300} value={problem.reason} disabled={loading}
+                          onChange={e => setProblem({ ...problem, reason: e.target.value })} />
+                        <span className="gr-hint">{override ? `${300 - problem.reason.length} characters left` : 'Enter at least 5 characters.'}</span>
+                      </label>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
             </> /* end else */
           )} {/* end successData ternary */}
         </ModalBody>
@@ -1214,9 +1243,9 @@ export const WalkInGuestModal = ({ isOpen, onClose, isDark, hotelId }) => {
             <SecondaryButton onClick={handleClose} isDark={isDark} disabled={loading}>
               Cancel
             </SecondaryButton>
-            <PrimaryButton onClick={handleSubmit} isDark={isDark} disabled={loading || !formData.roomId}>
+            <PrimaryButton onClick={handleSubmit} isDark={isDark} disabled={loading || !formData.roomId || Boolean(problem && !override)}>
               <CheckCircle size={18} />
-              {loading ? 'Checking In...' : 'Check In Guest'}
+              {loading ? 'Checking In...' : override ? 'Check in anyway' : 'Check In Guest'}
             </PrimaryButton>
           </ModalFooter>
         )}

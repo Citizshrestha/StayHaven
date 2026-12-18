@@ -360,7 +360,7 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
   }
 
   if (room.status !== 'available') {
-    throw Object.assign(new Error('Room is not available for check-in'), { status: 400 });
+    throw Object.assign(new Error('Room is not available for check-in. Refresh rooms and choose another room.'), { status: 409 });
   }
 
   // Create or find guest user (best-effort — a missing user account must NOT block the booking)
@@ -451,9 +451,14 @@ export const checkInWalkInGuest = asyncHandler(async (req, res) => {
     await session.commitTransaction();
   } catch (err) {
     if (session.inTransaction()) await session.abortTransaction();
+    // A competing desk can win after the availability check. Never retry
+    // an ambiguous commit or turn unrelated database errors into room conflicts.
+    if (err.code === 112 || err.codeName === 'WriteConflict') {
+      throw Object.assign(new Error('Room availability changed. Refresh rooms before trying again.'), { status: 409 });
+    }
     throw err;
   } finally {
-    session.endSession();
+    await session.endSession();
   }
 
   const { notifyGuestBooking } = await import('../services/bookingAlerts.js');

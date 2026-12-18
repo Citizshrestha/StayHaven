@@ -60,6 +60,8 @@ A fresh install with no old data can skip these.
 - [ ] Ask the accountant whether the hotel's turnover requires **IRD-enlisted billing software connected to CBMS**. StayHaven is not enlisted; see [Tax invoices](../TAX_INVOICES.md).
 - [ ] Restaurant menu with prices and photos; table and room QR codes printed.
 - [ ] Guest email times set in Reception → Guest Emails.
+- [ ] Rehearse guest registration with synthetic records on desktop and phone. Check adult consent, child guardian details, incomplete bulk check-ins and logged manager exceptions.
+- [ ] Rehearse visitor sign-in and sign-out. Assign responsibility for foreign guest reporting, secure CSV handling and review of outstanding visitors. Confirm photo retention and access rules.
 
 ## Before you announce it
 

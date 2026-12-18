@@ -347,11 +347,63 @@ export async function issueStayInvoice(bookingId, { actor = null, now = null } =
 
   const bill = await buildStayBill(booking, { hotel, company });
   const buyer = await buyerFor(booking);
+  return persistInvoice({ source: { booking: booking._id }, companyId: booking.company,
+    guest: idOf(booking.guest), hotel, company, bill, buyer, actor, now });
+}
+
+// Closed walk-in receipts have their own source and share the hotel's invoice series.
+export async function issueRestaurantInvoice({ hotelId, receiptNumber, buyer, actor }) {
+  const session = await DiningSession.findOne({
+    hotel: hotelId, receiptNumber, status: 'closed', type: { $in: ['dineIn', 'takeaway'] }, booking: null,
+  }).lean();
+  if (!session) throw new AppError('Closed restaurant receipt not found at this hotel.', 404);
+  const source = { diningSession: session._id };
+  const existing = await TaxInvoice.findOne({ ...source, status: 'issued' });
+  if (existing) return { invoice: existing, created: false };
+
+  const hotel = await Hotel.findById(hotelId).lean();
+  if (!hotel || (session.company && String(session.company) !== String(hotel.company))) {
+    throw new AppError('Hotel not found.', 404);
+  }
+  const company = await Company.findById(hotel.company).select('name legalName taxId settings.timezone').lean();
+  const missing = taxDetailsView(hotel, company).missing;
+  if (missing.length) throw new AppError('Complete the hotel tax settings first: ' + missing.join(', '), 409);
+  const orders = await Order.find({ session: session._id, hotel: hotelId, status: { $ne: 'cancelled' } })
+    .select('items status').sort({ createdAt: 1 }).lean();
+  const t = computeTotals({ orders, charges: session.charges, discount: session.discount,
+    payments: session.payments, refunds: session.refunds });
+  if (t.total <= 0 || t.balance !== 0 || ['subtotal', 'discount', 'serviceCharge', 'tax', 'total']
+    .some((key) => session.totals?.[key] !== t[key])) {
+    throw new AppError('Check the receipt totals and any refunds before invoicing.', 409);
+  }
+  const rate = session.charges?.taxRate || 0;
+  const serviceTaxed = session.charges?.taxOnServiceCharge !== false;
+  const taxable = rate ? money(t.subtotal - t.discount + (serviceTaxed ? t.serviceCharge : 0)) : 0;
+  const nonTaxable = money(t.total - taxable - t.tax);
+  const lines = orders.flatMap((o) => o.items.map((item) => ({
+    kind: 'restaurant', description: item.name, quantity: item.quantity, unit: 'item',
+    rate: item.price, amount: money(item.price * item.quantity), vatRate: rate,
+  })));
+  if (t.serviceCharge) lines.push({ kind: 'serviceCharge', description: 'Restaurant service charge',
+    quantity: 1, rate: t.serviceCharge, amount: t.serviceCharge, vatRate: serviceTaxed ? rate : 0 });
+  const bill = {
+    receiptNumber, seller: sellerFor(hotel, company), lines,
+    discounts: t.discount ? [{ description: 'Restaurant discount', amount: t.discount }] : [],
+    vat: rate ? [{ rate, taxable, vat: t.tax }] : [],
+    totals: { gross: money(t.subtotal + t.serviceCharge), discount: t.discount, taxable, nonTaxable,
+      vat: t.tax, total: t.total, inWords: amountInWords(t.total) },
+    payments: [...session.payments, ...session.refunds.map((r) => ({ method: r.method, amount: -r.amount }))]
+      .map((p) => ({ method: methodLabel(p.method), amount: p.amount })),
+    paid: money(t.paid - t.refunded), balance: 0, sources: { diningSessions: [session._id] },
+  };
+  return persistInvoice({ source, companyId: hotel.company, hotel, company, bill, buyer, actor });
+}
+
+async function persistInvoice({ source, companyId, guest, hotel, company, bill, buyer, actor, now }) {
   const issuedAt = now ? new Date(now) : new Date();
   const bs = toBs(issuedAt, company?.settings?.timezone || DEFAULT_TIME_ZONE);
   const fiscalYear = fiscalYearOf(bs).label;
   const prefix = await invoicePrefixFor(hotel, company);
-  const replaced = await TaxInvoice.findOne({ booking: booking._id, status: 'cancelled' }).sort({ cancelledAt: -1 }).select('number').lean();
 
   // The counter exists before the transaction, so two first invoices of a
   // year don't both try to create it.
@@ -363,16 +415,19 @@ export async function issueStayInvoice(bookingId, { actor = null, now = null } =
   let created = false;
   try {
     await dbSession.withTransaction(async () => {
-      invoice = await TaxInvoice.findOne({ booking: booking._id, status: 'issued' }).session(dbSession);
+      invoice = await TaxInvoice.findOne({ ...source, status: 'issued' }).session(dbSession);
       created = false;
       if (invoice) return;
+      const replaced = await TaxInvoice.findOne({ ...source, status: 'cancelled' })
+        .sort({ cancelledAt: -1 }).select('number').session(dbSession).lean();
       const counter = await TaxInvoiceCounter.findOneAndUpdate({ hotel: hotel._id, fiscalYear }, { $inc: { seq: 1 } }, { returnDocument: 'after', session: dbSession });
       const serial = counter.seq;
       [invoice] = await TaxInvoice.create([{
         hotel: hotel._id,
-        company: booking.company,
-        booking: booking._id,
-        guest: idOf(booking.guest) || undefined,
+        company: companyId,
+        ...source,
+        receiptNumber: bill.receiptNumber,
+        guest: guest || undefined,
         number: `${prefix ? `${prefix}-` : ''}${fiscalYear}-${String(serial).padStart(4, '0')}`,
         fiscalYear,
         serial,
@@ -401,7 +456,7 @@ export async function issueStayInvoice(bookingId, { actor = null, now = null } =
     });
   } catch (err) {
     if (err?.code === 11000) {
-      const winner = await TaxInvoice.findOne({ booking: booking._id, status: 'issued' });
+      const winner = await TaxInvoice.findOne({ ...source, status: 'issued' });
       if (winner) return { invoice: winner, created: false };
     }
     throw err;
@@ -411,10 +466,10 @@ export async function issueStayInvoice(bookingId, { actor = null, now = null } =
 
   if (created) {
     await ActivityLog.create({
-      hotel: hotel._id, company: booking.company,
+      hotel: hotel._id, company: companyId,
       entityType: 'invoice', entityId: invoice.number,
       action: 'tax-invoice-issued',
-      description: `Tax invoice ${invoice.number} issued to ${buyer.name} for Rs ${invoice.totals.total.toFixed(2)}${replaced ? ` (replaces ${replaced.number})` : ''}`,
+      description: `Tax invoice ${invoice.number} issued to ${buyer.name} for Rs ${invoice.totals.total.toFixed(2)}${invoice.replacesNumber ? ` (replaces ${invoice.replacesNumber})` : ''}`,
       icon: 'FileText', color: '#0ea5e9',
       actor: actor?._id, actorName: actorName(actor) || 'StayHaven',
     }).catch(() => {});
@@ -438,15 +493,27 @@ export async function issueAfterCheckOut(bookingId, actor = null) {
 export async function cancelTaxInvoice(invoiceId, { actor, reason, inScope = () => true }) {
   const note = typeof reason === 'string' ? reason.replace(/\s+/g, ' ').trim() : '';
   if (note.length < 5 || note.length > 300) throw new AppError('Give a reason (5 to 300 characters) for cancelling the invoice.', 400);
-  const current = mongoose.isValidObjectId(invoiceId) ? await TaxInvoice.findById(invoiceId).select('hotel status number').lean() : null;
+  const current = mongoose.isValidObjectId(invoiceId) ? await TaxInvoice.findById(invoiceId).select('hotel status number prefix').lean() : null;
   if (!current || !inScope(current.hotel)) throw new AppError('Invoice not found', 404);
   if (current.status === 'cancelled') throw new AppError(`Invoice ${current.number} is already cancelled.`, 409);
-  const invoice = await TaxInvoice.findOneAndUpdate(
-    { _id: current._id, status: 'issued' },
-    { $set: { status: 'cancelled', cancelledAt: new Date(), cancelledBy: actor?._id, cancelledByName: actorName(actor), cancelReason: note } },
-    { returnDocument: 'after' },
-  );
-  if (!invoice) throw new AppError(`Invoice ${current.number} is already cancelled.`, 409);
+  const issuedAt = new Date();
+  const bs = toBs(issuedAt, DEFAULT_TIME_ZONE);
+  const fiscalYear = fiscalYearOf(bs).label;
+  const series = { hotel: current.hotel, fiscalYear: 'CN-' + fiscalYear };
+  await TaxInvoiceCounter.updateOne(series, { $setOnInsert: { seq: 0 } }, { upsert: true })
+    .catch(err => { if (err?.code !== 11000) throw err; });
+  const invoice = await mongoose.connection.transaction(async session => {
+    const counter = await TaxInvoiceCounter.findOneAndUpdate(series, { $inc: { seq: 1 } }, { returnDocument: 'after', session });
+    const number = `CN-${current.prefix ? current.prefix + '-' : ''}${fiscalYear}-${String(counter.seq).padStart(4, '0')}`;
+    const creditNote = { number, fiscalYear, issuedAt, issuedDateBs: formatBs(bs), year: bs.year, month: bs.month };
+    const saved = await TaxInvoice.findOneAndUpdate(
+      { _id: current._id, status: 'issued' },
+      { $set: { status: 'cancelled', cancelledAt: issuedAt, cancelledBy: actor?._id, cancelledByName: actorName(actor), cancelReason: note, creditNote } },
+      { returnDocument: 'after', session },
+    );
+    if (!saved) throw new AppError(`Invoice ${current.number} is already cancelled.`, 409);
+    return saved;
+  });
   await ActivityLog.create({
     hotel: invoice.hotel, company: invoice.company,
     entityType: 'invoice', entityId: invoice.number,
@@ -462,15 +529,16 @@ export async function cancelTaxInvoice(invoiceId, { actor, reason, inScope = () 
  * Records one print. The first print is the original; every later one is
  * "Copy of Original – n". Returns { invoice, copy } (copy 0 = original).
  */
-export async function recordPrint(invoiceId, { actor, inScope = () => true }) {
+export async function recordPrint(invoiceId, { actor, inScope = () => true, credit = false }) {
   const current = mongoose.isValidObjectId(invoiceId) ? await TaxInvoice.findById(invoiceId).select('hotel').lean() : null;
   if (!current || !inScope(current.hotel)) throw new AppError('Invoice not found', 404);
   const invoice = await TaxInvoice.findOneAndUpdate(
-    { _id: current._id },
-    { $inc: { printCount: 1 }, $push: { prints: { at: new Date(), by: actor?._id, byName: actorName(actor) } } },
+    { _id: current._id, ...(credit ? { status: 'cancelled', 'creditNote.number': { $exists: true } } : {}) },
+    { $inc: { [credit ? 'creditPrintCount' : 'printCount']: 1 }, $push: { [credit ? 'creditPrints' : 'prints']: { at: new Date(), by: actor?._id, byName: actorName(actor) } } },
     { returnDocument: 'after' },
   ).lean();
-  return { invoice, copy: invoice.printCount - 1 };
+  if (!invoice) throw new AppError('Document not found', 404);
+  return { invoice, copy: (credit ? invoice.creditPrintCount : invoice.printCount) - 1 };
 }
 
 // ── API shapes ───────────────────────────────────────────────────────────────
@@ -501,9 +569,11 @@ export function invoiceView(inv, { copy = null } = {}) {
     cancelledAt: inv.cancelledAt || null,
     cancelledByName: inv.cancelledByName || '',
     cancelReason: inv.cancelReason || '',
+    creditNote: inv.creditNote?.number ? inv.creditNote : null,
     replacesNumber: inv.replacesNumber || '',
     printCount: inv.printCount || 0,
-    booking: String(inv.booking),
+    booking: inv.booking ? String(inv.booking) : null,
+    receiptNumber: inv.receiptNumber || null,
     ...(copy !== null ? { copy } : {}),
   };
 }
@@ -535,15 +605,15 @@ const csvCell = (v) => {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-/** The month's invoices as a sales book (CSV). Cancelled invoices are listed with zero sales. */
-export function salesBookCsv(invoices) {
+/** Post the original sale and the full credit in their own accounting months. */
+export function salesBookCsv(invoices, credits = []) {
   const header = ['Date (BS)', 'Date (AD)', 'Invoice no.', 'Buyer name', 'Buyer PAN', 'Total sales', 'Non-taxable sales', 'Taxable sales', 'VAT', 'Status', 'Note'];
   const rows = invoices.map((inv) => {
-    const live = inv.status === 'issued';
+    const live = inv.status === 'issued' || Boolean(inv.creditNote?.number);
     const t = inv.totals || {};
     return [
       inv.issuedDateBs,
-      new Date(inv.issuedAt).toISOString().slice(0, 10),
+      new Date(inv.issuedAt).toLocaleDateString('en-CA', { timeZone: DEFAULT_TIME_ZONE }),
       inv.number,
       inv.buyer?.name || '',
       inv.buyer?.pan || '',
@@ -555,5 +625,15 @@ export function salesBookCsv(invoices) {
       live ? (inv.replacesNumber ? `Replaces ${inv.replacesNumber}` : '') : `Cancelled: ${inv.cancelReason || ''}`,
     ];
   });
-  return [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+  const csv = [header, ...rows].map((r) => r.map(csvCell).join(','));
+  for (const inv of credits) {
+    const cn = inv.creditNote;
+    csv.push([
+      ...[cn.issuedDateBs, new Date(cn.issuedAt).toLocaleDateString('en-CA', { timeZone: DEFAULT_TIME_ZONE }),
+        cn.number, inv.buyer?.name || '', inv.buyer?.pan || ''].map(csvCell),
+      ...['total', 'nonTaxable', 'taxable', 'vat'].map(k => (-inv.totals[k]).toFixed(2)),
+      'Credit note', csvCell(`Reverses ${inv.number}: ${inv.cancelReason}`),
+    ].join(','));
+  }
+  return csv.join('\r\n');
 }

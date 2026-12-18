@@ -11,7 +11,6 @@
  */
 
 import { Server } from "socket.io";
-import jwt from "jsonwebtoken";
 import { authenticateSocket, authorizeSocketPacket, canJoinHotel, currentAccess } from "./socketSecurity.js";
 import { accessEvents } from "../utils/accessEvents.js";
 import { tokenHashOf } from "../utils/tokenRevocation.js";
@@ -67,18 +66,20 @@ const ACCESS_RECHECK_MS = Math.max(5000, Number(process.env.SOCKET_ACCESS_RECHEC
 let accessListeners = null;
 let accessTimer = null;
 
+// Disconnect local sockets immediately even if Redis is offline. The adapter
+// relays the room name to other instances. Avoid fetchSockets(), which would
+// copy full handshakes (including access tokens and cookies) across Redis.
+const disconnectRoom = room => {
+  const localCount = io.sockets.adapter.rooms.get(room)?.size || 0;
+  io.local.in(room).disconnectSockets(true);
+  io.in(room).disconnectSockets(true);
+  return localCount;
+};
+
 /** Disconnects the sockets opened with one access token (a single sign-out). */
 export const endSocketsForToken = async (token) => {
   if (!io || !token) return 0;
-  const decoded = jwt.decode(token);
-  if (!decoded?.id) return 0;
-  const hash = tokenHashOf(token);
-  const sockets = await io.in(`user-${decoded.id}`).fetchSockets();
-  let ended = 0;
-  for (const s of sockets) {
-    if (s.data?.tokenHash === hash) { s.disconnect(true); ended += 1; }
-  }
-  return ended;
+  return disconnectRoom(`session-${tokenHashOf(token)}`);
 };
 
 /** Disconnects every socket of these accounts; anyone still allowed reconnects with fresh access. */
@@ -86,8 +87,7 @@ export const endSocketsForUsers = async (userIds) => {
   if (!io) return 0;
   let ended = 0;
   for (const id of userIds || []) {
-    const sockets = await io.in(`user-${id}`).fetchSockets();
-    for (const s of sockets) { s.disconnect(true); ended += 1; }
+    ended += disconnectRoom(`user-${id}`);
   }
   return ended;
 };
@@ -192,6 +192,7 @@ export const initSocket = (httpServer) => {
     });
     if (socket.authUser) {
       socket.join(`user-${socket.authUser.userId}`);
+      socket.join(`session-${socket.authUser.tokenHash}`);
       socket.userId = socket.authUser.userId;
       const expiryTimer = setTimeout(() => socket.disconnect(true), Math.max(1, socket.authUser.expiresAt - Date.now()));
       expiryTimer.unref?.();

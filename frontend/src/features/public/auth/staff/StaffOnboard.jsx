@@ -13,6 +13,7 @@ import { logout as guestLogout } from "../../../../core/api/services/auth.servic
 import { useStaffAuth } from "../../../../core/context/StaffAuthContext";
 import { usePageMeta } from "../../hotels/lib/pageMeta";
 import StaffAuthLayout from "./StaffAuthLayout";
+import StaffVerification from "./StaffVerification";
 import { StaffOrders } from "./illustration/StaffOrders";
 import PasswordRules from "../shared/PasswordRules.jsx";
 import { passwordMeetsRules, serverPasswordError } from "../shared/passwordRules";
@@ -52,6 +53,7 @@ const StaffOnboard = () => {
   const [searchParams] = useSearchParams();
   const token = (searchParams.get("token") || "").trim();
   const { login, staffUser } = useStaffAuth();
+  const [challenge, setChallenge] = useState(null);
 
   const [state, setState] = useState({ loading: true, invite: null, viewer: null, problem: null });
   const [fullname, setFullname] = useState("");
@@ -83,6 +85,12 @@ const StaffOnboard = () => {
   useEffect(() => { load(); }, [load]);
 
   const finish = (data) => {
+    if (data.mfa) {
+      setPassword("");
+      setConfirm("");
+      setChallenge(data.mfa);
+      return;
+    }
     login(data.user);
     toast.success(`Welcome to ${state.invite?.hotel?.name || "the team"}!`);
     const path = typeof data.redirectPath === "string" && /^\/(?!\/)/.test(data.redirectPath) ? data.redirectPath : "/staff/login";
@@ -176,7 +184,9 @@ const StaffOnboard = () => {
   const spinner = <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />;
 
   let body;
-  if (state.loading) {
+  if (challenge) {
+    body = <StaffVerification challenge={challenge} onSuccess={finish} onCancel={() => navigate('/staff/login', { replace: true })} />;
+  } else if (state.loading) {
     body = (
       <div role="status" className="flex flex-col items-center text-gray-600" style={{ gap: "12px", padding: "40px 0" }}>
         <span className="w-8 h-8 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" aria-hidden="true" />

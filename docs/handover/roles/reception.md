@@ -8,7 +8,17 @@ Sign in at `/staff/login`. Each section has its own address, so refresh and Back
 2. On the arrival day, press **Check in**. You can choose a different room from the list. If the booked room is still occupied or not clean, the window says why and offers free rooms.
 3. Take any payment due (**Billing**, or the booking's window).
 
-Walk-ins: **New booking** on Reservations.
+For walk-ins, open **New booking** on Reservations.
+
+## Register and visitors
+
+Before check-in, record everyone staying, including children. Check each ID, nationality and permanent address, and each adult’s phone. Collect signed consent for adults sharing a room. Record the guardian check or parent consent for each child. See the [registration guide](../GUEST_REGISTRATION.md). Resolve missing details before retrying failed bookings. Only a manager, hotel admin or owner can record an exception with a reason.
+
+Open **Register** on desktop or **More → Register** on a phone.
+
+- Choose the dates and filter for foreign guests to prepare a CSV for manual FNMIS entry. Exporting a file does not submit it.
+- In **Visitors**, verify the room and identity, sign the visitor in, and sign them out when they leave. Review visitors still inside at handover.
+- Keep exports in approved hotel storage. Never leave them on a shared desk computer.
 
 ## During the stay
 

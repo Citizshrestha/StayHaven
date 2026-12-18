@@ -3,6 +3,7 @@ import { User } from '../models/user.schema.js';
 import { Hotel } from '../models/hotel.schema.js';
 import { getAccessTokenSecret } from '../utils/tokenUtils.js';
 import { effectiveRole } from '../utils/roles.js';
+import { needsSecondFactor } from '../utils/staffMfaPolicy.js';
 import { isAccessTokenRevoked, tokenHashOf } from '../utils/tokenRevocation.js';
 
 const isId = value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
@@ -17,6 +18,7 @@ export async function authenticateSocket(socket) {
   const user = await User.findById(decoded.id).select('role companyRole company assignedProperties fullname isActive isDeleted accountStatus passwordChangedAt').populate('role', 'name');
   if (!user || user.isActive === false || user.isDeleted || user.accountStatus === 'deactivated' ||
       (user.passwordChangedAt && decoded.iat < Math.floor(user.passwordChangedAt.getTime() / 1000))) throw new Error('Account unavailable');
+  if (needsSecondFactor(user, decoded)) throw new Error('Two-step sign-in required');
   socket.authUser = {
     userId: String(user._id), role: effectiveRole(user) || 'guest',
     fullname: user.fullname, companyId: user.company ? String(user.company) : null,
@@ -25,7 +27,7 @@ export async function authenticateSocket(socket) {
     issuedAt: decoded.iat,
     tokenHash: tokenHashOf(token),
   };
-  // Readable from any server (fetchSockets) so a sign-out can find this socket.
+  // Only store the verified account ID and digest. Session revocation uses a hashed room.
   socket.data = { ...(socket.data || {}), userId: socket.authUser.userId, tokenHash: socket.authUser.tokenHash };
 }
 

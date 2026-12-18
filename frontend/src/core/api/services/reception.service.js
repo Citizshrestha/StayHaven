@@ -116,8 +116,12 @@ export const saveBillTo = (bookingId, billTo) =>
 export const issueTaxInvoice = (bookingId) =>
   axiosClient.post(`${BASE}/bookings/${bookingId}/tax-invoice`, {}, { params: withHotelParam() }).then(r => r.data);
 // Counts the print and returns the invoice with `copy` (0 = original).
-export const printTaxInvoice = (invoiceId) =>
-  axiosClient.post(`${BASE}/tax-invoices/${invoiceId}/print`, {}, { params: withHotelParam() }).then(r => r.data);
+export const issueRestaurantInvoice = (receiptNumber, buyer, hotelId) =>
+  axiosClient.post(`${BASE}/tax-invoices/restaurant`, { ...buyer, receiptNumber },
+    { params: hotelId ? { hotelId } : withHotelParam() }).then(r => r.data);
+
+export const printTaxInvoice = (invoiceId, creditNote = false) =>
+  axiosClient.post(`${BASE}/tax-invoices/${invoiceId}/print`, { creditNote }, { params: withHotelParam() }).then(r => r.data);
 export const cancelTaxInvoice = (invoiceId, reason) =>
   axiosClient.post(`${BASE}/tax-invoices/${invoiceId}/cancel`, { reason }, { params: withHotelParam() }).then(r => r.data);
 // params: { bsYear, bsMonth, status, search }

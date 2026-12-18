@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useStaffAuth } from '../../../../core/context/StaffAuthContext';
 import {
   LayoutDashboard, CalendarRange, LogIn, DoorOpen, Sparkles,
-  Users, Receipt, BarChart3, UserCog, Settings, UtensilsCrossed,
+  Users, ClipboardList, Receipt, BarChart3, UserCog, Settings, UtensilsCrossed,
   LogOut, PanelLeftClose, PanelLeft, MessageCircle, Wallet, MailCheck } from 'lucide-react';
 import { FIELD_STAFF_ENABLED } from '../../../../core/config/features';
 import { useHotelBrand } from '../../../../shared/hooks/useHotelBrand';
@@ -43,6 +43,7 @@ const Sidebar = ({ activeView, onViewChange, collapsed, onToggleCollapse }) => {
       items: [
         ...(FIELD_STAFF_ENABLED ? [{ id: 'housekeeping', label: 'Housekeeping', icon: Sparkles }] : []),
         { id: 'guests', label: 'Guests', icon: Users },
+        { id: 'register', label: 'Register', icon: ClipboardList },
         { id: 'orders', label: 'Orders', icon: UtensilsCrossed },
         { id: 'restaurantBills', label: 'Restaurant Bills', icon: Wallet },
         { id: 'billing', label: 'Billing', icon: Receipt },

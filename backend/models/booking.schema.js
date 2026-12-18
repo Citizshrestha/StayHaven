@@ -233,6 +233,7 @@ bookingSchema.pre("save", async function () {
 // Core lookups
 bookingSchema.index({ user: 1, status: 1 }, { sparse: true });
 bookingSchema.index({ guest: 1, status: 1 });
+bookingSchema.index({ hotel: 1, guest: 1, status: 1 }); // scoped guest page and missing links
 
 // Room availability checks (critical for conflict prevention)
 bookingSchema.index({ room: 1, checkIn: 1, checkOut: 1 });

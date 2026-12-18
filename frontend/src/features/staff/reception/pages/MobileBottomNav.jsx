@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard, CalendarRange, LogIn, Sparkles, Users, Settings, UtensilsCrossed, Wallet,
-  DoorOpen, Receipt, BarChart3, UserCog, MessageCircle, MoreHorizontal, X, MailCheck,
+  DoorOpen, ClipboardList, Receipt, BarChart3, UserCog, MessageCircle, MoreHorizontal, X, MailCheck,
 } from 'lucide-react';
 import { FIELD_STAFF_ENABLED } from '../../../../core/config/features';
 
@@ -15,6 +15,7 @@ const PRIMARY = [
 const MORE = [
   ...(FIELD_STAFF_ENABLED ? [{ id: 'housekeeping', label: 'Housekeeping', icon: Sparkles }] : []),
   { id: 'guests', label: 'Guests', icon: Users },
+  { id: 'register', label: 'Register', icon: ClipboardList },
   { id: 'orders', label: 'Orders', icon: UtensilsCrossed },
   { id: 'restaurantBills', label: 'Restaurant Bills', icon: Wallet },
   { id: 'billing', label: 'Billing', icon: Receipt },

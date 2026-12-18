@@ -8,7 +8,7 @@ import { notifyGuestBooking } from "../services/bookingAlerts.js";
 import { findRoomOccupant, roomOccupiedError, roomNotReadyError, alternativeRooms, claimRoomForCheckIn, sameGuest } from "../services/roomOccupancy.js";
 import { findReservationConflict } from "../services/bookingAvailability.js";
 import { releaseOverdueStays } from "../services/overdueStays.js";
-import { ensureBookingGuest, refreshGuestTotals, syncHotelGuests, fillGuestPhotos } from "../services/guestRecords.js";
+import { ensureBookingGuest, refreshGuestTotals, syncHotelGuests, fillGuestPhotos, linkMissingGuests, liveGuestTotals } from "../services/guestRecords.js";
 import { assertCheckoutAllowed, stayBalance, BALANCE_OVERRIDE_ROLES } from "../services/stayCheckout.js";
 import { issueAfterCheckOut, parseBillTo } from "../services/taxInvoice.js";
 import { assertRegistrationComplete, registrationStatus } from "../services/guestRegistration.js";
@@ -128,129 +128,83 @@ export const getDashboardSummary = async (req, res) => {
     // scopeFilter() already holds ObjectIds, so it works inside $match.
     const { filter, timezone } = getCtx(req);
     const { start, end } = todayRange(req);
-    const { start: yesterday, end: yesterdayEnd } = dayRange(timezone, -1);
-
-    // ── 1. Single Booking aggregation with $facet (replaces 13 individual queries) ──
-    const [bookingStats] = await Booking.aggregate([
-      { $match: filter },
-      {
-        $facet: {
-          todayCheckIns: [
-            { $match: { status: "Checked-In", updatedAt: { $gte: start, $lte: end } } },
-            { $count: "n" },
-          ],
-          todayCheckOuts: [
-            { $match: { status: "Checked-Out", updatedAt: { $gte: start, $lte: end } } },
-            { $count: "n" },
-          ],
-          pendingPayments: [
-            // An unpaid online checkout that ran out of time is not money owed.
-            { $match: { paymentStatus: { $in: ["unpaid", "partial"] }, status: { $nin: ["Cancelled", "No-Show"] }, $nor: [{ status: "Pending", paymentHoldExpiresAt: { $lte: new Date() } }] } },
-            { $count: "n" },
-          ],
-          yesterdayCheckIns: [
-            { $match: { status: "Checked-In", updatedAt: { $gte: yesterday, $lte: yesterdayEnd } } },
-            { $count: "n" },
-          ],
-          yesterdayCheckOuts: [
-            { $match: { status: "Checked-Out", updatedAt: { $gte: yesterday, $lte: yesterdayEnd } } },
-            { $count: "n" },
-          ],
-          totalArrivals: [
-            { $match: { checkIn: { $gte: start, $lte: end }, status: "Confirmed" } },
-            { $count: "n" },
-          ],
-          totalDepartures: [
-            { $match: { checkOut: { $gte: start, $lte: end }, status: "Checked-In" } },
-            { $count: "n" },
-          ],
-        },
-      },
-    ]);
-
-    // ── 2. Single Room aggregation (replaces 3 countDocuments calls) ──
-    const roomAgg = await Room.aggregate([
-      { $match: filter },
-      {
-        $group: {
-          _id: "$status",
-          count: { $sum: 1 },
-        },
-      },
-    ]);
-    const roomMap = {};
-    let totalRooms = 0;
-    roomAgg.forEach((r) => { roomMap[r._id] = r.count; totalRooms += r.count; });
-    const occupiedRooms = roomMap["occupied"] || 0;
-    const availableRooms = roomMap["available"] || 0;
-
-    // ── 3. Sparkline: batched 7-day aggregation using $facet (replaces 28 queries) ──
-    const sparkDayBounds = [];
-    for (let i = 6; i >= 0; i--) {
-      const { start: dayStart, end: dayEnd } = dayRange(timezone, -i);
-      sparkDayBounds.push({ dayStart, dayEnd });
-    }
-
-    // Build $facet stages dynamically for each day
-    const sparkFacet = {};
-    sparkDayBounds.forEach((d, idx) => {
-      sparkFacet[`ci_${idx}`] = [
-        { $match: { status: "Checked-In", updatedAt: { $gte: d.dayStart, $lte: d.dayEnd } } },
-        { $count: "n" },
-      ];
-      sparkFacet[`co_${idx}`] = [
-        { $match: { status: "Checked-Out", updatedAt: { $gte: d.dayStart, $lte: d.dayEnd } } },
-        { $count: "n" },
-      ];
-      sparkFacet[`occ_${idx}`] = [
-        { $match: { checkIn: { $lte: d.dayEnd }, checkOut: { $gte: d.dayStart }, status: { $in: ["Confirmed", "Checked-In"] } } },
-        { $count: "n" },
-      ];
+    const days = Array.from({ length: 7 }, (_, i) => dayRange(timezone, i - 6));
+    const week = { $gte: days[0].start, $lte: end };
+    const arrivals = { status: "Confirmed", checkIn: { $gte: start, $lte: end } };
+    const departures = { status: "Checked-In", checkOut: { $gte: start, $lte: end } };
+    const occupancyMatch = (from, to) => ({
+      status: { $in: ["Confirmed", "Checked-In"] }, checkIn: { $lte: to }, checkOut: { $gte: from },
+    });
+    const count = match => [{ $match: match }, { $count: "n" }];
+    const bookingFacet = { arrivals: count(arrivals), departures: count(departures) };
+    days.forEach((day, i) => {
+      const updatedAt = { $gte: day.start, $lte: day.end };
+      bookingFacet[`ci_${i}`] = count({ status: "Checked-In", updatedAt });
+      bookingFacet[`co_${i}`] = count({ status: "Checked-Out", updatedAt });
+      bookingFacet[`occ_${i}`] = count(occupancyMatch(day.start, day.end));
     });
 
-    const [sparkResult] = await Booking.aggregate([
-      { $match: filter },
-      { $facet: sparkFacet },
+    // Bound the input before the facet. Include long stays overlapping the
+    // week, even when they were created or last edited months ago.
+    const [ [stats], rooms, pendingPayments, dailyRevenue, lifetime ] = await Promise.all([
+      Booking.aggregate([
+        { $match: { ...filter, $or: [
+          { status: { $in: ["Checked-In", "Checked-Out"] }, updatedAt: week },
+          occupancyMatch(week.$gte, end), arrivals, departures,
+        ] } },
+        { $facet: bookingFacet },
+      ]),
+      Room.aggregate([
+        { $match: filter },
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+      // Unpaid balances can predate this week. Expired holds are not debts.
+      Booking.countDocuments({
+        ...filter, paymentStatus: { $in: ["unpaid", "partial"] }, status: { $nin: ["Cancelled", "No-Show"] },
+        $nor: [{ status: "Pending", paymentHoldExpiresAt: { $lte: new Date() } }],
+      }),
+      PaymentTransaction.aggregate([
+        { $match: { ...filter, ...ledgerEntries(week.$gte, end) } },
+        { $bucket: {
+          groupBy: { $cond: [
+            { $eq: ["$type", "refund"] }, { $ifNull: ["$payoutRecordedAt", "$createdAt"] }, "$createdAt",
+          ] },
+          boundaries: [...days.map(day => day.start), new Date(end.getTime() + 1)],
+          output: { net: { $sum: { $cond: [
+            { $eq: ["$type", "refund"] }, { $multiply: ["$amount", -1] }, "$amount",
+          ] } } },
+        } },
+      ]),
+      // Lifetime net must stay exact after a late refund or correction.
+      // Sum the covering index once instead of feeding history to every day.
+      PaymentTransaction.aggregate([
+        { $match: { ...filter, ...ledgerEntries() } },
+        { $group: { _id: "$type", total: { $sum: "$amount" } } },
+      ]),
     ]);
 
-    // Revenue = money the hotel actually received that day: every payment
-    // (room bills, food, deposits, any method) minus refunds, from the payments
-    // ledger. Room prices of bookings touched that day were counted before,
-    // which left out food and taxes and counted a booking again whenever it
-    // was edited.
-    const revenueFacet = { today: [], yesterday: [], allTime: [] };
-    const sumNet = [{ $group: { _id: null, total: { $sum: { $cond: [{ $eq: ["$type", "refund"] }, { $multiply: ["$amount", -1] }, "$amount"] } } } }];
-    revenueFacet.today = [{ $match: ledgerEntries(start, end) }, ...sumNet];
-    revenueFacet.yesterday = [{ $match: ledgerEntries(yesterday, yesterdayEnd) }, ...sumNet];
-    // Everything the hotel has ever received, net of refunds.
-    revenueFacet.allTime = [{ $match: ledgerEntries() }, ...sumNet];
-    sparkDayBounds.forEach((d, idx) => { revenueFacet[`d_${idx}`] = [{ $match: ledgerEntries(d.dayStart, d.dayEnd) }, ...sumNet]; });
-    const [revenueResult] = await PaymentTransaction.aggregate([
-      { $match: filter },
-      { $facet: revenueFacet },
-    ]);
-    const moneyFor = (key) => Math.round((revenueResult?.[key]?.[0]?.total || 0) * 100) / 100;
-
-    const sparklineData = { checkIns: [], checkOuts: [], occupancy: [], revenue: [] };
-    sparkDayBounds.forEach((_, idx) => {
-      sparklineData.checkIns.push(sparkResult[`ci_${idx}`]?.[0]?.n || 0);
-      sparklineData.checkOuts.push(sparkResult[`co_${idx}`]?.[0]?.n || 0);
-      sparklineData.revenue.push(moneyFor(`d_${idx}`));
-      const occ = sparkResult[`occ_${idx}`]?.[0]?.n || 0;
-      sparklineData.occupancy.push(totalRooms > 0 ? Math.round((occ / totalRooms) * 100) : 0);
-    });
-
-    // ── Extract facet results ──
-    const f = (arr) => arr?.[0]?.n || 0;
-    const todayCheckIns = f(bookingStats.todayCheckIns);
-    const todayCheckOuts = f(bookingStats.todayCheckOuts);
-    const pendingPayments = f(bookingStats.pendingPayments);
-    const yesterdayCheckIns_ = f(bookingStats.yesterdayCheckIns);
-    const yesterdayCheckOuts_ = f(bookingStats.yesterdayCheckOuts);
-    const totalArrivals = f(bookingStats.totalArrivals);
-    const totalDepartures = f(bookingStats.totalDepartures);
-    const revenue = moneyFor("today");
-    const yRevenue = moneyFor("yesterday");
+    const roomMap = Object.fromEntries(rooms.map(r => [r._id, r.count]));
+    const totalRooms = rooms.reduce((sum, r) => sum + r.count, 0);
+    const occupiedRooms = roomMap.occupied || 0;
+    const availableRooms = roomMap.available || 0;
+    const rounded = amount => Math.round(amount * 100) / 100;
+    const allTime = rounded(lifetime.reduce((sum, r) => sum + (r._id === "refund" ? -r.total : r.total), 0));
+    const revenueByDay = new Map(dailyRevenue.map(r => [r._id.getTime(), rounded(r.net)]));
+    const n = key => stats[key]?.[0]?.n || 0;
+    const sparklineData = {
+      checkIns: days.map((_, i) => n(`ci_${i}`)),
+      checkOuts: days.map((_, i) => n(`co_${i}`)),
+      occupancy: days.map((_, i) => totalRooms ? Math.round(n(`occ_${i}`) / totalRooms * 100) : 0),
+      revenue: days.map(day => revenueByDay.get(day.start.getTime()) || 0),
+    };
+    const todayCheckIns = sparklineData.checkIns[6];
+    const todayCheckOuts = sparklineData.checkOuts[6];
+    const yesterdayCheckIns_ = sparklineData.checkIns[5];
+    const yesterdayCheckOuts_ = sparklineData.checkOuts[5];
+    const totalArrivals = n("arrivals");
+    const totalDepartures = n("departures");
+    const revenue = sparklineData.revenue[6];
+    const yRevenue = sparklineData.revenue[5];
     const occupancy = totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0;
     // Trend compares booking-based occupancy for today vs yesterday (same measure on both sides).
     const occToday = sparklineData.occupancy[6] || 0;
@@ -276,7 +230,7 @@ export const getDashboardSummary = async (req, res) => {
         occupancy: { value: occupancy, trend: calcDelta(occToday, yOccupancy), up: occToday >= yOccupancy, sparkline: sparklineData.occupancy },
         revenue: { value: formatRevenue(revenue), amount: revenue, trend: calcDelta(revenue, yRevenue), up: revenue >= yRevenue, sparkline: sparklineData.revenue },
         // All money ever received (the card's headline); today's amount is its trend line.
-        totalRevenue: { value: formatRevenue(moneyFor("allTime")), amount: moneyFor("allTime"), today: revenue, sparkline: sparklineData.revenue },
+        totalRevenue: { value: formatRevenue(allTime), amount: allTime, today: revenue, sparkline: sparklineData.revenue },
         // No day-over-day history is tracked for these two, so no trend is reported.
         pendingPayments: { value: pendingPayments, trend: null, up: false },
         availableRooms: { value: availableRooms, trend: null, up: false },
@@ -1480,7 +1434,8 @@ export const getGuestInsights = async (req, res) => {
 export const getGuestsList = async (req, res) => {
   try {
     const { filter, timezone } = getCtx(req);
-    await syncHotelGuests(filter).catch(() => {});
+    const scope = scopeFilter(req);
+    await linkMissingGuests(scope).catch(() => {});
     const { status, tier, search } = req.query;
     
     // Parse pagination params (enforces 100 max limit)
@@ -1498,7 +1453,7 @@ export const getGuestsList = async (req, res) => {
         model: Guest,
         filter,
         pagination,
-        populate: [{ path: "currentBooking", select: "checkIn checkOut" }],
+        populate: [{ path: "currentBooking", select: "checkIn checkOut", match: scope }],
         lean: true,
       }),
       Guest.countDocuments({ ...filter, status: "In-House" }),
@@ -1509,33 +1464,40 @@ export const getGuestsList = async (req, res) => {
     // The guest's StayHaven account (matched by email), so staff can message
     // them in the app. Walk-ins without an account have none.
     const emails = [...new Set(result.items.map((g) => String(g.email || "").toLowerCase()).filter(Boolean))];
-    const accounts = emails.length
-      ? await User.find({ email: { $in: emails }, isDeleted: { $ne: true } }).select("_id email profilePicture").lean()
-      : [];
+    // This list never sorts by lifetime totals. Calculate only visible guests
+    // and use their account photos directly, without rewriting every record.
+    const [accounts, totals] = await Promise.all([
+      emails.length ? User.find({ email: { $in: emails }, isDeleted: { $ne: true } }).select("_id email profilePicture").lean() : [],
+      liveGuestTotals(result.items.map(g => g._id), scope),
+    ]);
     const accountByEmail = new Map(accounts.map((u) => [u.email.toLowerCase(), u]));
 
-    const formatted = result.items.map((g) => ({
-      _id: g._id,
-      userId: accountByEmail.get(String(g.email || "").toLowerCase())?._id || null,
-      guestId: g.guestId,
-      fullName: g.fullName,
-      email: g.email,
-      phone: g.phone,
-      country: g.country,
-      avatarUrl: g.avatarUrl,
-      initials: g.fullName?.split(" ").map((n) => n[0]).join("") || "",
-      membershipTier: g.membershipTier,
-      loyaltyPoints: g.loyaltyPoints,
-      totalStays: g.totalStays,
-      totalSpent: g.totalSpent,
-      vipStatus: g.vipStatus,
-      isActive: g.isActive !== false,
-      blacklisted: g.blacklisted || false,
-      blacklistReason: g.blacklistReason || "",
-      status: g.status,
-      currentRoom: g.currentRoom,
-      currentBooking: g.currentBooking,
-    }));
+    const formatted = result.items.map((g) => {
+      const account = accountByEmail.get(String(g.email || "").toLowerCase());
+      const live = totals.get(String(g._id));
+      return {
+        _id: g._id,
+        userId: account?._id || null,
+        guestId: g.guestId,
+        fullName: g.fullName,
+        email: g.email,
+        phone: g.phone,
+        country: g.country,
+        avatarUrl: account ? account.profilePicture : g.avatarUrl,
+        initials: g.fullName?.split(" ").map((n) => n[0]).join("") || "",
+        membershipTier: g.membershipTier,
+        loyaltyPoints: g.loyaltyPoints,
+        totalStays: live?.stays ?? g.totalStays,
+        totalSpent: live?.spent ?? g.totalSpent,
+        vipStatus: g.vipStatus,
+        isActive: g.isActive !== false,
+        blacklisted: g.blacklisted || false,
+        blacklistReason: g.blacklistReason || "",
+        status: g.status,
+        currentRoom: g.currentRoom,
+        currentBooking: g.currentBooking,
+      };
+    });
 
     res.json({
       success: true,
@@ -1919,6 +1881,30 @@ export const resolveGuestRequest = async (req, res) => {
    BILLING / INVOICES
    ═══════════════════════════════════════ */
 
+// Keep page filters separate from property-wide totals. Group on the server so
+// the API only reads the requested page and one summary row.
+async function invoiceTotals(filter, timezone, paidOnly = false) {
+  const sumIf = (condition, field) => ({ $sum: { $cond: [condition, field, 0] } });
+  const group = {
+    _id: null, totalInvoices: { $sum: 1 },
+    totalRevenue: { $sum: paidOnly ? "$paid" : "$charges.total" },
+    pending: sumIf({ $eq: ["$status", "pending"] }, "$balance"),
+    overdue: sumIf({ $eq: ["$status", "overdue"] }, "$balance"),
+  };
+  if (!paidOnly) {
+    const issued = { $ifNull: ["$issuedAt", "$createdAt"] };
+    const now = new Date();
+    const start = monthStart(timezone, 0, now);
+    group.thisMonthRevenue = sumIf({ $gte: [issued, start] }, "$charges.total");
+    group.prevMonthRevenue = sumIf({ $and: [
+      { $gte: [issued, monthStart(timezone, -1, now)] }, { $lt: [issued, start] },
+    ] }, "$charges.total");
+  }
+  const [summary] = await Invoice.aggregate([{ $match: filter }, { $group: group }, { $unset: "_id" }]);
+  return summary || { totalRevenue: 0, pending: 0, overdue: 0, totalInvoices: 0,
+    ...(!paidOnly && { thisMonthRevenue: 0, prevMonthRevenue: 0 }) };
+}
+
 export const getInvoices = async (req, res) => {
   try {
     const { filter, timezone } = getCtx(req);
@@ -1940,41 +1926,16 @@ export const getInvoices = async (req, res) => {
     }
 
     const skip = (page - 1) * limit;
-    const [invoices, total] = await Promise.all([
+    const [invoices, total, summary] = await Promise.all([
       Invoice.find(filter).sort({ issuedAt: -1 }).skip(skip).limit(limit).lean(),
       Invoice.countDocuments(filter),
+      invoiceTotals(baseFilter, timezone),
     ]);
-
-    // Summary stats (only the fields the totals need)
-    const allInvoices = await Invoice.find(baseFilter).select("charges.total balance status issuedAt createdAt").lean();
-    const totalRevenue = allInvoices.reduce((s, i) => s + (i.charges?.total || 0), 0);
-    const pendingTotal = allInvoices.filter((i) => i.status === "pending").reduce((s, i) => s + (i.balance || 0), 0);
-    const overdueTotal = allInvoices.filter((i) => i.status === "overdue").reduce((s, i) => s + (i.balance || 0), 0);
-
-    // Revenue trend: current month vs previous month
-    const thisMonthStart = monthStart(timezone);
-    const prevMonthStart = monthStart(timezone, -1);
-    const thisMonthRevenue = allInvoices
-      .filter(i => new Date(i.issuedAt || i.createdAt) >= thisMonthStart)
-      .reduce((s, i) => s + (i.charges?.total || 0), 0);
-    const prevMonthRevenue = allInvoices
-      .filter(i => {
-        const d = new Date(i.issuedAt || i.createdAt);
-        return d >= prevMonthStart && d < thisMonthStart;
-      })
-      .reduce((s, i) => s + (i.charges?.total || 0), 0);
 
     res.json({
       success: true,
       data: invoices,
-      summary: {
-        totalRevenue,
-        pending: pendingTotal,
-        overdue: overdueTotal,
-        totalInvoices: total,
-        thisMonthRevenue,
-        prevMonthRevenue,
-      },
+      summary: { ...summary, totalInvoices: total },
       pagination: { page, limit, total, pages: Math.ceil(total / limit) },
     });
   } catch (err) {
@@ -1984,22 +1945,8 @@ export const getInvoices = async (req, res) => {
 
 export const getBillingSummary = async (req, res) => {
   try {
-    const { filter } = getCtx(req);
-
-    const invoices = await Invoice.find(filter).select("paid balance status").lean();
-    const totalRevenue = invoices.reduce((s, i) => s + (i.paid || 0), 0);
-    const pendingTotal = invoices.filter((i) => i.status === "pending").reduce((s, i) => s + (i.balance || 0), 0);
-    const overdueTotal = invoices.filter((i) => i.status === "overdue").reduce((s, i) => s + (i.balance || 0), 0);
-
-    res.json({
-      success: true,
-      data: {
-        totalRevenue,
-        pending: pendingTotal,
-        overdue: overdueTotal,
-        totalInvoices: invoices.length,
-      },
-    });
+    const { filter, timezone } = getCtx(req);
+    res.json({ success: true, data: await invoiceTotals(filter, timezone, true) });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -2167,25 +2114,80 @@ function getDepartment(role) {
 // Report periods offered by the reception Reports screen, in hotel time.
 const REPORT_PERIODS = ["today", "yesterday", "week", "month"];
 const reportPeriodKey = (p) => (REPORT_PERIODS.includes(p) ? p : "today");
-const reportPeriod = (period, timezone) => {
-  const today = dayRange(timezone, 0);
+const reportPeriod = (period, timezone, now) => {
+  const today = dayRange(timezone, 0, now);
   switch (reportPeriodKey(period)) {
-    case "yesterday": return dayRange(timezone, -1);
+    case "yesterday": return dayRange(timezone, -1, now);
     case "week": {
       // Week starts on Sunday, the usual calendar week in Nepal.
-      const back = localWeekday(new Date(), timezone);
-      return { start: dayRange(timezone, -back).start, end: today.end };
+      const back = localWeekday(now, timezone);
+      return { start: dayRange(timezone, -back, now).start, end: today.end };
     }
-    case "month": return { start: monthStart(timezone), end: today.end };
+    case "month": return { start: monthStart(timezone, 0, now), end: today.end };
     default: return today;
   }
 };
 
+// Count one night per room and local date, excluding the departure date.
+// The comparison is the immediately preceding interval of the same length.
+// There is no historical inventory ledger, so both use the same current rooms.
+async function reportOccupancy(filter, timezone, start, end, now, live) {
+  const nights = Math.round((end - start + 1) / 86400000);
+  const previousStart = dayRange(timezone, -nights, start).start;
+  const rooms = await Room.find(filter).select("status").lean();
+  const capacity = nights * rooms.length;
+  const liveOccupied = rooms.filter(room => room.status === "occupied").length;
+  const dayNumber = endDate => ({ $toInt: { $dateDiff: { startDate: previousStart, endDate, unit: "day", timezone } } });
+  // Legacy stays lack one or both event timestamps. Only use scheduled dates
+  // for a recorded stay. A confirmed reservation is never proof of occupancy.
+  const rows = await Booking.aggregate([
+    { $match: {
+      ...filter,
+      room: { $in: rooms.map(room => room._id) },
+      $or: [
+        { status: "Checked-In" },
+        { status: "Checked-Out", checkedOutAt: { $gt: previousStart } },
+        { status: "Checked-Out", checkedOutAt: null, checkOut: { $gt: previousStart } },
+      ],
+    } },
+    { $project: {
+      room: 1,
+      arrival: { $ifNull: ["$checkedInAt", "$checkIn"] },
+      departure: { $cond: [{ $eq: ["$status", "Checked-In"] }, new Date(+end + 1), { $ifNull: ["$checkedOutAt", "$checkOut"] }] },
+      estimated: { $or: [
+        { $eq: [{ $ifNull: ["$checkedInAt", null] }, null] },
+        { $and: [{ $eq: ["$status", "Checked-Out"] }, { $eq: [{ $ifNull: ["$checkedOutAt", null] }, null] }] },
+      ] },
+    } },
+    { $match: { arrival: { $lte: now < end ? now : end }, departure: { $gt: previousStart } } },
+    { $project: {
+      room: 1, estimated: 1,
+      day: { $range: [{ $max: [0, dayNumber("$arrival")] }, { $min: [2 * nights, dayNumber("$departure")] }] },
+    } },
+    { $unwind: "$day" },
+    { $group: { _id: { room: "$room", day: "$day" }, estimated: { $min: "$estimated" } } },
+    { $group: { _id: { $gte: ["$_id.day", nights] }, count: { $sum: 1 }, estimated: { $sum: { $cond: ["$estimated", 1, 0] } } } },
+  ]);
+  const selected = rows.find(row => row._id);
+  const comparison = rows.find(row => !row._id);
+  const occupied = live ? liveOccupied : selected?.count || 0;
+  const current = capacity ? Math.round(occupied * 100 / capacity) : 0;
+  const previous = capacity ? Math.round((comparison?.count || 0) * 100 / capacity) : null;
+  return {
+    current, previous,
+    trend: previous == null || current === previous ? null : current > previous ? "up" : "down",
+    nights, capacity, occupied, live,
+    estimated: live ? 0 : selected?.estimated || 0,
+    previousEstimated: comparison?.estimated || 0,
+  };
+}
+
 export const getReportsOverview = async (req, res) => {
   try {
     const { filter, timezone } = getCtx(req);
-    const { start, end } = reportPeriod(req.query.period, timezone);
-    const { start: yStart, end: yEnd } = dayRange(timezone, -1);
+    const now = new Date();
+    const key = reportPeriodKey(req.query.period);
+    const { start, end } = reportPeriod(key, timezone, now);
     const inPeriod = { $gte: start, $lte: end };
 
     // Arrivals and departures are booked dates that fall in the period; the
@@ -2196,11 +2198,10 @@ export const getReportsOverview = async (req, res) => {
     ]).then((rows) => Object.fromEntries(rows.map((r) => [r._id, r.n])));
 
     const [
-      totalRooms, occupiedRooms, arrivals, departures, currentGuests, vipGuests,
-      roomStatusCounts, openTasks, doneTasks, yesterdayOccupied, lateCheckouts,
+      occupancy, arrivals, departures, currentGuests, vipGuests,
+      roomStatusCounts, openTasks, doneTasks, lateCheckouts,
     ] = await Promise.all([
-      Room.countDocuments(filter),
-      Room.countDocuments({ ...filter, status: "occupied" }),
+      reportOccupancy(filter, timezone, start, end, now, key === "today"),
       countBy({ checkIn: inPeriod, status: { $ne: "Cancelled" } }),
       countBy({ checkOut: inPeriod, status: { $in: ["Checked-In", "Checked-Out"] } }),
       Guest.countDocuments({ ...filter, status: "In-House" }),
@@ -2210,14 +2211,9 @@ export const getReportsOverview = async (req, res) => {
       HousekeepingTask.aggregate([{ $match: { ...filter, status: { $in: ["needs-cleaning", "in-progress"] } } }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
       // Rooms finished during the period.
       HousekeepingTask.aggregate([{ $match: { ...filter, status: { $in: ["clean", "inspected"] }, $or: [{ completedAt: inPeriod }, { completedAt: null, updatedAt: inPeriod }] } }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
-      // Rooms that were booked (confirmed or in-house) at any point yesterday.
-      Booking.countDocuments({ ...filter, status: { $in: ["Confirmed", "Checked-In", "Checked-Out"] }, checkIn: { $lte: yEnd }, checkOut: { $gt: yStart } }),
       // Still in-house although the departure time has passed.
       Booking.countDocuments({ ...filter, status: "Checked-In", checkOut: { $lt: new Date() } }),
     ]);
-
-    const occupancy = totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0;
-    const previousOccupancy = totalRooms > 0 ? Math.min(100, Math.round((yesterdayOccupied / totalRooms) * 100)) : null;
 
     const roomStatusMap = {};
     roomStatusCounts.forEach((s) => { roomStatusMap[s._id] = s.count; });
@@ -2247,18 +2243,16 @@ export const getReportsOverview = async (req, res) => {
       success: true,
       data: {
         occupancy: {
-          current: occupancy,
-          // Yesterday's booking-based occupancy; null when the hotel has no rooms.
-          previous: previousOccupancy,
-          trend: previousOccupancy == null ? null : occupancy >= previousOccupancy ? "up" : "down",
+          ...occupancy,
           rooms: {
             occupied: roomStatusMap.occupied || 0,
             available: roomStatusMap.available || 0,
             maintenance: roomStatusMap.maintenance || 0,
+            cleaning: roomStatusMap.cleaning || 0,
             reserved: roomStatusMap.reserved || 0,
           }
         },
-        period: { key: reportPeriodKey(req.query.period), start, end },
+        period: { key, start, end, timezone },
         checkIns: { today: expectedArrivals, completed: arrived, pending: Math.max(0, expectedArrivals - arrived - noShows), noShow: noShows },
         checkOuts: { today: expectedDepartures, completed: checkedOut, pending: departures["Checked-In"] || 0, lateCheckout: lateCheckouts },
         guestActivity: { currentGuests, vipGuests, newArrivals: arrived, departures: checkedOut },
