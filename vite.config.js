@@ -8,6 +8,9 @@ import { validateProductionBuild } from './config/productionBuild.mjs';
 const root = fileURLToPath(new URL('./frontend', import.meta.url));
 export default defineConfig(({ mode, command }) => {
   if (command === 'build' && mode === 'production') {
+    // Vite derives import.meta.env.PROD and the React runtime from NODE_ENV.
+    // A hosting override must never turn the production build into a dev bundle.
+    process.env.NODE_ENV = 'production';
     // Production builds are always validated. Sandbox overrides must be asked
     // for explicitly and are never the default (they used to be on unless
     // LIVE_BUILD=true was set, so ordinary deploys skipped every check).

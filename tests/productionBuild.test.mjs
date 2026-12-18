@@ -42,8 +42,10 @@ test('vite production builds are validated unless an override is explicitly set'
    process.env.VITE_API_URL = '';
    process.env.VITE_SOCKET_URL = '';
    assert.throws(() => config({ mode: 'production', command: 'build' }), /vercel.json connect-src/);
+   process.env.NODE_ENV = 'development';
    process.env.VITE_API_BASE_URL = 'https://stayhaven-pey7.onrender.com';
    assert.doesNotThrow(() => config({ mode: 'production', command: 'build' }));
+   assert.equal(process.env.NODE_ENV, 'production');
  } finally {
    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
    Object.assign(process.env, saved);
